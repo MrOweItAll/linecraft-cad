@@ -5295,6 +5295,29 @@
         "nativeFeatureAcceptance": false,
         "dailyUseReady": false
       }
+    },
+    {
+      "id": "LC-FMT-DXF-REFERENCE",
+      "priority": 1,
+      "status": "Reference intake and source-reviewed roadmap complete; compatibility implementation ongoing",
+      "problem": "Use the supplied AutoCAD DXF reference as the exchange dictionary and a guide to native editing capabilities.",
+      "reference": "docs/DXF-INTEROPERABILITY-ROADMAP.md",
+      "sourceReviewedAt": "4bf43387a62e254916f4ecdb816753a93ff01eb1",
+      "validation": "PDF identity and selected reference pages inspected; source and existing tests reviewed independently. No new interoperability execution or product change.",
+      "next": "LC-FMT-DXF-VIEWPORT-ONLY: independently reproduce viewport-only layout preservation with a hand-authored fixture and literal expected values."
+    },
+    {
+      "id": "LC-FMT-DXF-VIEWPORT-ONLY",
+      "parent": "LC-FMT-DXF-REFERENCE",
+      "priority": 1,
+      "status": "Ready: source-only independent regression; suspected omission not yet reproduced",
+      "problem": "The importer excludes layouts whose owned paper records contain only VIEWPORTs; current viewport fixtures include a paper LINE sentinel.",
+      "reference": "docs/DXF-INTEROPERABILITY-ROADMAP.md",
+      "repairApproachesUsed": 0,
+      "maximumRepairApproaches": 2,
+      "validation": "Source inspection only; no new test or failing execution yet.",
+      "next": "Freeze hand-authored ASCII inputs and independent expected paper size/frame/center/scale/ownership/model coordinates, then run the focused headless regression. Preserve failure before any fix.",
+      "limits": "No application/native/client/converter/build/install/publication authority; full AutoCAD and metadata round-trip fidelity unqualified."
     }
   ],
   "recommendationTriage": {

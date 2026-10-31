@@ -1288,3 +1288,16 @@ native input, dedicated new-feature visual review, client drawing or daily-use
 acceptance occurred. The existing 80/80 candidate result remains the bounded
 source/unpacked application/PDF/build evidence; no gate or application was rerun.
 The installer remains unsigned.
+
+
+## DXF reference intake - October 31, 2026 UTC
+
+The supplied AutoCAD 2005 DXF Reference is now the versioned baseline for the
+exchange and editing roadmap in [DXF-INTEROPERABILITY-ROADMAP.md](DXF-INTEROPERABILITY-ROADMAP.md).
+Later Autodesk definitions supplement its older dialect. Independent source
+review separates implemented subsets, approximation and unsupported metadata;
+this is not new AutoCAD interoperability qualification. The first ready child
+is a source-only, hand-authored regression for viewport-only layouts, which the
+current importer appears to omit. No failing execution or product repair has
+yet occurred. Runtime, installed beta16 and prior candidate evidence are unchanged;
+no gate, application, converter, build, installation or publication was repeated.
