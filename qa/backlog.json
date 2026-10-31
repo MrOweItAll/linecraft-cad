@@ -5304,20 +5304,39 @@
       "reference": "docs/DXF-INTEROPERABILITY-ROADMAP.md",
       "sourceReviewedAt": "4bf43387a62e254916f4ecdb816753a93ff01eb1",
       "validation": "PDF identity and selected reference pages inspected; source and existing tests reviewed independently. No new interoperability execution or product change.",
-      "next": "LC-FMT-DXF-VIEWPORT-ONLY: independently reproduce viewport-only layout preservation with a hand-authored fixture and literal expected values."
+      "next": "Review subsequent independently scoped drawing-integrity work; HATCH asymmetry remains a separate investigation candidate.",
+      "firstChildOutcome": {
+        "id": "LC-FMT-DXF-VIEWPORT-ONLY",
+        "status": "Verified in source: beta17 viewport-only layout preservation",
+        "version": "1.36.1-beta.17"
+      }
     },
     {
       "id": "LC-FMT-DXF-VIEWPORT-ONLY",
       "parent": "LC-FMT-DXF-REFERENCE",
       "priority": 1,
-      "status": "Ready: source-only independent regression; suspected omission not yet reproduced",
+      "status": "Verified in source: beta17 viewport-only layout preservation",
       "problem": "The importer excludes layouts whose owned paper records contain only VIEWPORTs; current viewport fixtures include a paper LINE sentinel.",
       "reference": "docs/DXF-INTEROPERABILITY-ROADMAP.md",
-      "repairApproachesUsed": 0,
+      "repairApproachesUsed": 1,
       "maximumRepairApproaches": 2,
-      "validation": "Source inspection only; no new test or failing execution yet.",
-      "next": "Freeze hand-authored ASCII inputs and independent expected paper size/frame/center/scale/ownership/model coordinates, then run the focused headless regression. Preserve failure before any fix.",
-      "limits": "No application/native/client/converter/build/install/publication authority; full AutoCAD and metadata round-trip fidelity unqualified."
+      "validation": "Reviewed pre-fix6/18; post-fix18/18; source gate65/65 with1686portable checks and251unchanged inputs. Independent oracle/code/identity/privacy review found no blocker. No app/native/AutoCAD/PDF/build/install/publication run.",
+      "next": "Retain source regression and evaluate new authorized intake; broader application and independent AutoCAD acceptance remain separate.",
+      "limits": "No application/native/client/converter/build/install/publication authority; full AutoCAD and metadata round-trip fidelity unqualified.",
+      "history": [
+        {
+          "phase": "reference intake before executed regression",
+          "status": "Ready: source-only independent regression; suspected omission not yet reproduced",
+          "validation": "Source inspection only; no new test or failing execution yet.",
+          "next": "Freeze hand-authored ASCII inputs and independent expected paper size/frame/center/scale/ownership/model coordinates, then run the focused headless regression. Preserve failure before any fix."
+        }
+      ],
+      "version": "1.36.1-beta.17",
+      "tests": [
+        "tests/viewport-only-import.test.mjs",
+        "tests/viewport-only-fixture.mjs"
+      ],
+      "fix": "Accept owned VIEWPORT-only paper layouts, including inactive BLOCKS and overall-only sheets, without changing attribution or validation."
     }
   ],
   "recommendationTriage": {

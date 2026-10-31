@@ -15,9 +15,10 @@ The PDF remains a private reference; its contents are not redistributed here.
 
 ## Source-reviewed capability map
 
-Snapshot: beta16, source `4bf43387a62e254916f4ecdb816753a93ff01eb1`.
-These are source routes and known limits, not new executed interoperability
-results. Primary code is `dwg-import.mjs` and `core.mjs`; existing tests include
+Initial capability review: beta16, source `4bf43387a62e254916f4ecdb816753a93ff01eb1`.
+The viewport-only layout row has since been source-verified in beta17, as detailed
+below. Other rows remain source routes and known limits, not new executed
+interoperability results. Primary code is `dwg-import.mjs` and `core.mjs`; existing tests include
 `tests/core.test.mjs` and `tests/viewport-import-fixtures.mjs`.
 
 | Area | Current implemented subset | Fidelity and editing targets |
@@ -25,7 +26,7 @@ results. Primary code is `dwg-import.mjs` and `core.mjs`; existing tests include
 | Geometry | Lines; circles/arcs with supported OCS transforms; straight polylines; complete XY ellipses; open nonrational cubic splines; polygonal solid hatches; polyface meshes and face primitives | Preserve supported analytic definitions. Bulges become separate segments; nonuniform circles/arcs and non-XY ellipses can become sampled paths. Elliptical arcs, rational splines and several mesh forms lack import routes. Keep approximation explicit. |
 | Units and coordinates | Unitless, inch, foot, mm, cm and metre model units; unchanged raw model coordinates; paper geometry normalized to mm; entity OCS handling | Extend only with independent unit/OCS oracles. Unsupported unit codes fall back to unitless; display formats, widths, thickness and UCS restoration have limits. Never silently flatten or round stored geometry to make a test pass. |
 | Blocks and attributes | Ordinary INSERTs expand through base points, nesting, OCS, arrays, rotation, mirroring and nonuniform scaling; native flat blocks export as BLOCK/INSERT | Import loses block identity/grouping and attributes; xrefs are skipped. Native block contents are restricted. Editable block and attribute preservation needs its own representation and round-trip tests. |
-| Layouts and viewports | Multiple layouts, persisted ownership, inactive paper BLOCKS, paper/media/margins, rectangular viewport frames, centers, scale, lock and frozen layers; polygon-clipped viewport export | First investigate viewport-only layout omission. Polygon clipping, perspective and full presentation are not restored on import; some unsupported paper 3D content rejects the import. Sheet sets and mixed viewport border plotting do not fully round-trip. |
+| Layouts and viewports | Multiple layouts, persisted ownership, inactive paper BLOCKS, paper/media/margins, rectangular viewport frames, centers, scale, lock and frozen layers; polygon-clipped viewport export | Viewport-only layout retention is source-verified in beta17. Polygon clipping, perspective and full presentation are not restored on import; some unsupported paper 3D content rejects the import. Sheet sets and mixed viewport border plotting do not fully round-trip. |
 | Annotation and resources | Editable TEXT/MTEXT, five dimension kinds, limited text LEADER, selected font families and linked IMAGE placement; styles, dimension picture blocks and image sidecars on export | Preserve meaning, placement and resource provenance. Imported dimensions are nonassociative; unsupported dimensions may retain only picture geometry. Non-XY text, SHX/font metrics and advanced annotation remain gaps. Resolve external images explicitly. |
 | Surfaces and solids | Native planar surfaces and bounded extrusion; polyface/3DFACE import; native MESH exports as separate 3DFACEs | Native mesh grouping is lost on reimport. Modern DXF MESH has a distinct representation; legacy grid meshes and proprietary modeler solids have no general importer. A face collection is not an editable solid kernel. |
 | Database metadata | ASCII group-pair parsing; generated handles and ownership on export; warnings for many skipped entities/approximations | No arbitrary OBJECTS, XDATA, extension-dictionary or unknown-record retention; entity IDs are regenerated and some metadata lacks individual loss diagnostics. Define bounded custody, reference remapping and explicit loss reporting before claiming preservation. |
@@ -61,28 +62,34 @@ single-writer, review, attempt-budget and private-evidence rules.
 
 ## First bounded milestone: LC-FMT-DXF-VIEWPORT-ONLY
 
-**Ready for a source-only regression; no failure has yet been executed.**
-The importer currently skips a layout when all its owned paper records are
-VIEWPORTs (`dwg-import.mjs`, layout loop). Existing viewport import fixtures add
-a paper LINE, so they do not establish behavior without that sentinel. This
-source inspection predicts omission, rather than proving a runtime failure.
+**Reproduced and source-verified in beta17; broader acceptance remains separate.**
+The old layout-content guard omitted sheets containing only VIEWPORTs. A paired
+hand-authored AC1018 fixture passed when one paper LINE was present and failed
+without it. Independent arithmetic fixes the A sheet's frame at (50,60,200,100)
+mm, model center at (125,185,0) mm and physical scale at 1:4; a distinct inactive
+B sheet uses (30,50,120,60), (-210,80,0) and 1:10. The original model ruler remains
+(-20,15) to (80,15). No importer/exporter self-comparison supplies those answers.
 
-Prepare a small hand-authored ASCII DXF containing one model ruler, one paper
-layout and one floating viewport, plus a paired control differing only by a
-paper LINE. Freeze literal expected paper dimensions, viewport frame, model
-center, scale, ownership and original model coordinates. Include an inactive
-paper BLOCKS layout and two distinct layouts to check attribution. Distinguish
-the overall paper navigation viewport from the floating model viewport. Exercise
-valid block-record ownership and layout naming; do not loosen ownership or
-accept malformed layouts just to make the case pass.
+The correction admits layouts with any owned record. It leaves record attribution,
+viewport conversion and final validation unchanged. Eighteen focused tests cover
+active and inactive sheets, owner/name attribution, unrelated records, no-model
+imports, overall-navigation-only sheets, malformed viewport diagnostics, frame
+rejection and source-native persistence. Group 69 ID 1 remains the overall paper
+navigation viewport, never a floating view. Empty layouts with no owned records
+retain their previous omission behavior. Name-only records are explicitly labeled
+compatibility controls; the reduced synthetic fixtures are not AutoCAD-qualified.
 
-Run only the focused headless regression first and preserve its exact output.
-If it fails as predicted, independently review the oracle and identify the
-smallest correction before spending a repair approach. Product repairs used: 0
-of at most 2 for this new issue. Application/native/PDF/installer/converter
-execution and publication are not authorized by this reference intake. A later
-separate candidate is the writer/importer HATCH asymmetry; do not combine it
-with layout preservation.
+The reviewed pre-fix suite passed 6/18; the corrected suite passes 18/18. An earlier
+16-case run and two independently justified fixture metadata corrections remain
+preserved. The beta17 source gate passes 65/65 stages with 1,686 portable checks;
+one product repair approach was used of at most two. No numerical assertion or
+tolerance was weakened. Application/native/PDF/installer/converter execution and
+publication were not performed. The installed application remains beta16.
+
+A later separate candidate is writer/importer HATCH asymmetry. It still needs
+its own independently authored regression and scoped investigation; it was not
+combined with this layout-preservation change. Remaining priorities above are
+unchanged.
 
 ## Reference anchors
 

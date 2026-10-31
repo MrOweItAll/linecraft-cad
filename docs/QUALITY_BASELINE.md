@@ -2,7 +2,7 @@
 
 Baseline commit: f37aba5ebe19f27088847cd8f983ecf5facf8eac, version1.36.0,
 origin https://github.com/MrOweItAll/linecraft-cad.git. Local ownership branch:
-codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current candidate1.36.1-beta.16. Exact local paths and
+codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current candidate1.36.1-beta.17. Exact local paths and
 checkpoint/installer hashes are in the private session report, outside this tree.
 
 The opening baseline observations and dated sections below retain their historical
@@ -1301,3 +1301,30 @@ is a source-only, hand-authored regression for viewport-only layouts, which the
 current importer appears to omit. No failing execution or product repair has
 yet occurred. Runtime, installed beta16 and prior candidate evidence are unchanged;
 no gate, application, converter, build, installation or publication was repeated.
+
+
+## Beta17 viewport-only DXF layouts - October 31, 2026 UTC
+
+A paper layout containing only VIEWPORT records previously disappeared unless
+it also contained a paper drawing entity. The paired hand-authored AC1018
+regression reproduced that omission: the paper LINE control passed while the
+otherwise identical viewport-only sheet failed. The reviewed pre-fix suite
+passed 6 of 18 checks; all 18 pass after one narrow content-guard correction.
+Initial fixture-review corrections and the earlier failed run are preserved.
+
+Owned viewport-only layouts now survive, including inactive paper BLOCKS,
+separate sheet attribution and overall-navigation-only sheets. Overall viewport
+ID 1 represents the sheet rather than a floating model viewport. Literal paper
+sizes, frames, model centers, physical scales and original model coordinates
+remain exact. Existing ownership rules, unsupported-direction diagnostics,
+invalid-frame rejection, resource limits and source document validation remain.
+A layout with no owned records retains its previous omission behavior.
+
+Independent review found no remaining blocker. The beta17 source gate passed
+65/65 stages with 1,686 portable checks and 251 unchanged bound inputs. The new
+fixture and suite are included in the candidate gate; the beta16 identity remains
+immutable. Only the importer differs in the runtime file set. No dependencies,
+renderer, native format, converter or installed files changed. These are source
+and source-persistence results; no application, PDF, AutoCAD, native-input,
+packaging, installation or publication was performed. Installed beta16 and its
+prior acceptance limits remain unchanged. Broader DXF fidelity remains open.
