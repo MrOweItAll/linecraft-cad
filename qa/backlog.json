@@ -5343,6 +5343,23 @@
         "tests/viewport-only-fixture.mjs"
       ],
       "fix": "Accept owned VIEWPORT-only paper layouts, including inactive BLOCKS and overall-only sheets, without changing attribution or validation."
+    },
+    {
+      "id": "LC-FMT-DXF-HATCH-CIRCLE",
+      "parent": "LC-FMT-DXF-REFERENCE",
+      "priority": 1,
+      "status": "Reproduced source-only exchange gap; pending independent regression",
+      "problem": "Native analytic circular solid HATCH and its DXF output are representable, but importer rejects every non-polyline boundary.",
+      "reference": "docs/DXF-INTEROPERABILITY-ROADMAP.md",
+      "tests": [
+        "tests/hatch-circle-reference.test.mjs",
+        "tests/hatch-circle-reference-fixture.mjs"
+      ],
+      "validation": "Reviewed explicit21tests:17pass,4pendingfail at omitted analyticcircle. Original19/15/4 preserved. Distinct interior seed points and valid hole/two-edge controls supplement malformed counts. Literal independent direct/distinct/block geometry; native persistence, exporter record and paired polygon controls pass. Pending suite excluded from passing candidate gate.",
+      "repairApproachesUsed": 0,
+      "maximumRepairApproaches": 2,
+      "next": "Complete independent gradient/associative rejection fixtures and review scoped edge-field admission before one bounded circular solid parser repair. Preserve exact analytic geometry, source attribution, existing polygon behavior, resource bounds and final document validation; do not infer modern block ownership from reduced transform fixtures.",
+      "limits": "Initial target: one nonassociative solid, one external loop, one complete CCW circle, zero elevation/XY plane and circle-preserving block transforms. No arbitrary arcs/holes/gradients/patterns/spatial projection, new application/converter/native/client/build/install/publication execution, or broad AutoCAD compatibility claim."
     }
   ],
   "recommendationTriage": {

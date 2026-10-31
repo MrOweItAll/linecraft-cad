@@ -93,10 +93,53 @@ associations remained unchanged. These existing application workflows do not
 constitute dedicated viewport-only visual, native-input, AutoCAD or daily-use
 acceptance. No normal-profile launch, converter retry or publication occurred.
 
-A later separate candidate is writer/importer HATCH asymmetry. It still needs
-its own independently authored regression and scoped investigation; it was not
-combined with this layout-preservation change. Remaining priorities above are
+The next separately scoped HATCH asymmetry is now reproduced below. It was not
+combined with the layout-preservation change. Remaining priorities above are
 unchanged.
+
+## Pending circular solid HATCH reference: LC-FMT-DXF-HATCH-CIRCLE
+
+The native model and DXF writer support a solid fill with an analytic CIRCLE
+boundary, while the importer currently accepts only straight polyline boundaries.
+An independently authored reduced AC1018 fixture reproduces that discrepancy.
+Its circle has center (12.5,-7.25), radius 5, bounds [7.5,17.5] by [-12.25,-2.25]
+and analytical area 25*pi square millimeters. Its unrelated model LINE remains
+(-20,15) to (80,15). Expectations do not come from production tessellation or
+reimporting exporter output. A separate writer-record control confirms the
+existing output shape; native persistence and a straight-filled rectangle are
+positive controls.
+
+Run `node --test tests/hatch-circle-reference.test.mjs` explicitly. This pending
+reference is outside the selected passing candidate gate. It currently records
+21 tests, 17 passing and four failing because the analytic fill is omitted:
+the literal circle, a distinct center/radius with seed coordinates, and uniform
+and reflected block transforms. Block centers are independently fixed at
+(125,35.5) and (75,35.5), each radius 10. Unsupported-input controls cover partial
+arcs, clockwise direction, inconsistent edge/path counts, actual two-loop holes,
+valid two-edge circles, elliptical boundaries,
+nonpositive radii, patterned fills, non-XY planes, elevation and nonuniform scale.
+The original 19-case run (15 pass, four fail) is preserved. Independent review
+made seed points distinct from edge centers and added valid multi-loop/multi-edge
+controls. Gradient and associative-hatch controls remain unexecuted prerequisites
+for a repair that must reject those forms. Reduced block fixtures omit modern
+BLOCK_RECORD/330 ownership linkage and establish parser transforms only.
+These rejection controls currently pass through the existing blanket edge-loop
+rejection; they do not prove a new edge parser validates those cases.
+
+The proposed first repair scope is one nonassociative solid, one external loop,
+one complete counterclockwise circular edge at zero elevation in the XY plane,
+retaining an analytic native circle under supported circle-preserving block
+transforms. Header, edge and seed coordinates must be parsed in their own spans.
+Keep other edge forms, holes, gradients, spatial projections and patterned fills
+outside that scope. Review these boundaries before any product change; preserve
+existing resource budgets, polygon handling and final document validation.
+No repair approach has been spent. Runtime, beta17 manifest, passing gate and
+installed application are unchanged; no application, converter, build or install
+was run by this reference milestone. This is not AutoCAD acceptance.
+
+The source encoding follows the supplied reference's HATCH and boundary tables,
+printed pp.81 and 83-85, and degree-angle rule on p.7; see also Autodesk's
+[Boundary Path Data](https://help.autodesk.com/cloudhelp/2017/ENU/AutoCAD-DXF/files/GUID-DC5215D6-E73F-4DFF-8BE9-01CA9610FAEE.htm).
 
 ## Reference anchors
 

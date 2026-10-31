@@ -1353,3 +1353,22 @@ product repair was needed. Both execution approvals are consumed. No normal
 profile launch, native input, dedicated viewport-only visual acceptance, AutoCAD
 or client check, converter retry or publication occurred. Daily-use qualification
 remains separate; the hourly loop stays ACTIVE and quiet on unchanged reviews.
+
+
+## Circular solid HATCH pending reference - October 31, 2026 UTC
+
+The hourly loop independently scoped and reproduced an exchange asymmetry:
+the native model and writer support an analytic circular solid HATCH, while the
+importer rejects every non-polyline boundary. The authored AC1018 reference
+records 21 tests: 17 pass and four fail at the missing analytic fill. Native
+circle persistence, literal exporter records and the supported polygon control
+pass. Direct/distinct circles and uniform/reflected block-circle cases fail.
+See [the bounded contract](DXF-INTEROPERABILITY-ROADMAP.md).
+
+The pending suite is run explicitly and is outside the passing candidate gate;
+its failures are preserved, not skipped or reported as passing. Rejection
+controls currently exercise blanket edge-loop rejection, not a new parser.
+No product repair approach was spent. All 251 existing gate inputs and beta17
+runtime/manifest remain unchanged; no passing gate, application, converter,
+build, installer or normal-profile launch was repeated. Installed beta17 and its
+81/81 candidate evidence remain separate from this new unsupported feature.
