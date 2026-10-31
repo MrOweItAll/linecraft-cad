@@ -5307,7 +5307,7 @@
       "next": "Review subsequent independently scoped drawing-integrity work; HATCH asymmetry remains a separate investigation candidate.",
       "firstChildOutcome": {
         "id": "LC-FMT-DXF-VIEWPORT-ONLY",
-        "status": "Verified in source: beta17 viewport-only layout preservation",
+        "status": "Source regression verified; full beta17 candidate passed and local installation verified",
         "version": "1.36.1-beta.17"
       }
     },
@@ -5315,20 +5315,26 @@
       "id": "LC-FMT-DXF-VIEWPORT-ONLY",
       "parent": "LC-FMT-DXF-REFERENCE",
       "priority": 1,
-      "status": "Verified in source: beta17 viewport-only layout preservation",
+      "status": "Source regression verified; full beta17 candidate passed and local installation verified",
       "problem": "The importer excludes layouts whose owned paper records contain only VIEWPORTs; current viewport fixtures include a paper LINE sentinel.",
       "reference": "docs/DXF-INTEROPERABILITY-ROADMAP.md",
       "repairApproachesUsed": 1,
       "maximumRepairApproaches": 2,
-      "validation": "Reviewed pre-fix6/18; post-fix18/18; source gate65/65 with1686portable checks and251unchanged inputs. Independent oracle/code/identity/privacy review found no blocker. No app/native/AutoCAD/PDF/build/install/publication run.",
-      "next": "Retain source regression and evaluate new authorized intake; broader application and independent AutoCAD acceptance remain separate.",
-      "limits": "No application/native/client/converter/build/install/publication authority; full AutoCAD and metadata round-trip fidelity unqualified.",
+      "validation": "Reviewed pre-fix6/18; post-fix18/18. Full beta17 candidate81/81 once,1686portable checks,251source inputs,14source/unpacked application/PDF reports. One per-user install exit0;87payload/59runtime/12resources exact, observed profile views and file associations unchanged.",
+      "next": "Retain the regression and evaluate new authorized intake. Dedicated viewport-only visual, native-input, independent AutoCAD and daily-use acceptance remain separate.",
+      "limits": "Candidate and conditional-install authorization consumed. No normal-profile launch, native/client/AutoCAD acceptance, converter retry or publication; full metadata round-trip fidelity unqualified.",
       "history": [
         {
           "phase": "reference intake before executed regression",
           "status": "Ready: source-only independent regression; suspected omission not yet reproduced",
           "validation": "Source inspection only; no new test or failing execution yet.",
           "next": "Freeze hand-authored ASCII inputs and independent expected paper size/frame/center/scale/ownership/model coordinates, then run the focused headless regression. Preserve failure before any fix."
+        },
+        {
+          "status": "Verified in source: beta17 viewport-only layout preservation",
+          "validation": "Reviewed pre-fix6/18; post-fix18/18; source gate65/65 with1686portable checks and251unchanged inputs. Independent oracle/code/identity/privacy review found no blocker. No app/native/AutoCAD/PDF/build/install/publication run.",
+          "next": "Retain source regression and evaluate new authorized intake; broader application and independent AutoCAD acceptance remain separate.",
+          "limits": "No application/native/client/converter/build/install/publication authority; full AutoCAD and metadata round-trip fidelity unqualified."
         }
       ],
       "version": "1.36.1-beta.17",

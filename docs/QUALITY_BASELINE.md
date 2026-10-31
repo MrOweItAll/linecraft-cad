@@ -1328,3 +1328,28 @@ renderer, native format, converter or installed files changed. These are source
 and source-persistence results; no application, PDF, AutoCAD, native-input,
 packaging, installation or publication was performed. Installed beta16 and its
 prior acceptance limits remain unchanged. Broader DXF fidelity remains open.
+
+
+## Beta17 full candidate and local installation - October 31, 2026 UTC
+
+The user authorized the full beta17 checks and installation if they passed.
+The exact source candidate passed 81/81 stages once: 65 portable stages with
+1,686 checks, seven source and seven unpacked application/PDF workflows,
+unpacked packaging and NSIS creation. All 251 source inputs, six build inputs
+and 14 workflow report hashes were verified. Independent review found no blocker.
+
+The reviewed per-user installer completed once with exit 0. All 87 installed
+payload files match the candidate, including 59 runtime archive files and 12
+external resources. Registry/package version, two shortcuts and file associations
+were verified. The prior 89-file installation and observed profile views were
+backed up. The 75-file pathname view and overlapping 46-file package-local alias
+remained byte-identical, with no added or deleted profile files. The replaced
+uninstaller and removed installation debug.log remain in the verified backup;
+the only extra installed file is the expected uninstaller.
+
+This supersedes the earlier source-only/installed-beta16 status above. The two
+private artifact-verifier corrections are preserved; no candidate rerun or
+product repair was needed. Both execution approvals are consumed. No normal
+profile launch, native input, dedicated viewport-only visual acceptance, AutoCAD
+or client check, converter retry or publication occurred. Daily-use qualification
+remains separate; the hourly loop stays ACTIVE and quiet on unchanged reviews.

@@ -83,8 +83,15 @@ The reviewed pre-fix suite passed 6/18; the corrected suite passes 18/18. An ear
 16-case run and two independently justified fixture metadata corrections remain
 preserved. The beta17 source gate passes 65/65 stages with 1,686 portable checks;
 one product repair approach was used of at most two. No numerical assertion or
-tolerance was weakened. Application/native/PDF/installer/converter execution and
-publication were not performed. The installed application remains beta16.
+tolerance was weakened. That source-only checkpoint was followed by the user's
+approved full beta17 candidate and local installation. The candidate passed
+81/81 stages once: 65 portable stages, seven source and seven unpacked
+application/PDF workflows, unpacked packaging and NSIS creation. One per-user
+installation completed with exit 0; all 87 payload files, archive/runtime identity,
+version and shortcuts match. The backed-up observed profile views and file
+associations remained unchanged. These existing application workflows do not
+constitute dedicated viewport-only visual, native-input, AutoCAD or daily-use
+acceptance. No normal-profile launch, converter retry or publication occurred.
 
 A later separate candidate is writer/importer HATCH asymmetry. It still needs
 its own independently authored regression and scoped investigation; it was not
