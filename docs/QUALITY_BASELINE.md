@@ -2,7 +2,7 @@
 
 Baseline commit: f37aba5ebe19f27088847cd8f983ecf5facf8eac, version1.36.0,
 origin https://github.com/MrOweItAll/linecraft-cad.git. Local ownership branch:
-codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current source candidate1.36.1-beta.26 (installed beta18). Exact local paths and
+codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current source candidate1.36.1-beta.27 (installed beta18). Exact local paths and
 checkpoint/installer hashes are in the private session report, outside this tree.
 
 The opening baseline observations and dated sections below retain their historical
@@ -1614,3 +1614,30 @@ native persistence, old-reader refusal, combined budgets, unsafe-operation rollb
 and recoverable-original gates remain required. No ordinary import/geometry/writer/
 dependency/renderer change or app/native/client/installed qualification follows.
 Installed beta18 and consumed execution approvals remain unchanged.
+
+
+## Beta27 block-container observations - November 1, 2026 UTC
+
+The explicit analyzeDXFBlockContainers API adds opt-in AC1018 BLOCK/ENDBLK profiles
+and flat section-local spans. Both boundary entities retain identity findings.
+Owner cardinality and declared target type precede span-owner comparison; only
+two uniquely observed BLOCK_RECORD targets permit same/different-target rows.
+INSERT and other opaque bodies remain ordered without geometry expansion. Names,
+flags, table membership and complete body ownership remain unvalidated.
+
+The independently frozen40-case baseline passed2 and failed38; one generic caller-
+object refusal assertion was weak because an absent API also threw. Review pinned
+API presence, exact128/129 diagnostic bounds, both endpoint contexts and index-error
+precedence. Strengthened44-case baseline passed1 and failed43; final46-case baseline
+passed1 and failed45 before runtime. The first implementation passes46/46. Every
+baseline and frozen oracle is retained. The selected beta27 source gate binds this
+suite and contract; its immutable receipt records full qualification. One coherent
+approach was used, with at most one remaining.
+
+Only dwg-import.mjs runtime changed. Prior public index/graph/owner/table APIs
+preserve their profiles and admission. Complete graph admission stays blocked;
+no ordinary import/geometry/writer/dependency/renderer change, native custody,
+editing/remapping/export authority or app/native/client/installed qualification.
+Native persistence, old-reader refusal, combined budgets, operation rollback and
+recoverable-original gates remain required. Installed beta18 remains unchanged;
+its candidate and installation execution approvals are consumed.

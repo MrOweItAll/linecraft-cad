@@ -5519,6 +5519,23 @@
       "maximumRepairApproaches": 2,
       "next": "Independently scope the smallest AC1018 BLOCK/ENDBLK container and declared BLOCK_RECORD ownership contract and freeze literal failing fixtures before a bounded read-only slice.",
       "limits": "Observed flat container membership/owner consistency only. Complete graph admission blocked; no full payload/cycle validation, native custody, editing/remapping/export or app/native/client/installed qualification."
+    },
+    {
+      "id": "LC-DXF-BLOCK-CONTAINER-CONTRACT",
+      "parent": "LC-DXF-OPAQUE-CUSTODY-CONTRACT",
+      "priority": 1,
+      "status": "Implemented source-only beta27",
+      "version": "1.36.1-beta.27",
+      "problem": "Raw BLOCK/ENDBLK records do not establish flat section-local spans or typed boundary-owner consistency; ENDBLK identity must remain validated.",
+      "reference": "docs/DXF-BLOCK-CONTAINERS.md",
+      "tests": [
+        "tests/dxf-block-containers.test.mjs"
+      ],
+      "validation": "Original40case2pass38fail; strengthened44case1pass43fail; final46case1pass45fail before runtime; firstfocused46/46. Original weak caller-object assertion and all intermediate evidence retained. Full selected source qualification is recorded in its immutable matching gate receipt.",
+      "repairApproachesUsed": 1,
+      "maximumRepairApproaches": 2,
+      "next": "Independently scope AC1018 BLOCKS/LINE body membership and owner agreement with observed block-boundary targets; freeze literal failing fixtures before a bounded read-only slice.",
+      "limits": "Boundary and declared-owner observations only. Complete graph admission blocked; no names/geometry/full body ownership, native custody, editing/remapping/export or app/native/client/installed qualification."
     }
   ],
   "recommendationTriage": {

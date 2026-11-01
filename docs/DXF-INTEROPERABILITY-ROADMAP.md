@@ -272,3 +272,12 @@ is still blocked. Native custody and safe editing/export require the separate
 mandatory gates. Next: independently scope the smallest AC1018 BLOCK/ENDBLK
 container and declared BLOCK_RECORD ownership contract, freeze literal failing
 cases, then implement a bounded read-only slice without expanding geometry.
+
+
+Beta27 adds the bounded block-container observations in DXF-BLOCK-CONTAINERS.md.
+Its46focused cases pin section-local boundaries, identity-bearing ENDBLK, endpoint
+owner cardinality/type, target ambiguity and same/different owner observations.
+Opaque contents and earlier APIs remain unchanged; complete graph admission is
+blocked. Next: independently scope AC1018 BLOCKS/LINE body membership and declared
+owner agreement with observed block-boundary targets, freeze literal failing cases,
+then implement a bounded read-only slice. Names and geometry remain separate.

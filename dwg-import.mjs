@@ -67,12 +67,13 @@ export function indexDXFReferences(source,limits){
   return buildDXFReferenceIndex(source,limits);
 }
 
-function buildDXFReferenceIndex(source,limits,ownerTargets=false,tableNames=null){
+function buildDXFReferenceIndex(source,limits,ownerTargets=false,tableNames=null,blockContainers=false){
   const {capture,header}=parseDXF(source,true,limits),inputVersion=header.$ACADVER?.find(([code])=>code===1)?.[1]??null;
   const records=[],entries=[],rawAt=i=>source.slice(capture.pairs[i].valueStart,capture.pairs[i].valueEnd);
   const profiles={'ENTITIES/LINE':['AcDbEntity','AcDbLine'],'TABLES/DIMSTYLE':['AcDbSymbolTableRecord','AcDbDimStyleTableRecord'],'OBJECTS/XRECORD':[]};
   if(ownerTargets)profiles['TABLES/BLOCK_RECORD']=['AcDbSymbolTableRecord','AcDbBlockTableRecord'];
   if(tableNames)profiles['TABLES/TABLE']=['AcDbSymbolTable'];
+  if(blockContainers){profiles['BLOCKS/BLOCK']=['AcDbEntity','AcDbBlockBegin'];profiles['BLOCKS/ENDBLK']=['AcDbEntity','AcDbBlockEnd'];}
   const fail=(code,pair)=>{
     const message=code==='DXF_INDEX_DEPTH'?'DXF reference context exceeds its nesting limit.':code==='DXF_INDEX_IDENTITY'?'DXF record has multiple preamble identity fields.':'DXF reference context is malformed or crosses a namespace boundary.';
     const error=new Error(message);error.name='DXFReferenceIndexError';error.code=code;
@@ -159,7 +160,7 @@ function buildDXFReferenceIndex(source,limits,ownerTargets=false,tableNames=null
     }
     if(!opaque&&(controls.length||xdepth))fail('DXF_INDEX_CONTEXT',record.endPair);
   }
-  return{format:tableNames?'LinecraftDXFTableReferenceIndex/1':ownerTargets?'LinecraftDXFOwnerReferenceIndex/1':'LinecraftDXFReferenceIndex/1',capture,inputVersion,records,entries,graphValidation:'not-performed'};
+  return{format:blockContainers?'LinecraftDXFBlockReferenceIndex/1':tableNames?'LinecraftDXFTableReferenceIndex/1':ownerTargets?'LinecraftDXFOwnerReferenceIndex/1':'LinecraftDXFReferenceIndex/1',capture,inputVersion,records,entries,graphValidation:'not-performed'};
 }
 
 /** Partial graph observations only; incomplete profiles always block admission. */
@@ -314,6 +315,65 @@ export function analyzeDXFTableContainers(source,limits){
     if(code)diagnose(code,row.record,row.entry===null?index.records[row.record].startPair:index.entries[row.entry].pair);
   }
   return{...analysis,format:'LinecraftDXFTableContainers/1',graphValidation:'partial-table-containers-only',tables,memberships,diagnosticsTruncated:analysis.diagnosticCount>analysis.diagnostics.length};
+}
+
+/** Section-local BLOCK spans and declared boundary-owner observations only. */
+export function analyzeDXFBlockContainers(source,limits){
+  const index=buildDXFReferenceIndex(source,limits,true,null,true),blocks=[];let open=null;
+  const fail=pair=>{
+    const code='DXF_BLOCK_STRUCTURE',message='DXF BLOCK container structure is incomplete or nested.';
+    const error=new Error(message);error.name='DXFBlockContainerError';error.code=code;
+    error.diagnostics=[{code,message,severity:'error',affectedCapability:'block-containers',source:{line:index.capture.pairs[pair].line,pair:pair+1}}];throw error;
+  };
+  if(index.inputVersion==='AC1018'){
+    for(let record=0;record<index.records.length;record++){
+      const item=index.records[record];
+      if(open!==null&&item.section!==blocks[open].section)fail(index.capture.sections[blocks[open].section].endPair);
+      if(index.capture.sections[item.section].name!=='BLOCKS')continue;
+      if(item.type==='BLOCK'){
+        if(open!==null)fail(item.startPair);
+        open=blocks.length;blocks.push({section:item.section,blockRecord:record,endRecord:null,ownerStatus:'unverified-owners',targetRecord:null});
+      }else if(item.type==='ENDBLK'){
+        if(open===null)fail(item.startPair);
+        blocks[open].endRecord=record;open=null;
+      }
+    }
+    if(open!==null)fail(index.capture.sections[blocks[open].section].endPair);
+  }
+  // ENDBLK retains its identity findings; it is not an identity-free terminator.
+  const analysis=analyzeDXFReferenceIndex(index),owners=[],fieldsByRecord=new Map(),ownerByRecord=new Map();
+  const boundary=item=>item.profile==='AC1018/BLOCKS/BLOCK'||item.profile==='AC1018/BLOCKS/ENDBLK';
+  const diagnose=(code,record,pair=index.records[record].startPair)=>{
+    analysis.diagnosticCount++;
+    if(analysis.diagnostics.length<128)analysis.diagnostics.push({code,source:{pair:pair+1,line:index.capture.pairs[pair].line,record}});
+  };
+  for(let entry=0;entry<index.entries.length;entry++){
+    const field=index.entries[entry];if(field.role!=='owner-backlink'||!boundary(index.records[field.record]))continue;
+    const prior=fieldsByRecord.get(field.record);
+    if(prior)prior.count++;else fieldsByRecord.set(field.record,{entry,count:1});
+  }
+  for(let record=0;record<index.records.length;record++){
+    if(!boundary(index.records[record]))continue;
+    const fields=fieldsByRecord.get(record),row={record,entry:null,status:'missing-owner',targetRecord:null};let code=null;
+    if(!fields)code='DXF_BLOCK_OWNER_MISSING';
+    else if(fields.count>1){row.status='multiple-owners';code='DXF_BLOCK_OWNER_MULTIPLE';}
+    else{
+      const observation=analysis.observations[fields.entry];row.entry=fields.entry;row.status=observation.status;row.targetRecord=observation.targetRecord;
+      if(observation.status==='observed-match'){
+        if(index.records[row.targetRecord].profile==='AC1018/TABLES/BLOCK_RECORD')row.status='observed-block-record-target';
+        else{row.status='wrong-target-type';code='DXF_BLOCK_OWNER_TARGET_TYPE';}
+      }
+    }
+    owners.push(row);ownerByRecord.set(record,row);
+    if(code)diagnose(code,record,row.entry===null?index.records[record].startPair:index.entries[row.entry].pair);
+  }
+  for(const block of blocks){
+    const begin=ownerByRecord.get(block.blockRecord),end=ownerByRecord.get(block.endRecord);
+    if(begin.status!=='observed-block-record-target'||end.status!=='observed-block-record-target')continue;
+    if(begin.targetRecord===end.targetRecord){block.ownerStatus='observed-same-block-record-owner';block.targetRecord=begin.targetRecord;}
+    else{block.ownerStatus='different-block-record-owners';diagnose('DXF_BLOCK_OWNER_MISMATCH',end.record,index.entries[end.entry].pair);}
+  }
+  return{...analysis,format:'LinecraftDXFBlockContainers/1',graphValidation:'partial-block-containers-only',blocks,owners,diagnosticsTruncated:analysis.diagnosticCount>analysis.diagnostics.length};
 }
 
 function parseDXF(source,captureRequested=false,limits){
