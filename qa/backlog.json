@@ -5536,6 +5536,23 @@
       "maximumRepairApproaches": 2,
       "next": "Independently scope AC1018 BLOCKS/LINE body membership and owner agreement with observed block-boundary targets; freeze literal failing fixtures before a bounded read-only slice.",
       "limits": "Boundary and declared-owner observations only. Complete graph admission blocked; no names/geometry/full body ownership, native custody, editing/remapping/export or app/native/client/installed qualification."
+    },
+    {
+      "id": "LC-DXF-BLOCK-MEMBER-CONTRACT",
+      "parent": "LC-DXF-OPAQUE-CUSTODY-CONTRACT",
+      "priority": 1,
+      "status": "Implemented source-only beta28",
+      "version": "1.36.1-beta.28",
+      "problem": "Opaque BLOCKS/LINE identities and owners prevent independent body membership and owner-agreement observations; promoting identities can invalidate earlier boundary matches.",
+      "reference": "docs/DXF-BLOCK-MEMBERS.md",
+      "tests": [
+        "tests/dxf-block-members.test.mjs"
+      ],
+      "validation": "Original38case1pass37fail; strengthened41case1pass40fail before runtime; firstfocused41/41. All frozen and failed evidence retained. Full selected source qualification is recorded in its immutable matching gate receipt.",
+      "repairApproachesUsed": 1,
+      "maximumRepairApproaches": 2,
+      "next": "Independently scope AC1018 BLOCK_RECORD/LAYOUT reference roles and literal failing fixtures before a bounded read-only link slice.",
+      "limits": "Physical LINE membership and declared-owner observations only. Full graph admission blocked; no geometry/INSERT expansion/names/other entities/native custody/edit/remap/export or app/native/client/installed qualification."
     }
   ],
   "recommendationTriage": {

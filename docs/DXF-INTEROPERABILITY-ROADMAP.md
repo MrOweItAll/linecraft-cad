@@ -281,3 +281,12 @@ Opaque contents and earlier APIs remain unchanged; complete graph admission is
 blocked. Next: independently scope AC1018 BLOCKS/LINE body membership and declared
 owner agreement with observed block-boundary targets, freeze literal failing cases,
 then implement a bounded read-only slice. Names and geometry remain separate.
+
+
+Beta28 adds the bounded block-member observations in DXF-BLOCK-MEMBERS.md.
+Its41focused cases pin BLOCKS/LINE physical membership, recomputed identity
+collisions, independent member/boundary owner targets and conservative agreement.
+Earlier public APIs retain their smaller profiles. Full graph admission is blocked.
+Next: independently scope AC1018 BLOCK_RECORD/LAYOUT reference roles and literal
+failing fixtures before a bounded read-only link slice. Plot settings, names,
+geometry, native custody and editing remain separately gated.

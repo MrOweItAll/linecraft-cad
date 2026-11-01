@@ -15,12 +15,12 @@ It does not establish installed/upgrade or broader native qualification. Earlier
 automated checkpoint descriptions below do not include this later native session.
 
 ```
-npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.27.json
-npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.27.json
-npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.27.json
+npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.28.json
+npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.28.json
+npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.28.json
 ```
 
-The current beta27 source candidate adds scoped DXF block-container observations. Its
+The current beta28 source candidate adds scoped DXF block-member observations. Its
 application/build/install commands require separate authorization.
 
 The authorized beta18 full candidate passed 82/82 once, and its one per-user
@@ -1615,3 +1615,31 @@ editing/remapping/export authority or app/native/client/installed qualification.
 Native persistence, old-reader refusal, combined budgets, operation rollback and
 recoverable-original gates remain required. Installed beta18 remains unchanged;
 its candidate and installation execution approvals are consumed.
+
+
+## Beta28 block-member observations - November 1, 2026 UTC
+
+The explicit analyzeDXFBlockMembers API adds the AC1018 BLOCKS/LINE profile and
+observes physical block membership separately from declared owner agreement.
+Boundary and member targets are recomputed together: newly recognized LINE
+identity collisions invalidate apparent boundary matches in this enlarged view.
+Only two unique agreeing boundary targets plus a unique member BLOCK_RECORD target
+permit an agreement observation. Disagreeing boundaries never select one endpoint.
+Missing member identity retains graph findings without erasing scoped owner data.
+
+The independently frozen38-case baseline passed1 and failed37. Review added exact
+inherited boundary/member diagnostic order, a boundary owner newly resolving to
+LINE, and wrong-section opaque LINE controls. Strengthened41-case baseline passed1
+and failed40 before runtime. The first implementation passes41/41. All failing
+baselines and frozen fixtures remain retained. The selected beta28 source gate binds
+this suite and contract; its immutable receipt records full qualification. One
+coherent approach was used, with at most one remaining.
+
+Only dwg-import.mjs runtime changed. The extracted private block helper preserves
+older wrappers and six-profile block observations. New work remains linear with
+combined128diagnostics and complete counts. Full graph admission remains blocked.
+No names, other entity profiles, geometry, INSERT expansion, native custody,
+editing/remapping/export or app/native/client/installed qualification is added.
+Native persistence, old-reader refusal, combined budgets, operation rollback and
+recoverable-original gates remain required. Installed beta18 remains unchanged;
+both candidate and installation execution approvals are consumed.
