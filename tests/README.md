@@ -528,3 +528,10 @@ exercise actual core identity, serialization/API compatibility, import and idle
 history boundaries, local Undo and bounded counter exhaustion across callbacks.
 The reduced counter limit is lexical per isolated module; no native custody or
 execution at the real maximum count is claimed.
+
+
+Beta34 adds `dxf-editor-preparation.test.mjs` (35 cases) and
+`dxf-preparation-boundaries.test.mjs` (49 cases), with immutable synthetic literals
+under `fixtures/editor-preparation`. Actual core preflight/release exercises fixed
+budgets, descriptor purity, history/ID preservation and private owner admission.
+No commit, Linecraft/3 or source attachment is implied.

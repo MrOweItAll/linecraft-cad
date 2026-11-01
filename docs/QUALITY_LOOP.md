@@ -15,12 +15,12 @@ It does not establish installed/upgrade or broader native qualification. Earlier
 automated checkpoint descriptions below do not include this later native session.
 
 ```
-npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.33.json
-npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.33.json
-npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.33.json
+npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.34.json
+npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.34.json
+npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.34.json
 ```
 
-The current beta33 source candidate adds private editor document generation. Its
+The current beta34 source candidate adds explicit ordinary editor preparation. Its
 application/build/install commands require separate authorization.
 
 The authorized beta18 full candidate passed 82/82 once, and its one per-user
@@ -1766,3 +1766,25 @@ required in the selected-source gate. See DXF-DOCUMENT-GENERATION.md and the exa
 matching gate receipt for final qualification. One coherent repair approach used.
 No preflight/commit, renderer/main binding, Linecraft/3 or source attachment is
 enabled. Installed beta18 and all application/native/client limits remain unchanged.
+
+
+## Beta34: explicit ordinary editor preparation
+
+The core exports prepareEditorDocumentReplacement and releaseEditorDocumentReplacement.
+Genuine-editor identity, descriptor-safe detached inspection, fixed tightening-only
+limits, private quiescence and exact current Undo+Redo charges precede ticket creation.
+The opaque empty ticket authenticates only a release-only slot; it is not commit
+authority. Ordinary edits remain available while the slot is held. Release works
+after edits or hostile state without inspecting the drawing. Shared pure snapshot
+and native-envelope projection preserve legacy serialize dispatch and field order.
+No editor member, native schema, mutation epoch, commit or custody attachment changes.
+
+Original70=9pass61missing-prepare; strengthened73=10pass63; reviewed/corrected83
+=10pass73. First runtime82/83 exposed a latent omitted-camera fixture expectation;
+the corrected input and independent legacy-default control both pass. Final84 cases
+include exact native/history/entry limits, dense repeated-alias2M property bounds,
+Unicode UTF8/UTF16 accounting, current rewritten history, IDs, early callback refusal
+and release ownership. The selected-source gate binds the exact final inputs.
+See DXF-EDITOR-PREPARATION.md. One coherent runtime approach used, one remains.
+No application/native/client/build/install qualification is added; installed beta18
+and consumed installation approvals remain unchanged. Full custody stays disabled.

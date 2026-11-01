@@ -1264,6 +1264,71 @@ export function getEditorDocumentGeneration(editor) {
   return generation.value;
 }
 const exhaustedDocumentGeneration=()=>({ok:false,changed:false,code:'DOCUMENT_GENERATION_EXHAUSTED',message:'Document generation is exhausted.'});
+// Explicit ordinary preflight: private identity and release-only slots.
+const editorDocumentPreparations=new WeakMap();
+const custodyCeilings=Object.freeze({maxNativeBytes:26214400,maxHistoryBytes:67108864,maxHistoryEntries:300});
+const custodyNativeFields=new Set(['format','entities','layers','currentLayer','viewport','textStyles','dimStyles','imageResources','rasterSettings','currentTextStyle','currentDimStyle','settings','blocks','workspace','camera3d','layouts','sheetSets','activeSpace','activeLayoutId','activeViewportId','paperViewport','ucs','architecture','dxfMetadata']);
+const custodyMessages={DXF_CUSTODY_INVALID:'Document preparation is invalid.',DXF_CUSTODY_BUSY:'Editor document preparation is busy.',DXF_CUSTODY_NATIVE_LIMIT:'Prepared native document exceeds its fixed limit.',DXF_CUSTODY_HISTORY_LIMIT:'Prepared document exceeds retained history limits.'};
+const custodyRefusal=code=>({ok:false,changed:false,code,message:custodyMessages[code]});
+const invalidCustodyData=()=>{throw Error('Invalid preparation data.');};
+// Iterative own-data copy. Ancestor tracking permits detached noncyclic aliases.
+function copyCustodyData(input,allowUndefined=false){
+  let examined=0;const ancestors=new WeakSet(),frames=[];
+  const copy=(value,depth)=>{
+    if(value===null||typeof value==='string'||typeof value==='boolean'||typeof value==='number'&&Number.isFinite(value)||allowUndefined&&value===undefined)return value;
+    if(typeof value!=='object'||depth>128||ancestors.has(value))return invalidCustodyData();
+    const array=Array.isArray(value),proto=Object.getPrototypeOf(value);
+    if(array?proto!==Array.prototype:proto!==Object.prototype&&proto!==null)return invalidCustodyData();
+    let length=0;
+    if(array){const d=Object.getOwnPropertyDescriptor(value,'length');if(!d||!Object.hasOwn(d,'value')||d.enumerable||!Number.isSafeInteger(d.value)||d.value<0||d.value>2000000-examined)return invalidCustodyData();length=d.value;}
+    const keys=Reflect.ownKeys(value);
+    if(keys.length>(array?2000001:2000000)-examined||array&&keys.length!==length+1)return invalidCustodyData();
+    const output=array?new Array(length):{};
+    ancestors.add(value);frames.push({value,output,keys,index:0,depth,array,length});return output;
+  };
+  const output=copy(input,0);
+  while(frames.length){
+    const frame=frames.at(-1);
+    if(frame.index===frame.keys.length){ancestors.delete(frame.value);frames.pop();continue;}
+    const key=frame.keys[frame.index++];if(frame.array&&key==='length')continue;
+    if(typeof key!=='string'||key==='toJSON'||frame.array&&(!/^(0|[1-9][0-9]*)$/.test(key)||Number(key)>=frame.length)||++examined>2000000)return invalidCustodyData();
+    const d=Object.getOwnPropertyDescriptor(frame.value,key);
+    if(!d||!d.enumerable||!Object.hasOwn(d,'value'))return invalidCustodyData();
+    Object.defineProperty(frame.output,key,{value:copy(d.value,frame.depth+1),enumerable:true,writable:true,configurable:true});
+  }
+  return output;
+}
+function captureCustodyLimits(options){
+  try{
+    if(options===undefined)return {...custodyCeilings};
+    const data=copyCustodyData(options);
+    if(!data||typeof data!=='object'||Array.isArray(data)||Object.keys(data).some(key=>key!=='custodyLimits'))return invalidCustodyData();
+    if(!Object.hasOwn(data,'custodyLimits'))return {...custodyCeilings};
+    const limits=data.custodyLimits;
+    if(!limits||typeof limits!=='object'||Array.isArray(limits))return invalidCustodyData();
+    for(const key of Object.keys(limits))if(!Object.hasOwn(custodyCeilings,key)||!Number.isSafeInteger(limits[key])||limits[key]<=0||limits[key]>custodyCeilings[key])return invalidCustodyData();
+    return {...custodyCeilings,...limits};
+  }catch{
+    const error=new Error('Invalid fixed document preparation limits.');error.name='DXFCustodyError';error.code='DXF_CUSTODY_LIMITS';throw error;
+  }
+}
+export function prepareEditorDocumentReplacement(editor,native){
+  const owner=editorDocumentPreparations.get(editor);
+  return owner?owner.prepare(native):custodyRefusal('DXF_CUSTODY_INVALID');
+}
+export function releaseEditorDocumentReplacement(editor,reservation){
+  const owner=editorDocumentPreparations.get(editor);
+  return owner?owner.release(reservation):custodyRefusal('DXF_CUSTODY_INVALID');
+}
+function documentSnapshot(state){
+  const saved=clone({entities:state.entities.filter(entity=>!architecturalEntity(entity)),layers:state.layers,currentLayer:state.currentLayer,textStyles:state.textStyles,dimStyles:state.dimStyles,imageResources:state.imageResources,rasterSettings:state.rasterSettings,currentTextStyle:state.currentTextStyle,currentDimStyle:state.currentDimStyle,settings:state.settings,blocks:state.blocks,layouts:state.layouts,sheetSets:state.sheetSets,ucs:state.ucs,architecture:state.architecture,dxfMetadata:state.dxfMetadata});
+  saved.rasterSettings=state.rasterSettings===undefined?undefined:clone(state.rasterSettings);return saved;
+}
+function documentEnvelope(data,view,state){
+  if(data.dxfMetadata===null)delete data.dxfMetadata;if(!data.sheetSets.length)delete data.sheetSets;if(!data.imageResources.length)delete data.imageResources;if(data.rasterSettings===undefined)delete data.rasterSettings;
+  data.layouts=data.layouts.map(layout=>({...layout,entities:data.entities.filter(entity=>entity.layoutId===layout.id).map(({layoutId,...entity})=>entity)}));data.entities=data.entities.filter(entity=>!entity.layoutId);
+  return {format:state.architecture?'Linecraft/2':'Linecraft/1',...data,...view,activeSpace:state.activeSpace,activeLayoutId:state.activeLayoutId,activeViewportId:state.activeViewportId,paperViewport:clone(state.paperViewport)};
+}
 const editorLayoutReservations=new WeakMap();
 const editorSheetSetReservations=new WeakMap();
 /** Validate before JSON measurement or structuredClone can invoke user accessors. */
@@ -1714,7 +1779,8 @@ function writeDXF(document) {
   endSection(); pair(0, 'EOF'); return rows.join('\r\n') + '\r\n';
 }
 
-export function createEditor(initialState = {}) {
+export function createEditor(initialState = {}, options) {
+  const custodyLimits=captureCustodyLimits(options);
   const document = normalizeDocument(initialState);
   const documentGeneration={value:0};
   let replacementsInProgress=0;
@@ -1740,7 +1806,7 @@ export function createEditor(initialState = {}) {
   const entityScopes=new Map();
   const stampScopes=()=>{for(const entity of state.entities)if(entityScopes.has(entity.id)){const layoutId=entityScopes.get(entity.id);if(layoutId)entity.layoutId=layoutId;else delete entity.layoutId;entityScopes.delete(entity.id);}};
   const undoStack = [], redoStack = [];
-  const snapshot = () => {stampScopes();const saved=clone({ entities: state.entities.filter(entity=>!architecturalEntity(entity)), layers: state.layers, currentLayer: state.currentLayer,textStyles:state.textStyles,dimStyles:state.dimStyles,imageResources:state.imageResources,rasterSettings:state.rasterSettings,currentTextStyle:state.currentTextStyle,currentDimStyle:state.currentDimStyle,settings:state.settings,blocks:state.blocks,layouts:state.layouts,sheetSets:state.sheetSets,ucs:state.ucs,architecture:state.architecture,dxfMetadata:state.dxfMetadata });saved.rasterSettings=state.rasterSettings===undefined?undefined:clone(state.rasterSettings);return saved;};
+  const snapshot = () => {stampScopes();return documentSnapshot(state);};
   const layerOf = entity => state.layers.find(layer => layer.name === entity.layer);
   const activeContext=()=>({space:state.activeLayoutId?'paper':'model',layoutId:state.activeLayoutId,viewportId:state.activeViewportId});
   const activeOwned=entity=>state.activeSpace==='paper'?entity.layoutId===state.activeLayoutId:!entity.layoutId;
@@ -3348,7 +3414,7 @@ export function createEditor(initialState = {}) {
     setWorkspace(mode){if(!['2d','3d'].includes(mode))return result(false,'Workspace must be 2d or 3d.');if(state.activeSpace==='paper'&&mode==='3d')return result(false,'Paper geometry uses 2D sheet coordinates; choose a model viewport for 3D.');if(state.activeViewportId)return editor.updateViewport(state.activeLayoutId,state.activeViewportId,{workspace:mode});state.workspace=mode;return result(true,`${mode.toUpperCase()} workspace active.`);},
     set3DView(patch){try{if(!patch||typeof patch!=='object'||Array.isArray(patch)||Object.keys(patch).some(key=>!Object.hasOwn(DEFAULT_CAMERA3D,key)))throw new Error('Unsupported 3D view property.');const camera3d=normalizeCamera3D({...state.camera3d,...patch});if(state.activeViewportId)return editor.updateViewport(state.activeLayoutId,state.activeViewportId,{camera3d,modelCenter:camera3d.target},{navigation:true});state.camera3d=camera3d;return result(true,'3D view updated.');}catch(error){return result(false,error.message);}},
     getModelView(){return clone(state.activeLayoutId?modelView:{viewport:state.viewport,workspace:state.workspace,camera3d:state.camera3d});},
-    serialize() { const data=snapshot(),view=editor.getModelView();if(data.dxfMetadata===null)delete data.dxfMetadata;if(!data.sheetSets.length)delete data.sheetSets;if(!data.imageResources.length)delete data.imageResources;if(data.rasterSettings===undefined)delete data.rasterSettings;data.layouts=data.layouts.map(layout=>({...layout,entities:data.entities.filter(entity=>entity.layoutId===layout.id).map(({layoutId,...entity})=>entity)}));data.entities=data.entities.filter(entity=>!entity.layoutId);return JSON.stringify({ format: state.architecture?'Linecraft/2':'Linecraft/1', ...data, ...view,activeSpace:state.activeSpace,activeLayoutId:state.activeLayoutId,activeViewportId:state.activeViewportId,paperViewport:clone(state.paperViewport) }, null, 2); },
+    serialize() { const data=snapshot(),view=editor.getModelView();return JSON.stringify(documentEnvelope(data,view,state),null,2); },
     importJSON(source) {
       if (state.command) return result(false, 'Finish or cancel the active command before importing.');
       return replaceDocument(()=>{
@@ -3375,6 +3441,41 @@ export function createEditor(initialState = {}) {
     },
     get canRedo() { return !state.command && redoStack.length > 0; },
   };
+  let preparing=false,preparationTicket=null;
+  editorDocumentPreparations.set(editor,{
+    prepare(native){
+      if(preparing||preparationTicket||replacementsInProgress||transactionBefore!==null||pendingCut!==null||transactionIds.length||transformSources.length||extrusionSurfacePlans.length||copyBatches.length||editingSteps.length)return custodyRefusal('DXF_CUSTODY_BUSY');
+      if(documentGeneration.value>=Number.MAX_SAFE_INTEGER)return exhaustedDocumentGeneration();
+      preparing=true;
+      try{
+        const alias=Object.getOwnPropertyDescriptor(editor,'state');
+        if(!alias||!alias.enumerable||!Object.hasOwn(alias,'value')||alias.value!==state)return custodyRefusal('DXF_CUSTODY_INVALID');
+        // Read command descriptors without invoking getters, before candidate inspection.
+        for(const key of ['command','commandPhase']){
+          const d=Object.getOwnPropertyDescriptor(state,key);
+          if(!d||!d.enumerable||!Object.hasOwn(d,'value'))return custodyRefusal('DXF_CUSTODY_INVALID');
+          if(d.value!==null)return custodyRefusal('DXF_CUSTODY_BUSY');
+        }
+        const input=copyCustodyData(typeof native==='string'?JSON.parse(native):native);
+        if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(key=>!custodyNativeFields.has(key)))return custodyRefusal('DXF_CUSTODY_INVALID');
+        const normalized=normalizeDocument(input),candidate=documentEnvelope(documentSnapshot(normalized),{viewport:normalized.viewport,workspace:normalized.workspace,camera3d:normalized.camera3d},normalized),text=JSON.stringify(candidate,null,2);
+        if(new TextEncoder().encode(text).length>custodyLimits.maxNativeBytes)return custodyRefusal('DXF_CUSTODY_NATIVE_LIMIT');
+        const current=copyCustodyData(state,true),view=copyCustodyData(current.activeLayoutId?modelView:{viewport:current.viewport,workspace:current.workspace,camera3d:current.camera3d},true);
+        for(const entity of current.entities)if(entityScopes.has(entity.id)){const layoutId=entityScopes.get(entity.id);if(layoutId)entity.layoutId=layoutId;else delete entity.layoutId;}
+        const history=copyCustodyData([undoStack,redoStack],true);
+        if(history[0].length+history[1].length+1>custodyLimits.maxHistoryEntries)return custodyRefusal('DXF_CUSTODY_HISTORY_LIMIT');
+        let bytes=2*(JSON.stringify(documentEnvelope(documentSnapshot(current),view,current)).length+JSON.stringify(candidate).length);
+        for(const entries of history)for(const entry of entries){bytes+=2*(JSON.stringify(entry.before).length+JSON.stringify(entry.after).length);if(bytes>custodyLimits.maxHistoryBytes)return custodyRefusal('DXF_CUSTODY_HISTORY_LIMIT');}
+        if(bytes>custodyLimits.maxHistoryBytes)return custodyRefusal('DXF_CUSTODY_HISTORY_LIMIT');
+        preparationTicket=Object.freeze({});return {ok:true,changed:false,reservation:preparationTicket,text};
+      }catch{return custodyRefusal('DXF_CUSTODY_INVALID');}
+      finally{preparing=false;}
+    },
+    release(reservation){
+      if(!preparationTicket||reservation!==preparationTicket)return custodyRefusal('DXF_CUSTODY_INVALID');
+      preparationTicket=null;return {ok:true,changed:false};
+    }
+  });
   editorDocumentGenerations.set(editor,documentGeneration);
   editorLayoutReservations.set(editor,allocatedLayoutIds);
   editorSheetSetReservations.set(editor,allocatedSheetSetIds);

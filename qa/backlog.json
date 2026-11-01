@@ -5641,6 +5641,24 @@
       "maximumRepairApproaches": 2,
       "next": "Existing-editor preparation only after retained-history/budget/refusal and reservation fixtures are coherent.",
       "limits": "No prepare/commit, renderer/main binding, Linecraft/3, source attachment, or general transactional rollback."
+    },
+    {
+      "id": "LC-DXF-CUSTODY-EDITOR-PREPARATION",
+      "parent": "LC-DXF-NATIVE-CUSTODY-CONTRACT",
+      "priority": 1,
+      "status": "Implemented source-only beta34; exact selected-source gate required",
+      "version": "1.36.1-beta.34",
+      "problem": "Existing-editor native preparation must validate actual retained Undo+Redo and fixed limits without effects or public editor surface changes.",
+      "reference": "docs/DXF-EDITOR-PREPARATION.md",
+      "tests": [
+        "tests/dxf-editor-preparation.test.mjs",
+        "tests/dxf-preparation-boundaries.test.mjs"
+      ],
+      "validation": "Original70=9pass61prereq; strengthened73=10pass63; reviewed/corrected83=10pass73. First runtime82/83; latent camera expectation corrected with2/2 targeted checks. Final84 bound to selected-source gate.",
+      "repairApproachesUsed": 1,
+      "maximumRepairApproaches": 2,
+      "next": "Independent commit-authority lifecycle oracle: mutation epoch, descriptor ABA, bounded staged candidate and private publication before commit implementation.",
+      "limits": "Release-only slot; no commit authority, renderer/main adoption, Linecraft/3, source attachment or native qualification."
     }
   ],
   "recommendationTriage": {

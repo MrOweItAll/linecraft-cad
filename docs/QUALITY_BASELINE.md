@@ -2,7 +2,7 @@
 
 Baseline commit: f37aba5ebe19f27088847cd8f983ecf5facf8eac, version1.36.0,
 origin https://github.com/MrOweItAll/linecraft-cad.git. Local ownership branch:
-codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current source candidate1.36.1-beta.33 (installed beta18). Exact local paths and
+codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current source candidate1.36.1-beta.34 (installed beta18). Exact local paths and
 checkpoint/installer hashes are in the private session report, outside this tree.
 
 The opening baseline observations and dated sections below retain their historical
@@ -1792,3 +1792,25 @@ required in the selected-source gate. See DXF-DOCUMENT-GENERATION.md and the exa
 matching gate receipt for final qualification. One coherent repair approach used.
 No preflight/commit, renderer/main binding, Linecraft/3 or source attachment is
 enabled. Installed beta18 and all application/native/client limits remain unchanged.
+
+
+## Beta34: explicit ordinary editor preparation
+
+The core exports prepareEditorDocumentReplacement and releaseEditorDocumentReplacement.
+Genuine-editor identity, descriptor-safe detached inspection, fixed tightening-only
+limits, private quiescence and exact current Undo+Redo charges precede ticket creation.
+The opaque empty ticket authenticates only a release-only slot; it is not commit
+authority. Ordinary edits remain available while the slot is held. Release works
+after edits or hostile state without inspecting the drawing. Shared pure snapshot
+and native-envelope projection preserve legacy serialize dispatch and field order.
+No editor member, native schema, mutation epoch, commit or custody attachment changes.
+
+Original70=9pass61missing-prepare; strengthened73=10pass63; reviewed/corrected83
+=10pass73. First runtime82/83 exposed a latent omitted-camera fixture expectation;
+the corrected input and independent legacy-default control both pass. Final84 cases
+include exact native/history/entry limits, dense repeated-alias2M property bounds,
+Unicode UTF8/UTF16 accounting, current rewritten history, IDs, early callback refusal
+and release ownership. The selected-source gate binds the exact final inputs.
+See DXF-EDITOR-PREPARATION.md. One coherent runtime approach used, one remains.
+No application/native/client/build/install qualification is added; installed beta18
+and consumed installation approvals remain unchanged. Full custody stays disabled.
