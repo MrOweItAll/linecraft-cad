@@ -262,3 +262,13 @@ admission stays blocked; TABLE membership and owner-table linkage remain a
 concrete gap before any complete database or editing claim. Next: independently
 scope AC1018 TABLE/ENDTAB containers and BLOCK_RECORD table-owner membership,
 freeze literal failing cases, then implement a bounded read-only slice.
+
+
+Beta26 adds the bounded table-container observations in DXF-TABLE-CONTAINERS.md.
+Its43focused cases cover common headers, balanced section-local boundaries,
+contextual names, BLOCK_RECORD membership, ambiguous/forward owner targets and
+combined diagnostic bounds. Prior APIs remain unchanged; complete graph admission
+is still blocked. Native custody and safe editing/export require the separate
+mandatory gates. Next: independently scope the smallest AC1018 BLOCK/ENDBLK
+container and declared BLOCK_RECORD ownership contract, freeze literal failing
+cases, then implement a bounded read-only slice without expanding geometry.

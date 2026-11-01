@@ -5502,6 +5502,23 @@
       "maximumRepairApproaches": 2,
       "next": "Independent AC1018 TABLE/ENDTAB container and BLOCK_RECORD table-owner membership contract and literal failing fixtures before a bounded read-only slice.",
       "limits": "Declared target observations only; complete graph admission blocked. No table/payload/layout/cycle validation, remapping, native custody, editing/export or app/native/client/installed qualification."
+    },
+    {
+      "id": "LC-DXF-TABLE-CONTAINER-CONTRACT",
+      "parent": "LC-DXF-OPAQUE-CUSTODY-CONTRACT",
+      "priority": 1,
+      "status": "Implemented source-only beta26",
+      "version": "1.36.1-beta.26",
+      "problem": "Declared record types do not establish balanced TABLE containers, BLOCK_RECORD membership or owner-container consistency.",
+      "reference": "docs/DXF-TABLE-CONTAINERS.md",
+      "tests": [
+        "tests/dxf-table-containers.test.mjs"
+      ],
+      "validation": "Original37case1pass36fail; strengthened40 and43case freezes, final43case1pass42fail before runtime; firstfocused43/43. Full selected source qualification is recorded in its immutable matching gate receipt.",
+      "repairApproachesUsed": 1,
+      "maximumRepairApproaches": 2,
+      "next": "Independently scope the smallest AC1018 BLOCK/ENDBLK container and declared BLOCK_RECORD ownership contract and freeze literal failing fixtures before a bounded read-only slice.",
+      "limits": "Observed flat container membership/owner consistency only. Complete graph admission blocked; no full payload/cycle validation, native custody, editing/remapping/export or app/native/client/installed qualification."
     }
   ],
   "recommendationTriage": {

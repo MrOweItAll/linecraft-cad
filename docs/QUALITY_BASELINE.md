@@ -2,7 +2,7 @@
 
 Baseline commit: f37aba5ebe19f27088847cd8f983ecf5facf8eac, version1.36.0,
 origin https://github.com/MrOweItAll/linecraft-cad.git. Local ownership branch:
-codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current source candidate1.36.1-beta.25 (installed beta18). Exact local paths and
+codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current source candidate1.36.1-beta.26 (installed beta18). Exact local paths and
 checkpoint/installer hashes are in the private session report, outside this tree.
 
 The opening baseline observations and dated sections below retain their historical
@@ -1588,3 +1588,29 @@ admission remains blocked. Native custody, old-reader refusal, operation rollbac
 and recoverable-original gates remain required. No ordinary import/geometry/
 writer/dependency/renderer change or app/native/client/installed qualification.
 Installed beta18 and its consumed execution approvals remain unchanged.
+
+
+## Beta26 table-container observations - November 1, 2026 UTC
+
+The explicit analyzeDXFTableContainers API adds an opt-in AC1018 common TABLE
+header profile and flat, section-local TABLE/ENDTAB containers. BLOCK_RECORD
+membership and observed owner-container consistency remain distinct. Ambiguous
+identity precedes target type; unknown table names and opaque data stay unresolved.
+Nested, stray and unclosed containers refuse atomically with numeric locations.
+Names require exactly one interpreted preamble field; group70 is not an allocation
+or reading count. Combined diagnostics retain128 findings with complete counts.
+
+The independently frozen37-case baseline passed1 and failed36. Review strengthened
+name contexts, common header identity, membership and privacy assertions through
+40 and43-case freezes. Final43-case baseline passed1 and failed42 before runtime;
+the first implementation passes43/43. Every intermediate baseline remains retained.
+The selected beta26 source gate binds the suite and contract; its immutable receipt
+records full qualification. One coherent approach was used, with at most one left.
+
+Only dwg-import.mjs runtime changed. Prior public index/graph/owner APIs preserve
+their profile sets. Observed container ownership is a scoped inference from the
+reference, not full graph validation. Complete graph admission remains blocked;
+native persistence, old-reader refusal, combined budgets, unsafe-operation rollback
+and recoverable-original gates remain required. No ordinary import/geometry/writer/
+dependency/renderer change or app/native/client/installed qualification follows.
+Installed beta18 and consumed execution approvals remain unchanged.
