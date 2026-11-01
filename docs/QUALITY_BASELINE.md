@@ -2,7 +2,7 @@
 
 Baseline commit: f37aba5ebe19f27088847cd8f983ecf5facf8eac, version1.36.0,
 origin https://github.com/MrOweItAll/linecraft-cad.git. Local ownership branch:
-codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current source candidate1.36.1-beta.32 (installed beta18). Exact local paths and
+codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current source candidate1.36.1-beta.33 (installed beta18). Exact local paths and
 checkpoint/installer hashes are in the private session report, outside this tree.
 
 The opening baseline observations and dated sections below retain their historical
@@ -1772,3 +1772,23 @@ published baseline and historical manifests are unchanged. Explicit reviewed
 module additions, real source paths and exact future archive membership are checked.
 No application, package build, install, native, client, PDF or daily-use acceptance
 occurred. Parent custody oracles remain disabled and were not rerun.
+
+
+## Beta33: private editor document generation
+
+The existing core now exports a private-identity generation accessor. Successful
+whole-document imports, including identical content, and successful idle retained
+Undo/Redo advance the safe integer token. Incremental editing and command-local
+LINE/PEDIT Undo retain it. The 94-member editor surface and serialized schema stay
+unchanged; generic restore is not a generation boundary.
+
+Counter exhaustion refuses before normalization or history effects. In-flight
+capacity covers caller and existing-state callbacks while preserving nested success
+when slots remain. This does not provide custody reservations or global rollback.
+Original 12-case baseline: 1 pass/11 missing-accessor prerequisites; first focused
+run: 12/12. Independent review found reentrant overflow, frozen as seven cases with
+1 pass/6 failures; after the capacity refinement those seven pass. Both suites are
+required in the selected-source gate. See DXF-DOCUMENT-GENERATION.md and the exact
+matching gate receipt for final qualification. One coherent repair approach used.
+No preflight/commit, renderer/main binding, Linecraft/3 or source attachment is
+enabled. Installed beta18 and all application/native/client limits remain unchanged.

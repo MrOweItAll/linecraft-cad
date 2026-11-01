@@ -1253,6 +1253,17 @@ export function validateScriptAnnotationStyleStep(step){
   scriptRecordFields(step.patch,step.op==='textStyle'?TEXT_STYLE_FIELDS:DIM_STYLE_FIELDS,[],'Annotation style patch');
   if(step.op==='textStyle')normalizeTextStyle({name:step.name,...step.patch});else normalizeDimStyle({name:step.name,...step.patch},[{name:step.patch.textStyle??'Standard'}]);
 }
+// Replacement identity is private and separate from ordinary edit revisions.
+const editorDocumentGenerations=new WeakMap();
+export function getEditorDocumentGeneration(editor) {
+  const generation=editorDocumentGenerations.get(editor);
+  if(!generation){
+    const error=new Error('Editor document generation is unavailable.');
+    error.name='DXFCustodyError';error.code='DXF_CUSTODY_INVALID';throw error;
+  }
+  return generation.value;
+}
+const exhaustedDocumentGeneration=()=>({ok:false,changed:false,code:'DOCUMENT_GENERATION_EXHAUSTED',message:'Document generation is exhausted.'});
 const editorLayoutReservations=new WeakMap();
 const editorSheetSetReservations=new WeakMap();
 /** Validate before JSON measurement or structuredClone can invoke user accessors. */
@@ -1705,6 +1716,15 @@ function writeDXF(document) {
 
 export function createEditor(initialState = {}) {
   const document = normalizeDocument(initialState);
+  const documentGeneration={value:0};
+  let replacementsInProgress=0;
+  // Reserve capacity through caller callbacks; publish only successful generations.
+  const replaceDocument=action=>{
+    if(documentGeneration.value >= Number.MAX_SAFE_INTEGER-replacementsInProgress) return exhaustedDocumentGeneration();
+    replacementsInProgress++;
+    try{const response=action();if(response.ok)documentGeneration.value++;return response;}
+    finally{replacementsInProgress--;}
+  };
   const state = {
     ...document, command: null, commandPhase: null, commandData: {}, commandSelectionIds: [], commandPoints: [], prompt: 'Command:', selectionIds: [],
     history: [], message: '', revision: 0, clipboardRevision: 0, lastPoint: { x: 0, y: 0 }, canvasSize: { width: 1000, height: 700 },
@@ -2996,15 +3016,19 @@ export function createEditor(initialState = {}) {
     undo() {
       if (['LINE', 'PLINE','3DPOLY','SPLINE','PEDIT'].includes(state.command) || REPEATED_EDITS.has(state.command) && state.commandPhase !== 'selection' || (state.command === 'COPY' && state.commandPhase === 'target')) return editor.execute('U');
       if (state.command) return result(false, 'Finish or cancel the active command before undo.');
-      const entry = undoStack.pop();
-      if (!entry) return result(false, 'Nothing to undo.');
-      restore(entry.before); redoStack.push(entry); return result(true, 'Undo completed.', true);
+      if (!undoStack.length) return result(false, 'Nothing to undo.');
+      return replaceDocument(()=>{
+        const entry = undoStack.pop();
+        restore(entry.before); redoStack.push(entry); return result(true, 'Undo completed.', true);
+      });
     },
     redo() {
       if (state.command) return result(false, 'Finish or cancel the active command before redo.');
-      const entry = redoStack.pop();
-      if (!entry) return result(false, 'Nothing to redo.');
-      restore(entry.after); undoStack.push(entry); return result(true, 'Redo completed.', true);
+      if (!redoStack.length) return result(false, 'Nothing to redo.');
+      return replaceDocument(()=>{
+        const entry = redoStack.pop();
+        restore(entry.after); undoStack.push(entry); return result(true, 'Redo completed.', true);
+      });
     },
     select(ids, options = {}) {
       if(trimCommand()&&(state.commandPhase==='selection'||state.commandData.trimFenceBoundaries)&&state.commandData.trimRemoving){const remove=new Set(ids);state.selectionIds=state.selectionIds.filter(id=>!remove.has(id));return result(true,`${state.selectionIds.length} cutting boundaries selected.`);}
@@ -3327,6 +3351,7 @@ export function createEditor(initialState = {}) {
     serialize() { const data=snapshot(),view=editor.getModelView();if(data.dxfMetadata===null)delete data.dxfMetadata;if(!data.sheetSets.length)delete data.sheetSets;if(!data.imageResources.length)delete data.imageResources;if(data.rasterSettings===undefined)delete data.rasterSettings;data.layouts=data.layouts.map(layout=>({...layout,entities:data.entities.filter(entity=>entity.layoutId===layout.id).map(({layoutId,...entity})=>entity)}));data.entities=data.entities.filter(entity=>!entity.layoutId);return JSON.stringify({ format: state.architecture?'Linecraft/2':'Linecraft/1', ...data, ...view,activeSpace:state.activeSpace,activeLayoutId:state.activeLayoutId,activeViewportId:state.activeViewportId,paperViewport:clone(state.paperViewport) }, null, 2); },
     importJSON(source) {
       if (state.command) return result(false, 'Finish or cancel the active command before importing.');
+      return replaceDocument(()=>{
       try {
         const imported = normalizeDocument(typeof source === 'string' ? JSON.parse(source) : source);
         imported.entities.forEach(entity=>allocatedIds.add(entity.id));
@@ -3334,6 +3359,7 @@ export function createEditor(initialState = {}) {
         modelView={viewport:clone(imported.viewport),workspace:imported.workspace,camera3d:clone(imported.camera3d)};applyActiveView();
         const changed = record(before); return result(true, `Loaded ${state.entities.length} objects.`, changed);
       } catch (error) { return result(false, `Import rejected: ${error.message}`); }
+      });
     },
     exportDXF() {
       return writeDXF(state);
@@ -3349,6 +3375,7 @@ export function createEditor(initialState = {}) {
     },
     get canRedo() { return !state.command && redoStack.length > 0; },
   };
+  editorDocumentGenerations.set(editor,documentGeneration);
   editorLayoutReservations.set(editor,allocatedLayoutIds);
   editorSheetSetReservations.set(editor,allocatedSheetSetIds);
   return editor;

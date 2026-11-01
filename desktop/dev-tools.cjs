@@ -18,6 +18,8 @@ auxiliaries.push('tests/fixtures/release-receipt-identity.json','tools/prepare-b
 auxiliaries.push('tools/observe-script-directory.ps1','tools/script-directory-observation.cjs','tests/fixtures/script-directory-observation.json','tests/script-directory-observer.test.ps1');
 const {loadManifest,verifySourcePaths,verifyArchiveNames}=require('../tools/source-manifest.cjs');
 const {manifest,manifestFile,candidate}=loadManifest(manifestOption);
+if(candidate)suites.push('tests/dxf-document-generation.test.mjs','tests/dxf-generation-reentrancy.test.mjs');
+if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.32.json','docs/DXF-DOCUMENT-GENERATION.md');
 if(candidate)suites.push('tests/dxf-capture-validator-reference.test.mjs','tests/source-manifest-additions.test.cjs','tests/dxf-import-graph.test.cjs');
 if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.31.json','docs/DXF-CAPTURE-VALIDATOR.md');
 suites.push('tests/release-receipt-identity.test.cjs','tests/frozen-release-identity.test.cjs');

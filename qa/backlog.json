@@ -5623,6 +5623,24 @@
       "maximumRepairApproaches": 2,
       "next": "Guarded existing-editor preparation and generation slice only after independent reservation/history oracle strengthening.",
       "limits": "No Linecraft/3 attachment, projection equivalence, editing/export/native or client qualification."
+    },
+    {
+      "id": "LC-DXF-DOCUMENT-GENERATION",
+      "parent": "LC-DXF-OPAQUE-CUSTODY-CONTRACT",
+      "priority": 1,
+      "status": "Implemented source-only beta33; exact selected-source gate required",
+      "version": "1.36.1-beta.33",
+      "problem": "Whole-document replacements need private bounded generation identity without changing the public editor surface or native schema.",
+      "reference": "docs/DXF-DOCUMENT-GENERATION.md",
+      "tests": [
+        "tests/dxf-document-generation.test.mjs",
+        "tests/dxf-generation-reentrancy.test.mjs"
+      ],
+      "validation": "Original12=1pass11missing-accessor; firstfocused12/12. Independent reentrancy baseline7=1pass6fail; refined7/7. Exact final gate receipt binds both suites; no app/native execution.",
+      "repairApproachesUsed": 1,
+      "maximumRepairApproaches": 2,
+      "next": "Existing-editor preparation only after retained-history/budget/refusal and reservation fixtures are coherent.",
+      "limits": "No prepare/commit, renderer/main binding, Linecraft/3, source attachment, or general transactional rollback."
     }
   ],
   "recommendationTriage": {

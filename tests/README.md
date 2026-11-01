@@ -520,3 +520,11 @@ acceptance follows. The published source manifest and older candidates are immut
 
 `dxf-import-graph.test.cjs` isolates the actual development dependency guard with
 inert filesystem data; it does not start Electron or qualify application reload.
+
+
+Beta33 adds `dxf-document-generation.test.mjs` (12 cases) and
+`dxf-generation-reentrancy.test.mjs` (7 cases) to the selected source gate. They
+exercise actual core identity, serialization/API compatibility, import and idle
+history boundaries, local Undo and bounded counter exhaustion across callbacks.
+The reduced counter limit is lexical per isolated module; no native custody or
+execution at the real maximum count is claimed.
