@@ -5451,6 +5451,23 @@
       "maximumRepairApproaches": 2,
       "next": "Independently freeze contextual identity/reference-index cases atop capture before a bounded read-only graph-index slice.",
       "limits": "Decoded string and spans only; not original encoding bytes, native custody, reference validation, editable opaque content or DXF export preservation. No application/native/installed qualification."
+    },
+    {
+      "id": "LC-DXF-REFERENCE-INDEX",
+      "parent": "LC-DXF-OPAQUE-CUSTODY-CONTRACT",
+      "priority": 1,
+      "status": "Implemented source-only beta23",
+      "version": "1.36.1-beta.23",
+      "problem": "Numeric handle encodings alone cannot identify identity, owner, reactor, XDATA or opaque payload context.",
+      "reference": "docs/DXF-REFERENCE-INDEX.md",
+      "tests": [
+        "tests/dxf-reference-index.test.mjs"
+      ],
+      "validation": "Original25case1pass24fail; strengthened26case1pass25fail before implementation; final focused26/26. Full selected source qualification is recorded in its immutable matching gate receipt.",
+      "repairApproachesUsed": 1,
+      "maximumRepairApproaches": 2,
+      "next": "Independent versioned graph-admission contract and failing fixtures before a bounded read-only validation slice.",
+      "limits": "No target resolution, graph validation, remapping, native custody, editing or export preservation; no app/native/client/installed qualification."
     }
   ],
   "recommendationTriage": {

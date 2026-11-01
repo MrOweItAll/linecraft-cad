@@ -50,6 +50,105 @@ export function captureDXFSource(source,limits){
   return parseDXF(source,true,limits).capture;
 }
 
+// Encoding ranges are observations, never permission to resolve or remap a value.
+function referenceEncoding(code){
+  if(code===5||code===105)return'handle';
+  if(code>=320&&code<=329)return'arbitrary-handle';
+  if(code>=330&&code<=339||code===1005)return'soft-pointer';
+  if(code>=340&&code<=349||code>=390&&code<=399)return'hard-pointer';
+  if(code>=350&&code<=359)return'soft-owner';
+  if(code>=360&&code<=369)return'hard-owner';
+  if(code===480||code===481)return'unverified-range';
+  return null;
+}
+
+/** Explicit contextual observations; no target resolution, editor or export hookup. */
+export function indexDXFReferences(source,limits){
+  const {capture,header}=parseDXF(source,true,limits),inputVersion=header.$ACADVER?.find(([code])=>code===1)?.[1]??null;
+  const records=[],entries=[],rawAt=i=>source.slice(capture.pairs[i].valueStart,capture.pairs[i].valueEnd);
+  const profiles={'ENTITIES/LINE':['AcDbEntity','AcDbLine'],'TABLES/DIMSTYLE':['AcDbSymbolTableRecord','AcDbDimStyleTableRecord'],'OBJECTS/XRECORD':[]};
+  const fail=(code,pair)=>{
+    const message=code==='DXF_INDEX_DEPTH'?'DXF reference context exceeds its nesting limit.':code==='DXF_INDEX_IDENTITY'?'DXF record has multiple preamble identity fields.':'DXF reference context is malformed or crosses a namespace boundary.';
+    const error=new Error(message);error.name='DXFReferenceIndexError';error.code=code;
+    error.diagnostics=[{code,message,severity:'error',affectedCapability:'reference-index',source:{line:capture.pairs[pair].line,pair:pair+1}}];
+    throw error;
+  };
+  // Section occurrences and group0 record boundaries retain their own indices.
+  for(let section=0;section<capture.sections.length;section++){
+    const span=capture.sections[section];if(span.name==='HEADER')continue;
+    let record=null;
+    for(let pair=span.namePair+1;pair<span.endPair;pair++){
+      if(capture.pairs[pair].code!==0)continue;
+      if(record)record.endPair=pair-1;
+      const type=rawAt(pair).trim(),key=span.name+'/'+type;
+      record={section,type,startPair:pair,endPair:span.endPair-1,profile:inputVersion==='AC1018'&&Object.hasOwn(profiles,key)?'AC1018/'+key:null};
+      records.push(record);
+    }
+  }
+  for(let recordIndex=0;recordIndex<records.length;recordIndex++){
+    const record=records[recordIndex],controls=[],appids=new Set();
+    let opaque=record.profile===null,subclassPair=null,appidPair=null,xdepth=0,identitySeen=false;
+    const startAppid=pair=>{
+      const name=rawAt(pair).trim();
+      if(xdepth||!name||appids.has(name))fail('DXF_INDEX_CONTEXT',pair);
+      appids.add(name);appidPair=pair;
+    };
+    for(let pair=record.startPair+1;pair<=record.endPair;pair++){
+      const code=capture.pairs[pair].code,raw=rawAt(pair),token=raw.trim();
+      if(!opaque){
+        if(code===999)continue;
+        if(appidPair!==null){
+          if(code===1001){startAppid(pair);continue;}
+          if(code<1000||code>1071)fail('DXF_INDEX_CONTEXT',pair);
+          if(code===1002){
+            if(token==='{'){if(++xdepth>64)fail('DXF_INDEX_DEPTH',pair);}
+            else if(token==='}'&&xdepth>0)xdepth--;
+            else fail('DXF_INDEX_CONTEXT',pair);
+            continue;
+          }
+        }else if(code===102){
+          if(token.startsWith('{')&&token.length>1&&!/[{}]/.test(token.slice(1))){
+            if(controls.length===64)fail('DXF_INDEX_DEPTH',pair);
+            controls.push({pair,token});
+          }else if(token==='}'&&controls.length)controls.pop();
+          else fail('DXF_INDEX_CONTEXT',pair);
+          continue;
+        }else if(!controls.length){
+          if(code===100){
+            subclassPair=pair;
+            // Once private payload starts, later markers cannot restore authority.
+            if(!profiles[record.profile.slice(7)].includes(token))opaque=true;
+            continue;
+          }
+          if(code===1001){startAppid(pair);continue;}
+          if(code===1002)fail('DXF_INDEX_CONTEXT',pair);
+        }
+      }
+      // DIMSTYLE5 is a block-name field, not its identity handle (105).
+      if(record.profile==='AC1018/TABLES/DIMSTYLE'&&code===5)continue;
+      const encoding=referenceEncoding(code);if(encoding===null)continue;
+      let role='unresolved';
+      if(!opaque){
+        if(appidPair!==null&&code===1005)role='xdata-handle';
+        else if(subclassPair===null&&appidPair===null){
+          if(!controls.length){
+            if(code===(record.type==='DIMSTYLE'?105:5)){
+              if(identitySeen)fail('DXF_INDEX_IDENTITY',pair);
+              identitySeen=true;role='identity';
+            }else if(code===330)role='owner-backlink';
+          }else if(controls.length===1){
+            if(controls[0].token==='{ACAD_REACTORS'&&code===330)role='reactor';
+            if(controls[0].token==='{ACAD_XDICTIONARY'&&code===360)role='extension-dictionary';
+          }
+        }
+      }
+      entries.push({pair,record:recordIndex,code,raw,encoding,role,contextPair:controls.at(-1)?.pair??subclassPair,appidPair});
+    }
+    if(!opaque&&(controls.length||xdepth))fail('DXF_INDEX_CONTEXT',record.endPair);
+  }
+  return{format:'LinecraftDXFReferenceIndex/1',capture,inputVersion,records,entries,graphValidation:'not-performed'};
+}
+
 function parseDXF(source,captureRequested=false,limits){
   let section=null,pending=false,current=null,variable=null,ended=false,acadverLine=0,acadverValue=false;
   const fail=(code,message,line=1)=>{

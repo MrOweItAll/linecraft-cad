@@ -2,7 +2,7 @@
 
 Baseline commit: f37aba5ebe19f27088847cd8f983ecf5facf8eac, version1.36.0,
 origin https://github.com/MrOweItAll/linecraft-cad.git. Local ownership branch:
-codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current source candidate1.36.1-beta.22 (installed beta18). Exact local paths and
+codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current source candidate1.36.1-beta.23 (installed beta18). Exact local paths and
 checkpoint/installer hashes are in the private session report, outside this tree.
 
 The opening baseline observations and dated sections below retain their historical
@@ -1516,3 +1516,24 @@ an independently scoped contextual identity/reference index atop capture.
 Only dwg-import.mjs runtime bytes changed. Installed beta18 and its consumed
 execution approvals remain unchanged. No application/PDF/native/client/converter,
 build, installation or publication ran; broad interoperability remains unfinished.
+
+## Beta23 contextual reference index - November 1, 2026 UTC
+
+The explicit indexDXFReferences API observes raw handle strings, record occurrences,
+encoding classes and contextual roles for exact AC1018 LINE, DIMSTYLE and XRECORD
+profiles. Independent literal expectations cover preamble identity/owner, reactor,
+extension dictionary and APPID/XDATA contexts. Unknown profiles and irreversible
+opaque tails remain unresolved; no target resolution or graph validation occurs.
+
+The original 25-case baseline passed 1 and failed 24. Independent review strengthened
+privacy, lexical-role and consecutive-record reset assertions before implementation;
+that 26-case baseline passed 1 and failed 25 on unchanged beta22. The first bounded
+implementation passed all 26 focused cases. The original and strengthened baselines
+remain retained. The selected beta23 source gate includes this suite and binds its
+contract; its immutable run receipt records the full qualification outcome.
+
+Only dwg-import.mjs runtime changed. Refusal is local to explicit index calls;
+ordinary capture/read/import admission and geometry remain unchanged. There is no
+native/Undo custody, graph-safe editing or faithful-export claim. Installed beta18
+and consumed execution approvals remain unchanged. Further work starts with an
+independent graph-admission contract; no remapping or null repair is enabled.

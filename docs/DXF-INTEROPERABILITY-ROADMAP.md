@@ -236,3 +236,11 @@ Read/import semantics and the fixed writer remain unchanged. The frozen contract
 in DXF-SOURCE-CUSTODY.md keeps native custody, typed graph editing and opaque
 export behind separate persistence/refusal/reference gates. Next: contextual
 identity/reference-index fixtures and one bounded read-only indexing slice.
+
+
+Beta23 implements the bounded explicit contextual index in DXF-REFERENCE-INDEX.md.
+The strengthened 26-case independent suite passes; exact AC1018 LINE/DIMSTYLE/
+XRECORD profiles distinguish raw encoding hints from field roles. Target resolution,
+graph validation, native custody and safe editing remain unimplemented. Next: freeze
+a versioned identity/graph-admission contract with independent collision, null,
+forward-reference and unresolved-context cases before its smallest read-only slice.

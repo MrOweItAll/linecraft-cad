@@ -15,12 +15,12 @@ It does not establish installed/upgrade or broader native qualification. Earlier
 automated checkpoint descriptions below do not include this later native session.
 
 ```
-npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.22.json
-npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.22.json
-npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.22.json
+npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.23.json
+npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.23.json
+npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.23.json
 ```
 
-The current beta22 source candidate adds bounded explicit ordered DXF source capture. Its
+The current beta23 source candidate adds bounded contextual DXF reference observations. Its
 application/build/install commands require separate authorization.
 
 The authorized beta18 full candidate passed 82/82 once, and its one per-user
@@ -1490,3 +1490,24 @@ an independently scoped contextual identity/reference index atop capture.
 Only dwg-import.mjs runtime bytes changed. Installed beta18 and its consumed
 execution approvals remain unchanged. No application/PDF/native/client/converter,
 build, installation or publication ran; broad interoperability remains unfinished.
+
+## Beta23 contextual reference index - November 1, 2026 UTC
+
+The explicit indexDXFReferences API observes raw handle strings, record occurrences,
+encoding classes and contextual roles for exact AC1018 LINE, DIMSTYLE and XRECORD
+profiles. Independent literal expectations cover preamble identity/owner, reactor,
+extension dictionary and APPID/XDATA contexts. Unknown profiles and irreversible
+opaque tails remain unresolved; no target resolution or graph validation occurs.
+
+The original 25-case baseline passed 1 and failed 24. Independent review strengthened
+privacy, lexical-role and consecutive-record reset assertions before implementation;
+that 26-case baseline passed 1 and failed 25 on unchanged beta22. The first bounded
+implementation passed all 26 focused cases. The original and strengthened baselines
+remain retained. The selected beta23 source gate includes this suite and binds its
+contract; its immutable run receipt records the full qualification outcome.
+
+Only dwg-import.mjs runtime changed. Refusal is local to explicit index calls;
+ordinary capture/read/import admission and geometry remain unchanged. There is no
+native/Undo custody, graph-safe editing or faithful-export claim. Installed beta18
+and consumed execution approvals remain unchanged. Further work starts with an
+independent graph-admission contract; no remapping or null repair is enabled.
