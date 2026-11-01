@@ -5553,6 +5553,23 @@
       "maximumRepairApproaches": 2,
       "next": "Independently scope AC1018 BLOCK_RECORD/LAYOUT reference roles and literal failing fixtures before a bounded read-only link slice.",
       "limits": "Physical LINE membership and declared-owner observations only. Full graph admission blocked; no geometry/INSERT expansion/names/other entities/native custody/edit/remap/export or app/native/client/installed qualification."
+    },
+    {
+      "id": "LC-DXF-LAYOUT-LINK-CONTRACT",
+      "parent": "LC-DXF-OPAQUE-CUSTODY-CONTRACT",
+      "priority": 1,
+      "status": "Implemented source-only beta29",
+      "version": "1.36.1-beta.29",
+      "problem": "BLOCK_RECORD subclass340 associations and LAYOUT identities lack separately scoped context and declared-target observations.",
+      "reference": "docs/DXF-LAYOUT-LINKS.md",
+      "tests": [
+        "tests/dxf-layout-links.test.mjs"
+      ],
+      "validation": "Original36case1pass35fail; strengthened38case1pass37fail before runtime; firstfocused38/38. Frozen expectations and failed evidence retained. Full selected source qualification is recorded in its immutable matching gate receipt.",
+      "repairApproachesUsed": 1,
+      "maximumRepairApproaches": 2,
+      "next": "Independently scope LAYOUT-side association evidence and literal contract before extending link observations.",
+      "limits": "Declared association and target-profile observations only; no universal required340/null or reciprocal rule. Full graph admission blocked; no names/plotting/geometry/native custody/edit/remap/export or app/native/client/installed qualification."
     }
   ],
   "recommendationTriage": {

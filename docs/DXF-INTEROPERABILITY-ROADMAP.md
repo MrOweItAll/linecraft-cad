@@ -290,3 +290,14 @@ Earlier public APIs retain their smaller profiles. Full graph admission is block
 Next: independently scope AC1018 BLOCK_RECORD/LAYOUT reference roles and literal
 failing fixtures before a bounded read-only link slice. Plot settings, names,
 geometry, native custody and editing remain separately gated.
+
+
+Beta29 adds the bounded layout-link observations in DXF-LAYOUT-LINKS.md.
+Its38focused cases pin exact BLOCK_RECORD subclass340 context, declared LAYOUT
+target identity, fresh-map ambiguity and cardinality-first diagnostics. TABLE
+headers stay opaque; missing340 and zero gain no required/null schema claim.
+LAYOUT subclass330 remains unresolved and reciprocal consistency unverified.
+Earlier APIs retain their profiles; full graph admission stays blocked. Next:
+independently scope the LAYOUT-side association evidence and literal contract
+before extending any link observations. Names, model/paper classification, plotting,
+native custody and safe editing/export remain separately gated.

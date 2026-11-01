@@ -15,12 +15,12 @@ It does not establish installed/upgrade or broader native qualification. Earlier
 automated checkpoint descriptions below do not include this later native session.
 
 ```
-npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.28.json
-npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.28.json
-npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.28.json
+npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.29.json
+npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.29.json
+npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.29.json
 ```
 
-The current beta28 source candidate adds scoped DXF block-member observations. Its
+The current beta29 source candidate adds scoped DXF layout-link observations. Its
 application/build/install commands require separate authorization.
 
 The authorized beta18 full candidate passed 82/82 once, and its one per-user
@@ -1643,3 +1643,31 @@ editing/remapping/export or app/native/client/installed qualification is added.
 Native persistence, old-reader refusal, combined budgets, operation rollback and
 recoverable-original gates remain required. Installed beta18 remains unchanged;
 both candidate and installation execution approvals are consumed.
+
+## Beta29 layout-link observations - November 1, 2026 UTC
+
+The explicit analyzeDXFLayoutLinks API adds the AC1018 OBJECTS/LAYOUT profile and
+observes BLOCK_RECORD340 only in the current AcDbBlockTableRecord subclass,
+outside controls, XDATA and opaque tails. A fresh eight-profile identity map
+detects ambiguity before declared target type. TABLE headers remain opaque and
+cannot supply targets or duplicate-identity authority. LAYOUT root owners,
+reactors and subclass330 fields retain distinct roles; subclass330 stays unresolved.
+
+The original independently frozen36-case baseline passed1 and failed35. Review
+added mixed malformed/valid association cardinality and exact diagnostic ordering,
+plus TABLE-header opacity with and without a real matching LAYOUT. The strengthened
+38-case baseline passed1 and failed37 before runtime; the first implementation
+passes38/38. Original and strengthened failures and frozen fixtures remain retained.
+The selected beta29 source gate binds this suite and contract; full qualification
+is recorded in its immutable matching receipt. One coherent approach was used,
+with at most one remaining. No oracle or numerical tolerance was weakened.
+
+Only dwg-import.mjs runtime changed. The new API uses base graph observations,
+not block/table structural passes. Missing340 is an unobserved association without
+a required-field finding; zero stays null-unverified. Combined diagnostics remain
+bounded at128 with complete counts and rows. Earlier public APIs retain their
+profiles and behavior. Full graph admission remains blocked. No reciprocal-link,
+name, plotting, geometry, native custody, edit/remap/export or app/native/client
+qualification is added. Native persistence, old-reader refusal, combined budgets,
+operation rollback and recoverable originals remain required. Installed beta18
+is unchanged; both candidate and installation execution approvals are consumed.

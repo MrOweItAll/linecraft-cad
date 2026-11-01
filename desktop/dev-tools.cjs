@@ -65,6 +65,8 @@ if(candidate)suites.push('tests/dxf-owner-targets.test.mjs');
 if(candidate)suites.push('tests/dxf-table-containers.test.mjs');
 if(candidate)suites.push('tests/dxf-block-containers.test.mjs');
 if(candidate)suites.push('tests/dxf-block-members.test.mjs');
+if(candidate)suites.push('tests/dxf-layout-links.test.mjs');
+if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.28.json','docs/DXF-LAYOUT-LINKS.md');
 if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.27.json','docs/DXF-BLOCK-MEMBERS.md');
 if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.26.json','docs/DXF-BLOCK-CONTAINERS.md');
 if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.25.json','docs/DXF-TABLE-CONTAINERS.md');
