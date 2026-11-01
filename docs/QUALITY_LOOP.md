@@ -15,12 +15,12 @@ It does not establish installed/upgrade or broader native qualification. Earlier
 automated checkpoint descriptions below do not include this later native session.
 
 ```
-npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.21.json
-npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.21.json
-npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.21.json
+npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.22.json
+npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.22.json
+npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.22.json
 ```
 
-The current beta21 source candidate includes DXF provenance in unsaved-change protection. Its
+The current beta22 source candidate adds bounded explicit ordered DXF source capture. Its
 application/build/install commands require separate authorization.
 
 The authorized beta18 full candidate passed 82/82 once, and its one per-user
@@ -1461,3 +1461,32 @@ appear dirty if its old saved fingerprint omitted provenance. Opaque custody,
 reference-safe editing and broad DXF compatibility remain unfinished. The next
 packet freezes ordered-source/section data, typed references, resource limits,
 native persistence and unsafe-operation refusal before implementation.
+
+
+## Beta22 bounded ordered-source capture - November 1, 2026 UTC
+
+An explicit captureDXFSource API now retains the exact decoded input string,
+ordered UTF-16 pair spans and distinct section occurrences, including comments,
+repeated HEADER declarations and section-level payload discarded by the semantic
+projection. The API uses the existing envelope/version parser. Normal readDXF
+still returns only records/header; importer geometry and the fixed writer remain
+unchanged. Native custody, typed-reference validation and export are not enabled.
+
+The independently authored26-case baseline passed1/failed25. The first focused
+implementation passed26/26. Exact API-keyset assertions were added after review;
+the strengthened suite rerun against the hash-exact beta21 importer also passed1/
+failed25. Both baselines and the original frozen contract are retained. The final
+selected source gate passed70/70 stages,1,833portable checks and268exact inputs,
+including all26strengthened cases. Independent oracle/code/privacy/compatibility
+review found no blocker. One coherent capture approach was used; at most1remains.
+
+Capture ceilings are4MiB UTF-8 input,65,536admitted pairs and4,096sections, with
+validated tightening-only overrides. These are input/work bounds, not measured
+memory or performance guarantees. Offsets refer to the original decoded UTF-16
+string, not file-encoding bytes. See DXF-SOURCE-CUSTODY.md for the frozen capture
+contract and required future persistence, reference and refusal gates. Next is
+an independently scoped contextual identity/reference index atop capture.
+
+Only dwg-import.mjs runtime bytes changed. Installed beta18 and its consumed
+execution approvals remain unchanged. No application/PDF/native/client/converter,
+build, installation or publication ran; broad interoperability remains unfinished.

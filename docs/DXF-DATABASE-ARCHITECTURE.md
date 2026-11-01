@@ -83,3 +83,12 @@ The integrated parser packet has a separate reviewed beta19 source identity.
 Application and installed qualification remain separate. Declared input-version
 persistence is specified in DXF-SOURCE-VERSION.md. Next, define bounded opaque
 custody and typed graph rules before claiming preservation.
+
+## Bounded ordered capture prerequisite
+
+DXF-SOURCE-CUSTODY.md freezes the decoded-source capture API and later native,
+reference and unsafe-operation gates. Beta22 adds captureDXFSource as an explicit
+parser API retaining the original string, every admitted pair and distinct
+section spans. Normal readDXF/import output and fixed writer remain unchanged.
+It provides no native opaque custody, typed-reference classification or export
+fallback. Native persistence and graph-safe editing remain future gated slices.

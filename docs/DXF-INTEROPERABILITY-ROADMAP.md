@@ -227,3 +227,12 @@ and final source-version repair approach. See DXF-SOURCE-VERSION-DIRTY.md. The
 next custody contract must include section-level payload and ordered source,
 contextual typed references, pre-mutation refusal and old-reader-safe persistence;
 raw-source fallback export remains prohibited.
+
+
+Beta22 adds explicit ordered decoded-source capture with original-string pair
+spans and repeated section identity, including formerly dropped section data.
+The independent26-case suite passes in70/70source stages,1,833checks and268inputs.
+Read/import semantics and the fixed writer remain unchanged. The frozen contract
+in DXF-SOURCE-CUSTODY.md keeps native custody, typed graph editing and opaque
+export behind separate persistence/refusal/reference gates. Next: contextual
+identity/reference-index fixtures and one bounded read-only indexing slice.

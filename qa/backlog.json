@@ -5434,6 +5434,23 @@
       "remainingRepairApproaches": 0,
       "next": "Resume the independent bounded ordered-source custody and typed-reference contract before implementation.",
       "limits": "Production renderer functions exercised in headless VM with actual core history and synthetic desktop stubs. No application/native/installed or new DXF fidelity qualification."
+    },
+    {
+      "id": "LC-DXF-ORDERED-CAPTURE",
+      "parent": "LC-DXF-OPAQUE-CUSTODY-CONTRACT",
+      "priority": 1,
+      "status": "Verified source-only beta22",
+      "version": "1.36.1-beta.22",
+      "problem": "Semantic DXF projection drops section-level data, repeated header occurrences and structural comments needed for safe future custody.",
+      "reference": "docs/DXF-SOURCE-CUSTODY.md",
+      "tests": [
+        "tests/dxf-source-capture.test.mjs"
+      ],
+      "validation": "Frozen and strengthened26-case baselines each1pass25fail; final26/26. Selectedsourcegate70/70,1833portablechecks,268exactinputs. Independentcode/oracle/privacy/compatreview; nativecustody/reference/export remain unimplemented.",
+      "repairApproachesUsed": 1,
+      "maximumRepairApproaches": 2,
+      "next": "Independently freeze contextual identity/reference-index cases atop capture before a bounded read-only graph-index slice.",
+      "limits": "Decoded string and spans only; not original encoding bytes, native custody, reference validation, editable opaque content or DXF export preservation. No application/native/installed qualification."
     }
   ],
   "recommendationTriage": {

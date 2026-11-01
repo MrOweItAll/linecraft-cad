@@ -42,6 +42,15 @@ export function readDWGMetadata(source){
 
 /** Parse original ASCII records without evaluating values or following file references. */
 export function readDXF(source){
+  return parseDXF(source);
+}
+
+/** Explicit decoded-source capture only; not native custody or an export fallback. */
+export function captureDXFSource(source,limits){
+  return parseDXF(source,true,limits).capture;
+}
+
+function parseDXF(source,captureRequested=false,limits){
   let section=null,pending=false,current=null,variable=null,ended=false,acadverLine=0,acadverValue=false;
   const fail=(code,message,line=1)=>{
     const error=new Error(message);error.name='DXFParseError';error.code=code;
@@ -52,29 +61,69 @@ export function readDXF(source){
     error.diagnostics=[{code,message,severity:'error',affectedCapability:'parse/import',source:{line,pair:(line+1)/2},section:section===null?null:identity(section),record:current?{type:identity(current.type),...(typeof handle==='string'&&/^[0-9a-f]{1,16}$/i.test(handle.trim())?{handle:handle.trim()}:{} )}:null}];
     throw error;
   };
-  if(typeof source!=='string'||new TextEncoder().encode(source).length>MAX_BYTES)fail('DXF_INPUT_LIMIT','DXF must be ASCII text of at most 50MiB.');
+  let bounds=null;
+  if(captureRequested){
+    bounds={maxBytes:4*1024*1024,maxPairs:65536,maxSections:4096};
+    if(limits!==undefined){
+      const invalid=()=>fail('DXF_CAPTURE_LIMITS','DXF capture limits must be bounded positive integers in plain data fields.');
+      if(!limits||typeof limits!=='object'||![Object.prototype,null].includes(Object.getPrototypeOf(limits)))invalid();
+      const descriptors=Object.getOwnPropertyDescriptors(limits);
+      for(const key of Reflect.ownKeys(descriptors)){
+        const field=descriptors[key];
+        if(typeof key!=='string'||!Object.hasOwn(bounds,key)||!field.enumerable||!Object.hasOwn(field,'value')||!Number.isSafeInteger(field.value)||field.value<1||field.value>bounds[key])invalid();
+        bounds[key]=field.value;
+      }
+    }
+  }
+  if(typeof source!=='string')fail('DXF_INPUT_LIMIT','DXF must be ASCII text of at most 50MiB.');
+  const byteLimit=bounds?.maxBytes??MAX_BYTES;
+  if(source.length>byteLimit||new TextEncoder().encode(source).length>byteLimit){
+    if(bounds)fail('DXF_CAPTURE_BYTE_LIMIT','DXF source capture exceeds its byte limit.');
+    fail('DXF_INPUT_LIMIT','DXF must be ASCII text of at most 50MiB.');
+  }
   const text=source.replace(/^\uFEFF/,'');
   if(text.startsWith('AutoCAD Binary DXF'))fail('DXF_BINARY_UNSUPPORTED','Binary DXF is unsupported; convert to ASCII DXF.');
   // GNU's Windows writer can produce CRCRLF; all recognized record line endings are transport.
   const rows=text.split(/\r*\n|\r/),records=[],header=Object.create(null);
   if(Math.floor(rows.length/2)>MAX_RECORDS)fail('DXF_PAIR_LIMIT','DXF exceeds one million group pairs.');
+  // Only explicit capture allocates indexes. Offsets address the original
+  // UTF-16 string, while input limits above use encoded UTF-8 bytes.
+  let capture=null,starts=null,ends=null,sourceSection=null;
+  if(bounds){
+    const bomLength=source.startsWith('\uFEFF')?1:0;
+    capture={format:'LinecraftDXFSourceCapture/1',source,bomLength,pairs:[],sections:[],eofPair:null,trailingStart:source.length};
+    starts=[bomLength];ends=[];
+    for(const match of text.matchAll(/\r*\n|\r/g)){ends.push(bomLength+match.index);starts.push(bomLength+match.index+match[0].length);}
+    ends.push(source.length);
+  }
   const flush=()=>{if(current)records.push(current);current=null;};
   const finishVersion=()=>{if(variable==='$ACADVER'&&!acadverValue)fail('DXF_ACADVER_INVALID','DXF $ACADVER requires one group 1 version value.',acadverLine);};
   let i=0;
   for(;i<rows.length;i+=2){
     // Only a suffix at a code boundary is ignorable. Empty string values and
     // physical line numbers must remain intact, including comment values.
-    if(rows[i].trim()===''&&rows.slice(i).every(row=>row.trim()===''))break;
+    if(rows[i].trim()===''&&rows.slice(i).every(row=>row.trim()==='')){if(capture)capture.trailingStart=starts[i];break;}
     if(i+1>=rows.length)fail('DXF_INCOMPLETE_PAIR','DXF has an incomplete code/value pair.',i+1);
     if(!/^\s*\d+\s*$/.test(rows[i]))fail('DXF_GROUP_CODE',`Invalid DXF group code at line ${i+1}.`,i+1);
     const code=Number(rows[i]),value=rows[i+1],token=value.trim();if(code>1071)fail('DXF_GROUP_CODE_RANGE','DXF group code is out of range.',i+1);
+    if(capture){
+      if(capture.pairs.length>=bounds.maxPairs)fail('DXF_CAPTURE_PAIR_LIMIT','DXF source capture exceeds its pair limit.',i+1);
+      capture.pairs.push({code,line:i+1,start:starts[i],valueStart:starts[i+1],valueEnd:ends[i+1],end:starts[i+2]??source.length});
+    }
     // Comments do not change the section state, even in structural gaps.
     if(code===999){if(current)current.groups.push([code,value]);else if(section==='HEADER'&&variable)header[variable].push([code,value]);continue;}
     if(ended)fail('DXF_AFTER_EOF','DXF contains noncomment data after EOF.',i+1);
-    if(pending){if(code!==2||!token)fail('DXF_SECTION_NAME','DXF section name is missing.',i+1);section=token;pending=false;continue;}
-    if(code===0&&token==='SECTION'){if(section!==null)fail('DXF_NESTED_SECTION','DXF SECTION is nested inside an open section.',i+1);pending=true;continue;}
-    if(code===0&&token==='ENDSEC'){if(section===null)fail('DXF_UNEXPECTED_ENDSEC','DXF ENDSEC has no open section.',i+1);finishVersion();flush();section=null;variable=null;continue;}
-    if(code===0&&token==='EOF'){if(section!==null)fail('DXF_UNCLOSED_SECTION','DXF section is truncated: ENDSEC is missing before EOF.',i+1);flush();ended=true;continue;}
+    if(pending){if(code!==2||!token)fail('DXF_SECTION_NAME','DXF section name is missing.',i+1);section=token;pending=false;if(capture){sourceSection.name=token;sourceSection.namePair=i/2;}continue;}
+    if(code===0&&token==='SECTION'){
+      if(section!==null)fail('DXF_NESTED_SECTION','DXF SECTION is nested inside an open section.',i+1);
+      if(capture){
+        if(capture.sections.length>=bounds.maxSections)fail('DXF_CAPTURE_SECTION_LIMIT','DXF source capture exceeds its section limit.',i+1);
+        sourceSection={name:null,startPair:i/2,namePair:null,endPair:null};capture.sections.push(sourceSection);
+      }
+      pending=true;continue;
+    }
+    if(code===0&&token==='ENDSEC'){if(section===null)fail('DXF_UNEXPECTED_ENDSEC','DXF ENDSEC has no open section.',i+1);finishVersion();flush();section=null;variable=null;if(capture){sourceSection.endPair=i/2;sourceSection=null;}continue;}
+    if(code===0&&token==='EOF'){if(section!==null)fail('DXF_UNCLOSED_SECTION','DXF section is truncated: ENDSEC is missing before EOF.',i+1);flush();ended=true;if(capture)capture.eofPair=i/2;continue;}
     if(section===null)fail('DXF_OUTSIDE_SECTION','DXF data occurs outside a section.',i+1);
     if(section==='HEADER'){
       if(code===9){
@@ -97,7 +146,7 @@ export function readDXF(source){
   }
   if(pending)fail('DXF_SECTION_NAME','DXF is truncated: section name is missing.',i+1);
   if(!ended)fail('DXF_MISSING_EOF','DXF is truncated or has no EOF marker.',i+1);
-  return{records,header};
+  return capture?{records,header,capture}:{records,header};
 }
 
 /** Plain content only; CAD rich formatting is reported separately as flattened. */
