@@ -15,10 +15,13 @@ It does not establish installed/upgrade or broader native qualification. Earlier
 automated checkpoint descriptions below do not include this later native session.
 
 ```
-npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.17.json
-npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.17.json
-npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.17.json
+npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.18.json
+npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.18.json
+npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.18.json
 ```
+
+Beta18 currently has source-only qualification. Application and candidate runs
+require separate authorization and have not been performed for beta18.
 
 These reuse desktop/dev-tools.cjs. Fast selects the existing bounded public core
 and eleven pure suites, plus explicit importer, reference and QA-control checks.
