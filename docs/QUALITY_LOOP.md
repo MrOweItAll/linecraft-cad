@@ -15,12 +15,12 @@ It does not establish installed/upgrade or broader native qualification. Earlier
 automated checkpoint descriptions below do not include this later native session.
 
 ```
-npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.24.json
-npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.24.json
-npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.24.json
+npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.25.json
+npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.25.json
+npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.25.json
 ```
 
-The current beta24 source candidate adds bounded partial DXF graph observations. Its
+The current beta25 source candidate adds scoped DXF owner-target observations. Its
 application/build/install commands require separate authorization.
 
 The authorized beta18 full candidate passed 82/82 once, and its one per-user
@@ -1537,3 +1537,28 @@ the fixed writer, dependencies and renderer remain unchanged. Native persistence
 old-reader refusal, operation rollback and recoverable-original gates remain
 required in DXF-SOURCE-CUSTODY.md. Installed beta18 and consumed approvals remain
 unchanged. No application/native/client execution or installation is qualified.
+
+
+## Beta25 scoped owner-target observations - November 1, 2026 UTC
+
+The explicit analyzeDXFOwnerTargets API adds an opt-in AC1018 BLOCK_RECORD
+identity/context profile and reports LINE owner cardinality and observed target
+type. Duplicate identity ambiguity takes precedence over type. Main owners stay
+separate from reactors, layout pointers and private payload. Shared internal
+helpers preserve the prior indexDXFReferences and analyzeDXFGraph contracts,
+including opaque BLOCK_RECORD admission in those older APIs.
+
+The original independently frozen30-case baseline passed1 and failed29. Review
+strengthened missing target identity and combined diagnostic truncation coverage;
+that33-case baseline passed1 and failed32 before implementation. The first bounded
+implementation passes33/33 focused cases. The selected beta25 source gate binds
+this suite and contract; its immutable receipt records the full outcome. One
+coherent approach was used, with at most one repair approach remaining.
+
+Only dwg-import.mjs runtime changed. A positive owner row observes declared
+BLOCK_RECORD type; it does not validate table membership, full subclass/payload,
+layout/space, reciprocal ownership, cycles or a complete drawing graph. All graph
+admission remains blocked. Native custody, old-reader refusal, operation rollback
+and recoverable-original gates remain required. No ordinary import/geometry/
+writer/dependency/renderer change or app/native/client/installed qualification.
+Installed beta18 and its consumed execution approvals remain unchanged.

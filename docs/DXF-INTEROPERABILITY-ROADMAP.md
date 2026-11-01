@@ -253,3 +253,12 @@ owner target classes, cycles, opaque dependencies or editing authority. Next:
 independently pin the smallest AC1018 owner-target profile contract and literal
 failing cases before adding any target-type validation. Native custody, operation
 rollback and faithful export remain separate mandatory gates.
+
+
+Beta25 adds the explicit owner-target slice in DXF-OWNER-TARGETS.md. Its33focused
+cases cover owner cardinality, declared target type, cross-type ambiguity and
+combined diagnostic limits. Old three-profile APIs remain unchanged. Graph
+admission stays blocked; TABLE membership and owner-table linkage remain a
+concrete gap before any complete database or editing claim. Next: independently
+scope AC1018 TABLE/ENDTAB containers and BLOCK_RECORD table-owner membership,
+freeze literal failing cases, then implement a bounded read-only slice.

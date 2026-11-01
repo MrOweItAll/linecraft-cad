@@ -5485,6 +5485,23 @@
       "maximumRepairApproaches": 2,
       "next": "Independent smallest AC1018 owner-target profile contract and literal failing fixtures before target-type validation.",
       "limits": "Always blocked full graph admission. No complete ownership/cycle/dependency validation, remapping, native custody, editing/export authority or app/native/client/installed qualification."
+    },
+    {
+      "id": "LC-DXF-OWNER-TARGET-CONTRACT",
+      "parent": "LC-DXF-OPAQUE-CUSTODY-CONTRACT",
+      "priority": 1,
+      "status": "Implemented source-only beta25",
+      "version": "1.36.1-beta.25",
+      "problem": "Observed handle matches alone do not establish LINE owner cardinality or declared BLOCK_RECORD target type.",
+      "reference": "docs/DXF-OWNER-TARGETS.md",
+      "tests": [
+        "tests/dxf-owner-targets.test.mjs"
+      ],
+      "validation": "Frozen30case1pass29fail; strengthened33case1pass32fail before runtime; firstfocused33/33. Full selected source qualification is recorded in its immutable matching gate receipt.",
+      "repairApproachesUsed": 1,
+      "maximumRepairApproaches": 2,
+      "next": "Independent AC1018 TABLE/ENDTAB container and BLOCK_RECORD table-owner membership contract and literal failing fixtures before a bounded read-only slice.",
+      "limits": "Declared target observations only; complete graph admission blocked. No table/payload/layout/cycle validation, remapping, native custody, editing/export or app/native/client/installed qualification."
     }
   ],
   "recommendationTriage": {
