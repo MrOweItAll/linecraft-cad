@@ -1317,11 +1317,21 @@ function validateInsert(entity,document){
   point(entity.position);positive(entity.scale,'Block scale');if(!finite(entity.rotation)||!document.blocks?.some(block=>block.name===entity.blockName))throw new Error('INSERT needs an existing block definition and a finite rotation.');expandedInsertEntities(entity,document).flatMap(child=>entityPoints(child,document)).forEach(point);return entity;
 }
 
+function normalizeDXFMetadata(input){
+  const field=Object.getOwnPropertyDescriptor(input,'dxfMetadata');
+  if(!field){if('dxfMetadata' in input)throw Error('DXF metadata must be an own enumerable plain-data field.');return null;}
+  if(!field.enumerable||!Object.hasOwn(field,'value'))throw Error('DXF metadata must be an own enumerable plain-data field.');
+  const value=field.value;if(value===null)return null;
+  scriptRecordFields(value,['schemaVersion','inputVersion'],['schemaVersion','inputVersion'],'DXF metadata');
+  if(value.schemaVersion!==1||value.inputVersion!==null&&(typeof value.inputVersion!=='string'||!/^AC[0-9]{4}$/.test(value.inputVersion)))throw Error('DXF metadata requires schemaVersion 1 and a null or AC-plus-four-digits inputVersion.');
+  return{schemaVersion:1,inputVersion:value.inputVersion};
+}
+
 function normalizeDocument(input = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid drawing document.');
   const sheetSetsField=Object.getOwnPropertyDescriptor(input,'sheetSets');
   if(sheetSetsField&&(!sheetSetsField.enumerable||!Object.hasOwn(sheetSetsField,'value'))||!sheetSetsField&&'sheetSets' in input)throw Error('Sheet sets must be an own enumerable plain-data field.');
-  const sheetSets=normalizeSheetSets(sheetSetsField?sheetSetsField.value:[]);
+  const sheetSets=normalizeSheetSets(sheetSetsField?sheetSetsField.value:[]),dxfMetadata=normalizeDXFMetadata(input);
   if (input.format != null && !['Linecraft/1','Linecraft/2'].includes(input.format)) throw new Error('Unsupported drawing format.');
   if(input.format==='Linecraft/2'&&input.architecture==null)throw new Error('Linecraft/2 requires a versioned architectural source section.');
   const layers = (input.layers ?? [{ name: '0' }]).map(normalizeLayer);
@@ -1430,7 +1440,7 @@ function normalizeDocument(input = {}) {
   const activeSpace=input.activeSpace===undefined?'model':input.activeSpace,activeLayoutId=input.activeLayoutId??null,activeViewportId=input.activeViewportId??null;
   if(!['model','paper'].includes(activeSpace)||activeLayoutId!==null&&!layouts.some(layout=>layout.id===activeLayoutId)||activeLayoutId===null&&(activeSpace==='paper'||activeViewportId!==null)||activeSpace==='paper'&&activeViewportId!==null||activeViewportId!==null&&!layouts.find(layout=>layout.id===activeLayoutId)?.viewports.some(view=>view.id===activeViewportId))throw new Error('Active paper/model space or viewport reference is invalid.');
   const paperViewport=normalizePaperView(input.paperViewport===undefined?{center:{x:210,y:148.5},scale:2}:input.paperViewport);
-  return { entities, layers, currentLayer, viewport,textStyles,dimStyles,imageResources,rasterSettings,currentTextStyle,currentDimStyle,settings,blocks,workspace,camera3d,layouts,sheetSets,activeSpace,activeLayoutId,activeViewportId,paperViewport,ucs,architecture,architectureDerived };
+  return { entities, layers, currentLayer, viewport,dxfMetadata,textStyles,dimStyles,imageResources,rasterSettings,currentTextStyle,currentDimStyle,settings,blocks,workspace,camera3d,layouts,sheetSets,activeSpace,activeLayoutId,activeViewportId,paperViewport,ucs,architecture,architectureDerived };
 }
 
 function normalizeClipboard(input) {
@@ -1710,7 +1720,7 @@ export function createEditor(initialState = {}) {
   const entityScopes=new Map();
   const stampScopes=()=>{for(const entity of state.entities)if(entityScopes.has(entity.id)){const layoutId=entityScopes.get(entity.id);if(layoutId)entity.layoutId=layoutId;else delete entity.layoutId;entityScopes.delete(entity.id);}};
   const undoStack = [], redoStack = [];
-  const snapshot = () => {stampScopes();const saved=clone({ entities: state.entities.filter(entity=>!architecturalEntity(entity)), layers: state.layers, currentLayer: state.currentLayer,textStyles:state.textStyles,dimStyles:state.dimStyles,imageResources:state.imageResources,rasterSettings:state.rasterSettings,currentTextStyle:state.currentTextStyle,currentDimStyle:state.currentDimStyle,settings:state.settings,blocks:state.blocks,layouts:state.layouts,sheetSets:state.sheetSets,ucs:state.ucs,architecture:state.architecture });saved.rasterSettings=state.rasterSettings===undefined?undefined:clone(state.rasterSettings);return saved;};
+  const snapshot = () => {stampScopes();const saved=clone({ entities: state.entities.filter(entity=>!architecturalEntity(entity)), layers: state.layers, currentLayer: state.currentLayer,textStyles:state.textStyles,dimStyles:state.dimStyles,imageResources:state.imageResources,rasterSettings:state.rasterSettings,currentTextStyle:state.currentTextStyle,currentDimStyle:state.currentDimStyle,settings:state.settings,blocks:state.blocks,layouts:state.layouts,sheetSets:state.sheetSets,ucs:state.ucs,architecture:state.architecture,dxfMetadata:state.dxfMetadata });saved.rasterSettings=state.rasterSettings===undefined?undefined:clone(state.rasterSettings);return saved;};
   const layerOf = entity => state.layers.find(layer => layer.name === entity.layer);
   const activeContext=()=>({space:state.activeLayoutId?'paper':'model',layoutId:state.activeLayoutId,viewportId:state.activeViewportId});
   const activeOwned=entity=>state.activeSpace==='paper'?entity.layoutId===state.activeLayoutId:!entity.layoutId;
@@ -3314,7 +3324,7 @@ export function createEditor(initialState = {}) {
     setWorkspace(mode){if(!['2d','3d'].includes(mode))return result(false,'Workspace must be 2d or 3d.');if(state.activeSpace==='paper'&&mode==='3d')return result(false,'Paper geometry uses 2D sheet coordinates; choose a model viewport for 3D.');if(state.activeViewportId)return editor.updateViewport(state.activeLayoutId,state.activeViewportId,{workspace:mode});state.workspace=mode;return result(true,`${mode.toUpperCase()} workspace active.`);},
     set3DView(patch){try{if(!patch||typeof patch!=='object'||Array.isArray(patch)||Object.keys(patch).some(key=>!Object.hasOwn(DEFAULT_CAMERA3D,key)))throw new Error('Unsupported 3D view property.');const camera3d=normalizeCamera3D({...state.camera3d,...patch});if(state.activeViewportId)return editor.updateViewport(state.activeLayoutId,state.activeViewportId,{camera3d,modelCenter:camera3d.target},{navigation:true});state.camera3d=camera3d;return result(true,'3D view updated.');}catch(error){return result(false,error.message);}},
     getModelView(){return clone(state.activeLayoutId?modelView:{viewport:state.viewport,workspace:state.workspace,camera3d:state.camera3d});},
-    serialize() { const data=snapshot(),view=editor.getModelView();if(!data.sheetSets.length)delete data.sheetSets;if(!data.imageResources.length)delete data.imageResources;if(data.rasterSettings===undefined)delete data.rasterSettings;data.layouts=data.layouts.map(layout=>({...layout,entities:data.entities.filter(entity=>entity.layoutId===layout.id).map(({layoutId,...entity})=>entity)}));data.entities=data.entities.filter(entity=>!entity.layoutId);return JSON.stringify({ format: state.architecture?'Linecraft/2':'Linecraft/1', ...data, ...view,activeSpace:state.activeSpace,activeLayoutId:state.activeLayoutId,activeViewportId:state.activeViewportId,paperViewport:clone(state.paperViewport) }, null, 2); },
+    serialize() { const data=snapshot(),view=editor.getModelView();if(data.dxfMetadata===null)delete data.dxfMetadata;if(!data.sheetSets.length)delete data.sheetSets;if(!data.imageResources.length)delete data.imageResources;if(data.rasterSettings===undefined)delete data.rasterSettings;data.layouts=data.layouts.map(layout=>({...layout,entities:data.entities.filter(entity=>entity.layoutId===layout.id).map(({layoutId,...entity})=>entity)}));data.entities=data.entities.filter(entity=>!entity.layoutId);return JSON.stringify({ format: state.architecture?'Linecraft/2':'Linecraft/1', ...data, ...view,activeSpace:state.activeSpace,activeLayoutId:state.activeLayoutId,activeViewportId:state.activeViewportId,paperViewport:clone(state.paperViewport) }, null, 2); },
     importJSON(source) {
       if (state.command) return result(false, 'Finish or cancel the active command before importing.');
       try {

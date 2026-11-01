@@ -1607,12 +1607,8 @@
   ],
   "nextReadyQueue": [
     {
-      "id": "LC-DXF-SOURCE-VERSION",
-      "scope": "Persist declared input DXF version in canonical native metadata; keep fixed AC1027 export explicit. Verify normalize/snapshot/serialize/reopen and script transactions."
-    },
-    {
-      "id": "LC-DXF-OPAQUE-CUSTODY",
-      "scope": "Define bounded ordered source custody, typed handles/references and refusal/rollback for unsafe edits/exports before claiming preservation."
+      "id": "LC-DXF-OPAQUE-CUSTODY-CONTRACT",
+      "scope": "Define independent bounded ordered source custody, typed handles/references, limits and refusal/rollback for unsafe edits/exports; freeze tests before implementation."
     }
   ],
   "packet": {
@@ -1624,5 +1620,12 @@
       "Unknown and section-level payload admission is not semantic/native/export preservation.",
       "No independent DXF reader, AutoCAD, UI, PDF, build or installed qualification was performed."
     ]
+  },
+  "sourceVersionPacket": {
+    "id": "LC-DXF-SOURCE-VERSION",
+    "state": "integrated beta20 source; qualification in QUALITY_BASELINE.md",
+    "test": "tests/dxf-source-version.test.mjs",
+    "scope": "Declared version only: parse/import, native persistence, undo/redo, staged revisions and scripting token. General HEADER preservation and all version coverage remain unverified.",
+    "writerProfileUnchanged": "AC1027"
   }
 }

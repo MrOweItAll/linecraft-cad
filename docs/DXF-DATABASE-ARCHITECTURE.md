@@ -1,6 +1,6 @@
 # ADR: incremental DXF drawing-database integration
 
-Status: accepted; first parser packet integrated in beta19 source.
+Status: accepted; parser and input-version packets integrated in beta20 source.
 Date: November 1, 2026.
 
 ## Context
@@ -80,5 +80,6 @@ desktop adapter's candidate boundary. Full renderer/native-open, independent
 reader and AutoCAD verification remain unexecuted.
 
 The integrated parser packet has a separate reviewed beta19 source identity.
-Application and installed qualification remain separate. Next, persist declared input DXF version through native reopen and
-transactions; after that, define bounded opaque custody and typed graph rules.
+Application and installed qualification remain separate. Declared input-version
+persistence is specified in DXF-SOURCE-VERSION.md. Next, define bounded opaque
+custody and typed graph rules before claiming preservation.

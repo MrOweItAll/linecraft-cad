@@ -1436,3 +1436,30 @@ but arbitrary source custody, schemas and handle graphs are unfinished.
 Installed beta18 remains unchanged. No application/PDF/native/AutoCAD/client,
 converter, build, installation or publication execution occurred. The next
 source packet retains declared DXF input version through persistence/history.
+
+## Beta20 declared DXF input version - November 1, 2026 UTC
+
+The declared HEADER version now survives native save/reopen, metadata-only
+replacement, null clearing, Undo/Redo, staged revisions and scripting tokens.
+The strict admission policy rejects malformed or duplicate declarations before
+candidate creation; comments cannot become the version. Exact geometry and the
+fixed AC1027 writer remain unchanged. Unknown version coverage is unverified.
+
+The reviewed 19-case suite passes. Initial baseline 2/19 and strengthened
+baseline 1/19 are retained; the stronger custody assertion was rerun against
+hash-exact beta19 modules after initial implementation. Nine viewport and five
+model-face historical hashes required explicit metadata projections. Their
+source inputs and original beta1/beta3 hashes remain unchanged. The first full
+gate failed at paper-SOLID (66/67 executed stages); after reviewing its five
+projections, the final gate passed 68/68 stages, 1,796 portable checks and
+262 exact inputs. Product runtime was unchanged between these two gates.
+
+One coherent product approach was used. Four older core-reader cases retained
+the complete prior semantic projection while dropping the added provenance,
+as documented. Core line endings remain preserved; plain diff checking flags
+CRLF, and explicit cr-at-eol whitespace checking passes. No dependencies,
+renderer or native format number changed. Beta18 EXE/ASAR hashes remain exact.
+These are headless source checks, not application/PDF/native/AutoCAD/client or
+daily-use qualification. No app launch, converter, build, install or publication
+ran. See [the bounded contract](DXF-SOURCE-VERSION.md). Next is an independently
+scoped source-custody and typed-reference/refusal contract.

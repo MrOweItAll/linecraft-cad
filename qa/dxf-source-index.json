@@ -645,6 +645,12 @@
       "topic": "Group999 comments and DIMSTYLE105 handle",
       "reviewed": "2026-11-01",
       "scope": "Supplemental field definition only; no modern interoperability qualification."
+    },
+    {
+      "url": "https://help.autodesk.com/cloudhelp/2024/ENU/AutoCAD-DXF/files/GUID-A85E8E67-27CD-4C59-BE61-4DC9FADBE74A.htm",
+      "topic": "HEADER ACADVER code1 and database version labels",
+      "reviewed": "2026-11-01",
+      "scope": "Declared token semantics only; strict duplicate/malformed rejection is Linecraft policy. No broad version interoperability qualification."
     }
   ]
 }

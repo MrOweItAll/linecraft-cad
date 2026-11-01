@@ -101,6 +101,14 @@ for(const [name,options]of [
 test('all duplicate thickness records explicitly zero remain supported',()=>{const result=load({thicknessValues:[0,0]});points(fill(result)[0].boundary.points,L.rectangle);});
 test('omitted thickness retains the existing zero-thickness default',()=>{const result=load({thicknessValues:[]});points(fill(result)[0].boundary.points,L.rectangle);});
 for(const type of ['TRACE','3DFACE'])test(`paper ${type} remains outside the SOLID-only fix`,()=>rejectWhole({type}));
-for(const item of MODEL_PRESERVATION_CASES)test(`preserve beta3 model face output only: ${item.name}`,()=>{
- const source=paperSolidDXF(item.options),result=importDXF(source),expected=MODEL_BASELINE[item.name];assert.ok(expected,'Freeze the unchanged beta3 control before implementation');assert.equal(sha(source),expected.inputSHA256);assert.equal(sha(result.text),expected.nativeSHA256);assert.equal(sha(JSON.stringify(result.report)),expected.reportSHA256);
+for(const item of MODEL_PRESERVATION_CASES)test(`preserve beta3 model projection plus explicit metadata: ${item.name}`,()=>{
+ const source=paperSolidDXF(item.options),result=importDXF(source),expected=MODEL_BASELINE[item.name];assert.ok(expected,'Freeze the unchanged beta3 control before implementation');assert.equal(sha(source),expected.inputSHA256);
+ // These immutable controls omit ACADVER. Verify exactly the added provenance,
+ // then compare all remaining data with the unchanged beta3 reference hashes.
+ const {dxfMetadata,...legacyDocument}=JSON.parse(result.text);
+ const {inputDXFVersion,inputDXFVersionCoverage,...legacyReport}=result.report;
+ assert.deepEqual(dxfMetadata,{schemaVersion:1,inputVersion:null});
+ assert.equal(inputDXFVersion,null);assert.equal(inputDXFVersionCoverage,'unverified');
+ assert.equal(sha(JSON.stringify(legacyDocument,null,2)),expected.nativeSHA256);
+ assert.equal(sha(JSON.stringify(legacyReport)),expected.reportSHA256);
 });

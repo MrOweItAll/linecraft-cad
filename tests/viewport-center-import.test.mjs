@@ -37,8 +37,16 @@ test('paper inches retain the same millimeter frame, paper sentinel and ratio',(
 test('inch model imports physical ratio1:48 without changing raw coordinates',()=>{
  const result=load({modelUnits:1,viewHeight:100*48/25.4});assert.equal(result.document.settings.units,'in');near(view(result).scaleDenominator,48);assert.deepEqual(view(result).modelCenter,{x:23,y:-41,z:0});
 });
-for(const item of viewportControls)test(`preserve beta1 bytes only, general transform unqualified: ${item.name}`,()=>{
- const source=viewportDXF(item),actual=importDXF(source),before=controls.cases.find(row=>row.name===item.name);assert.ok(before);assert.equal(sha(source),before.inputSHA256);assert.equal(sha(actual.text),before.nativeSHA256);assert.equal(sha(JSON.stringify(actual.report)),before.reportSHA256);
+for(const item of viewportControls)test(`preserve beta1 projection plus explicit metadata, general transform unqualified: ${item.name}`,()=>{
+ const source=viewportDXF(item),actual=importDXF(source),before=controls.cases.find(row=>row.name===item.name);assert.ok(before);assert.equal(sha(source),before.inputSHA256);
+ // The frozen source has no ACADVER declaration. Assert the only new fields,
+ // then retain every original beta1 digest for the remaining native/report data.
+ const {dxfMetadata,...legacyDocument}=JSON.parse(actual.text);
+ const {inputDXFVersion,inputDXFVersionCoverage,...legacyReport}=actual.report;
+ assert.deepEqual(dxfMetadata,{schemaVersion:1,inputVersion:null});
+ assert.equal(inputDXFVersion,null);assert.equal(inputDXFVersionCoverage,'unverified');
+ assert.equal(sha(JSON.stringify(legacyDocument,null,2)),before.nativeSHA256);
+ assert.equal(sha(JSON.stringify(legacyReport)),before.reportSHA256);
 });
 test('native persistence is exact; import Undo/Redo preserves content and existing navigation reconciliation',()=>{
  const result=load(),editor=createEditor(),before=editor.serialize();assert.equal(editor.importJSON(result.text).ok,true);const imported=editor.serialize();assert.deepEqual(JSON.parse(imported),result.document);assert.equal(editor.undo().ok,true);assert.equal(editor.serialize(),before);assert.equal(editor.redo().ok,true);

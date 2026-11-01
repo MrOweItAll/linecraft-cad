@@ -206,3 +206,15 @@ interaction requirements remain active.
 The envelope oracle uses printed pp.164-166 (PDF170-172) for section boundaries
 and pp.174-175 (PDF180-181) for terminal EOF. Unknown record groups retain
 order; section-level payload without a record marker is not preserved.
+
+## Declared input-version persistence
+
+LC-DXF-SOURCE-VERSION is implemented in beta20. The exact group1 declaration
+is carried through native persistence/history and staged script revisions;
+missing DXF declarations remain explicit unknown values. The fixed export
+profile stays AC1027, and version coverage remains unverified. The source gate
+passes68/68 with1,796portable checks and262bound inputs after preserving the
+failed historical digest stage and reviewing metadata-only projections.
+See DXF-SOURCE-VERSION.md for strict declaration/native admission and older-reader
+limits. Arbitrary source custody, typed graph editing and cross-version fidelity
+remain unfinished. Installed beta18 and consumed approvals remain unchanged.

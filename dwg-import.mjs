@@ -42,7 +42,7 @@ export function readDWGMetadata(source){
 
 /** Parse original ASCII records without evaluating values or following file references. */
 export function readDXF(source){
-  let section=null,pending=false,current=null,variable=null,ended=false;
+  let section=null,pending=false,current=null,variable=null,ended=false,acadverLine=0,acadverValue=false;
   const fail=(code,message,line=1)=>{
     const error=new Error(message);error.name='DXFParseError';error.code=code;
     const handle=current&&first(current,current.type==='DIMSTYLE'?105:5);
@@ -59,6 +59,7 @@ export function readDXF(source){
   const rows=text.split(/\r*\n|\r/),records=[],header=Object.create(null);
   if(Math.floor(rows.length/2)>MAX_RECORDS)fail('DXF_PAIR_LIMIT','DXF exceeds one million group pairs.');
   const flush=()=>{if(current)records.push(current);current=null;};
+  const finishVersion=()=>{if(variable==='$ACADVER'&&!acadverValue)fail('DXF_ACADVER_INVALID','DXF $ACADVER requires one group 1 version value.',acadverLine);};
   let i=0;
   for(;i<rows.length;i+=2){
     // Only a suffix at a code boundary is ignorable. Empty string values and
@@ -72,10 +73,26 @@ export function readDXF(source){
     if(ended)fail('DXF_AFTER_EOF','DXF contains noncomment data after EOF.',i+1);
     if(pending){if(code!==2||!token)fail('DXF_SECTION_NAME','DXF section name is missing.',i+1);section=token;pending=false;continue;}
     if(code===0&&token==='SECTION'){if(section!==null)fail('DXF_NESTED_SECTION','DXF SECTION is nested inside an open section.',i+1);pending=true;continue;}
-    if(code===0&&token==='ENDSEC'){if(section===null)fail('DXF_UNEXPECTED_ENDSEC','DXF ENDSEC has no open section.',i+1);flush();section=null;variable=null;continue;}
+    if(code===0&&token==='ENDSEC'){if(section===null)fail('DXF_UNEXPECTED_ENDSEC','DXF ENDSEC has no open section.',i+1);finishVersion();flush();section=null;variable=null;continue;}
     if(code===0&&token==='EOF'){if(section!==null)fail('DXF_UNCLOSED_SECTION','DXF section is truncated: ENDSEC is missing before EOF.',i+1);flush();ended=true;continue;}
     if(section===null)fail('DXF_OUTSIDE_SECTION','DXF data occurs outside a section.',i+1);
-    if(section==='HEADER'){if(code===9){variable=token;header[variable]=[];}else if(variable)header[variable].push([code,value]);continue;}
+    if(section==='HEADER'){
+      if(code===9){
+        finishVersion();
+        if(token==='$ACADVER'){
+          if(acadverLine)fail('DXF_ACADVER_DUPLICATE','DXF contains more than one $ACADVER declaration.',i+1);
+          acadverLine=i+1;
+        }
+        variable=token;header[variable]=[];
+      }else if(variable){
+        if(variable==='$ACADVER'){
+          if(code!==1||acadverValue||!/^AC[0-9]{4}$/.test(value))fail('DXF_ACADVER_INVALID','DXF $ACADVER requires one group 1 value matching AC followed by four digits.',i+1);
+          acadverValue=true;
+        }
+        header[variable].push([code,value]);
+      }
+      continue;
+    }
     if(code===0){flush();current={section,type:token,groups:[]};}else if(current)current.groups.push([code,value]);
   }
   if(pending)fail('DXF_SECTION_NAME','DXF is truncated: section name is missing.',i+1);
@@ -165,6 +182,8 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
   const warn=(key,message)=>{const old=warnings.get(key);warnings.set(key,{message,count:(old?.count??0)+1});};
   const skip=(type,message)=>{unsupported.set(type,(unsupported.get(type)??0)+1);if(message)warn(type,message);};
   const hv=name=>header[name]?.[0]?.[1];
+  // Declaration validity is checked before header entries can overwrite each other.
+  const inputDXFVersion=header.$ACADVER?.find(([code])=>code===1)?.[1]??null;
   const ensureLayer=name=>{if(!layers.has(name))layers.set(name,{name,color:'#ffffff',lineweight:.25,visible:true,locked:false});return name;};
   const linetypeFor=(record,entity=false)=>{const name=first(record,6,entity?'BYLAYER':'CONTINUOUS').trim().toUpperCase();if(entity&&['BYLAYER','BYBLOCK'].includes(name))return undefined;if(['CONTINUOUS','DASHED','HIDDEN','CENTER'].includes(name))return name.toLowerCase();warn('linetype','Unsupported custom linetypes import with continuous display; native pattern definitions are not copied.');return 'continuous';};
   const safeName=(value,fallback='Standard')=>{const name=String(value??fallback).trim();if(!name||name.length>255||/[<>\/:;?*|=,\x00-\x1f]/.test(name)){warn('resource-name','Invalid resource names were replaced.');return fallback;}return name;};
@@ -395,9 +414,9 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
   const nativeAngularPrecision=Number.isInteger(rawAngularPrecision)&&rawAngularPrecision>=0&&rawAngularPrecision<=8?rawAngularPrecision:4;
   if(angularFormat==='dms'&&nativeAngularPrecision<4)warn('coarse-dms','Source degrees-only or degree/minute precision uses whole-second DMS display; geometric angles are retained.');
   const unitSettings={units,precision,linearFormat,fractionPrecision:linearFormat==='architectural'?precision:4,angularInputUnit:angularCode===3?'radians':'degrees',angularFormat,angularPrecision:angularFormat==='dms'?Math.max(0,nativeAngularPrecision-4):nativeAngularPrecision};
-  const document={format:'Linecraft/1',entities,layers:[...layers.values()],currentLayer,textStyles:[...styles.values()],dimStyles:[...dimStyles.values()],settings:unitSettings,workspace:entities.some(entity=>['MESH','POLY3D','CIRCLE3D','ARC3D'].includes(entity.type))?'3d':'2d',...(layouts.length?{layouts,activeSpace:'paper',activeLayoutId:layouts[0].id}:{}),...(imageResources.length?{imageResources,rasterSettings:{frame:num(records.find(record=>record.type==='RASTERVARIABLES')??{groups:[]},70,1)}}:{})};
+  const document={format:'Linecraft/1',dxfMetadata:{schemaVersion:1,inputVersion:inputDXFVersion},entities,layers:[...layers.values()],currentLayer,textStyles:[...styles.values()],dimStyles:[...dimStyles.values()],settings:unitSettings,workspace:entities.some(entity=>['MESH','POLY3D','CIRCLE3D','ARC3D'].includes(entity.type))?'3d':'2d',...(layouts.length?{layouts,activeSpace:'paper',activeLayoutId:layouts[0].id}:{}),...(imageResources.length?{imageResources,rasterSettings:{frame:num(records.find(record=>record.type==='RASTERVARIABLES')??{groups:[]},70,1)}}:{})};
   checkSignal();const editor=createEditor();checkSignal();const accepted=editor.importJSON(JSON.stringify(document));checkSignal();if(!accepted.ok)throw Error(`Imported geometry did not pass document validation: ${accepted.message}`);
   const text=editor.serialize();checkSignal();if(new TextEncoder().encode(text).length>25*1024*1024)throw Error('Normalized drawing exceeds the 25MiB document limit.');
-  const report={sourceFormat:'DXF',sourceName:String(sourceName).slice(0,1024),modelSourceEntities:modelRecords.filter(record=>!['VERTEX','SEQEND'].includes(record.type)).length,importedEntities:editor.state.entities.length,unsupportedByType:Object.fromEntries(unsupported),unsupportedEntities:[...unsupported.values()].reduce((sum,n)=>sum+n,0),warnings:[...warnings.values()],modelSpaceOnly:!layouts.length,paperLayouts:layouts.map(l=>({id:l.id,name:l.name,entities:editor.state.entities.filter(e=>e.layoutId===l.id).length,viewports:l.viewports.length,paper:l.paper,plotSettings:l.plotSettings})),sourceLayerStatesFromDWG:dwgMetadata!==null,sourceAssociationAdopted:false,originalFileWritten:false,scope:'Supported model and owned paper primitives with bounded ordinary block expansion, editable rich MTEXT and linked raster resources. Unsupported objects, missing image/font resources and rich-text layout limitations are reported; proprietary solids, xrefs and unrestricted native compatibility are not claimed.'};
+  const report={sourceFormat:'DXF',inputDXFVersion,inputDXFVersionCoverage:'unverified',sourceName:String(sourceName).slice(0,1024),modelSourceEntities:modelRecords.filter(record=>!['VERTEX','SEQEND'].includes(record.type)).length,importedEntities:editor.state.entities.length,unsupportedByType:Object.fromEntries(unsupported),unsupportedEntities:[...unsupported.values()].reduce((sum,n)=>sum+n,0),warnings:[...warnings.values()],modelSpaceOnly:!layouts.length,paperLayouts:layouts.map(l=>({id:l.id,name:l.name,entities:editor.state.entities.filter(e=>e.layoutId===l.id).length,viewports:l.viewports.length,paper:l.paper,plotSettings:l.plotSettings})),sourceLayerStatesFromDWG:dwgMetadata!==null,sourceAssociationAdopted:false,originalFileWritten:false,scope:'Supported model and owned paper primitives with bounded ordinary block expansion, editable rich MTEXT and linked raster resources. Unsupported objects, missing image/font resources and rich-text layout limitations are reported; proprietary solids, xrefs and unrestricted native compatibility are not claimed.'};
   checkSignal();return{text,report};
 }

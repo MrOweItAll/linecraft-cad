@@ -5394,6 +5394,25 @@
       "version": "1.36.1-beta.19",
       "next": "Persist declared input DXF version through normalization, native reopen, snapshots and transactions.",
       "limits": "Envelope admission only; comments in structural gaps are Linecraft policy. Ordered unknown records are not native/export custody. Installed beta18 unchanged; no new application, native, reader, PDF, build or installation qualification."
+    },
+    {
+      "id": "LC-DXF-SOURCE-VERSION",
+      "parent": "LC-FMT-DXF-REFERENCE",
+      "priority": 1,
+      "status": "Verified source-only beta20",
+      "version": "1.36.1-beta.20",
+      "problem": "Declared DXF input version was lost through native import/persistence, leaving no explicit input-version provenance.",
+      "reference": "docs/DXF-SOURCE-VERSION.md",
+      "tests": [
+        "tests/dxf-source-version.test.mjs",
+        "tests/viewport-center-import.test.mjs",
+        "tests/paper-solid-import.test.mjs"
+      ],
+      "validation": "19focused pass; initial baseline2/19 and strengthened1/19 retained. Historical viewport9/model-face5 metadata projections retain immutable controls. Initial full gate66/67failed; final68/68, 1796checks,262inputs. Four older core-reader semantic projections exact; metadata dropped as documented.",
+      "repairApproachesUsed": 1,
+      "maximumRepairApproaches": 2,
+      "next": "Independently define bounded ordered source custody, typed references, operation invalidation/refusal and recoverability; freeze failing fixtures before implementation.",
+      "limits": "Only declared DXF version; not original DWG provenance or validated version coverage. Older readers dropmetadata. FixedAC1027writer unchanged; no new native/app/PDF/AutoCAD/client/build/install/publication qualification."
     }
   ],
   "recommendationTriage": {
