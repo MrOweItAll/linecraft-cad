@@ -11,7 +11,7 @@ const sourceFile=process.env.LINECRAFT_IMPORT_COMPAT_SOURCE??path.join(root,'dwg
 assert.ok(path.isAbsolute(sourceFile));
 const source=await fs.readFile(sourceFile,'utf8'),hash=b=>createHash('sha256').update(b).digest('hex');
 function moduleURL(body){
-  for(const name of ['./core.mjs','./advanced-geometry.mjs'])body=body.replace("from '"+name+"'","from '"+pathToFileURL(path.join(root,name)).href+"'");
+  for(const name of ['./core.mjs','./advanced-geometry.mjs','./dxf-source.mjs'])body=body.replace("from '"+name+"'","from '"+pathToFileURL(path.join(root,name)).href+"'");
   return 'data:text/javascript;base64,'+Buffer.from(body).toString('base64');
 }
 const url=moduleURL(source),{importDXF}=await import(url),names=[],records=[];

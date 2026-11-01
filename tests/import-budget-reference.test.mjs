@@ -18,7 +18,7 @@ const entry='const record=list[i];',cell='for(let row=0;row<rows;row++)for(let c
 assert.equal(source.split(entry).length,2);assert.equal(source.split(cell).length,2);
 const prefix="let __recordVisits=0,__cellVisits=0;export function __resetWork(){__recordVisits=0;__cellVisits=0;}export function __work(){return {records:__recordVisits,cells:__cellVisits,units:__recordVisits+__cellVisits};}\n";
 let observedSource=source.replace(entry,'__recordVisits++;'+entry).replace(cell,cell+'__cellVisits++;');
-for(const relative of ['./core.mjs','./advanced-geometry.mjs']){
+for(const relative of ['./core.mjs','./advanced-geometry.mjs','./dxf-source.mjs']){
   assert.equal(observedSource.split("from '"+relative+"'").length,2);
   observedSource=observedSource.replace("from '"+relative+"'","from '"+pathToFileURL(path.join(root,relative)).href+"'");
 }

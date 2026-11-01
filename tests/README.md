@@ -510,3 +510,13 @@ plus 17/17 exact-production renderer checks. The new fast gate is 62/62 stages,
 historical beta14 evidence. Surface-colored internal edges pass the bounded
 paint model; actual repaired browser rasters have not run. Corner/sliver bounds
 are not pixel acceptance. See [current scope and limits](../docs/MESH-SURFACE-COVERAGE-REFERENCE.md).
+
+
+Beta32 adds `dxf-capture-validator-reference.test.mjs` and
+`source-manifest-additions.test.cjs` to the bounded source gate. Independent literal
+capture spans, rejected hostile shapes, unchanged importer controls and explicit
+manifest additions are synthetic source evidence. No native custody or app
+acceptance follows. The published source manifest and older candidates are immutable.
+
+`dxf-import-graph.test.cjs` isolates the actual development dependency guard with
+inert filesystem data; it does not start Electron or qualify application reload.

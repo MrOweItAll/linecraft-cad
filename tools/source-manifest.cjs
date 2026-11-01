@@ -15,8 +15,25 @@ function loadManifest(file='PUBLIC-SOURCE.json'){
   assert.equal(manifest.desktopRuntimePin,base.desktopRuntimePin);
   const previous=new Map([...base.runtimeFiles,...base.extraResources].map(row=>[row.file,row]));
   const current=[...manifest.runtimeFiles,...manifest.extraResources];
-  assert.deepEqual(current.map(row=>row.file).sort(),[...previous.keys()].sort());
-  const changes=current.filter(row=>row.sha256!==previous.get(row.file).sha256||row.bytes!==previous.get(row.file).bytes);
+  const additions=Object.hasOwn(manifest,'reviewedRuntimeAdditions')?manifest.reviewedRuntimeAdditions:[];
+  assert.ok(Array.isArray(additions),'Reviewed runtime additions must be an array');
+  const names=current.map(row=>row.file);assert.ok(names.every(name=>typeof name==='string'));
+  assert.equal(new Set(names.map(name=>name.toLowerCase())).size,names.length,'Duplicate or aliased runtime/resource name');
+  const added=manifest.runtimeFiles.filter(row=>!previous.has(row.file));
+  assert.deepEqual(manifest.extraResources.map(row=>row.file).sort(),base.extraResources.map(row=>row.file).sort(),'Resources cannot be added, removed or reclassified');
+  assert.deepEqual(manifest.runtimeFiles.filter(row=>previous.has(row.file)).map(row=>row.file).sort(),base.runtimeFiles.map(row=>row.file).sort(),'Baseline runtime membership must be retained');
+  assert.equal(new Set(additions.map(row=>row.file?.toLowerCase())).size,additions.length,'Duplicate runtime addition review');
+  assert.deepEqual(added.map(row=>row.file).sort(),additions.map(row=>row.file).sort(),'Every added runtime module needs exactly one review');
+  for(const addition of additions){
+   assert.deepEqual(Object.keys(addition).sort(),['afterSHA256','file','issue','reason']);
+   assert.ok(typeof addition.file==='string'&&/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*\.mjs$/.test(addition.file)&&addition.file.length<=120,'Only canonical top-level runtime modules may be added');
+   assert.ok(!/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])\./i.test(addition.file),'Windows device names are not runtime modules');
+   assert.ok(!previous.has(addition.file),'A baseline file is not an addition');
+   assert.ok(typeof addition.afterSHA256==='string'&&/^[a-f0-9]{64}$/.test(addition.afterSHA256));
+   for(const key of ['issue','reason'])assert.ok(typeof addition[key]==='string'&&addition[key].trim().length>0&&addition[key].length<=1000,'Every addition requires a bounded issue and reason');
+   const row=added.find(item=>item.file===addition.file);assert.equal(row.sha256,addition.afterSHA256);assert.ok(Number.isSafeInteger(row.bytes)&&row.bytes>0);
+  }
+  const changes=current.filter(row=>previous.has(row.file)&&(row.sha256!==previous.get(row.file).sha256||row.bytes!==previous.get(row.file).bytes));
   assert.deepEqual(changes.map(row=>row.file).sort(),manifest.reviewedChanges.map(row=>row.file).sort());
   for(const change of manifest.reviewedChanges){
    const row=current.find(row=>row.file===change.file);
@@ -27,4 +44,14 @@ function loadManifest(file='PUBLIC-SOURCE.json'){
  }
  return{manifest,manifestFile:path.relative(root,resolved),candidate:resolved!==path.join(root,'PUBLIC-SOURCE.json')};
 }
-module.exports={loadManifest,sha};
+function verifySourcePaths(manifest){
+ const realRoot=fs.realpathSync(root);
+ for(const row of [...manifest.runtimeFiles,...manifest.extraResources]){
+  const parts=row.file.split(/[\\/]/);let component=root;for(const part of parts){component=path.join(component,part);assert.ok(!fs.lstatSync(component).isSymbolicLink(),'Manifest source path must not contain links');}
+  const file=path.join(root,row.file),status=fs.lstatSync(file),real=fs.realpathSync(file),relative=path.relative(realRoot,real);
+  assert.ok(status.isFile()&&!status.isSymbolicLink(),'Manifest source entries must be regular files');
+  assert.ok(relative&&!relative.startsWith(`..${path.sep}`)&&relative!=='..'&&!path.isAbsolute(relative),'Manifest source entry escapes its real root');
+ }
+}
+function verifyArchiveNames(manifest,names){assert.equal(JSON.stringify([...names].sort()),JSON.stringify(manifest.runtimeFiles.map(row=>row.file).concat('package.json').sort()),'Archive leaf membership differs from the reviewed manifest');}
+module.exports={loadManifest,sha,verifySourcePaths,verifyArchiveNames};

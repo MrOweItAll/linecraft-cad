@@ -1,10 +1,11 @@
 'use strict';
 // Read-only runtime identity gate. Development metadata is deliberately separate.
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{createHash}=require('node:crypto');
-const root=path.resolve(__dirname,'..'),{manifest}=require('./source-manifest.cjs').loadManifest(process.argv.find(a=>a.startsWith('--manifest='))?.slice(11));
+const {loadManifest,verifySourcePaths,verifyArchiveNames}=require('./source-manifest.cjs');
+const root=path.resolve(__dirname,'..'),{manifest}=loadManifest(process.argv.find(a=>a.startsWith('--manifest='))?.slice(11));
 const sha=b=>createHash('sha256').update(b).digest('hex');
 assert.equal(manifest.version,require('../package.json').version);
-assert.equal(manifest.runtimeFiles.length,59);assert.equal(manifest.extraResources.length,12);
+verifySourcePaths(manifest);assert.equal(manifest.extraResources.length,12);
 for(const item of [...manifest.runtimeFiles,...manifest.extraResources]){
  assert.ok(!path.isAbsolute(item.file)&&!item.file.split(/[\\/]/).includes('..'));
  const bytes=fs.readFileSync(path.join(root,item.file));assert.equal(bytes.length,item.bytes,item.file);assert.equal(sha(bytes),item.sha256,item.file);
@@ -17,8 +18,8 @@ if(process.argv.includes('--packaged')){
   assert.equal(sha(fs.readFileSync(path.join(base,target))),item.sha256,target);
  }
  const files=asar.listPackage(archive).filter(n=>!asar.statFile(archive,n.replace(/^[/\\]/,'')).files);
- assert.equal(files.length,60,'59 code/assets plus controlled package metadata');
+ verifyArchiveNames(manifest,files.map(n=>n.replace(/^[/\\]/,'')));
  const packaged=JSON.parse(asar.extractFile(archive,'package.json'));
  assert.equal(packaged.version,manifest.version);assert.equal(packaged.main,'desktop/main.cjs');
 }
-console.log('Verified 59 manifest-bound runtime files and 12 bundled resources'+(process.argv.includes('--packaged')?' in source and actual ASAR/resources.':' in source.'));
+console.log('Verified '+manifest.runtimeFiles.length+' manifest-bound runtime files and 12 bundled resources'+(process.argv.includes('--packaged')?' in source and actual ASAR/resources.':' in source.'));

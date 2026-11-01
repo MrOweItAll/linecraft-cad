@@ -5604,6 +5604,25 @@
       "maximumRepairApproaches": 2,
       "next": "Freeze concrete native source-custody integration gates before source attachment: preservation/native reopen, old-reader refusal, combined budgets, unsafe-operation/export refusal and recoverable original.",
       "limits": "Two available links only; no universal reciprocity, required/nullability rule, inverse-cardinality constraint, names/modelpaper or full graph admission. Native custody/editing/remapping/export and app/client acceptance remain unqualified."
+    },
+    {
+      "id": "LC-DXF-ACYCLIC-CAPTURE-VALIDATOR",
+      "parent": "LC-DXF-OPAQUE-CUSTODY-CONTRACT",
+      "priority": 1,
+      "status": "Implemented source-only beta32",
+      "version": "1.36.1-beta.32",
+      "problem": "Stored capture data needs bounded structural validation without an importer/editor dependency cycle.",
+      "reference": "docs/DXF-CAPTURE-VALIDATOR.md",
+      "tests": [
+        "tests/dxf-capture-validator-reference.test.mjs",
+        "tests/source-manifest-additions.test.cjs",
+        "tests/dxf-import-graph.test.cjs"
+      ],
+      "validation": "Original68=3pass65fail; final78=4pass74fail then78/78; graph3=1pass2fail then3/3. Final selected-source82/82,2255checks,301inputs. All failed attempts retained; no app/native execution.",
+      "repairApproachesUsed": 1,
+      "maximumRepairApproaches": 2,
+      "next": "Guarded existing-editor preparation and generation slice only after independent reservation/history oracle strengthening.",
+      "limits": "No Linecraft/3 attachment, projection equivalence, editing/export/native or client qualification."
     }
   ],
   "recommendationTriage": {

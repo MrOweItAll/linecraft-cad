@@ -131,7 +131,7 @@ async function loadCore() {
 
 async function guardDevelopmentStaticGraph(){
   if(app.isPackaged)return;
-  const parts=[];for(const name of ['core.mjs','object-snaps.mjs','trim-geometry.mjs','units.mjs','advanced-geometry.mjs','3d-view.mjs','paper-space.mjs','drawing-plane.mjs','viewport-scales.mjs','font-metrics.mjs','rich-text.mjs',...await architectureModuleNames()]){const status=await fs.stat(path.join(APP_ROOT,name));parts.push(`${name}:${status.mtimeMs}:${status.size}`);}
+  const parts=[];for(const name of ['dxf-source.mjs','core.mjs','object-snaps.mjs','trim-geometry.mjs','units.mjs','advanced-geometry.mjs','3d-view.mjs','paper-space.mjs','drawing-plane.mjs','viewport-scales.mjs','font-metrics.mjs','rich-text.mjs',...await architectureModuleNames()]){const status=await fs.stat(path.join(APP_ROOT,name));parts.push(`${name}:${status.mtimeMs}:${status.size}`);}
   const version=parts.join('|');if(developmentStaticGraphVersion!==null&&developmentStaticGraphVersion!==version)throw Error('An imported DWG/PDF modeling dependency changed. Restart launch-dev.cmd to refresh its native module graph; the drawing checkpoint is preserved.');developmentStaticGraphVersion=version;
 }
 

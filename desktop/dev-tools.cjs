@@ -16,7 +16,10 @@ auxiliaries.push('tests/script-descriptor-reference.test.cjs','tests/fixtures/sc
 auxiliaries.push('tests/script-admission-reference.test.cjs','tests/fixtures/script-admission-contract.json');
 auxiliaries.push('tests/fixtures/release-receipt-identity.json','tools/prepare-beta-assets.cjs','tests/fixtures/frozen-release-identity.json','tools/frozen-release-identity.cjs','tests/fixtures/release-serialization.json','tests/publisher-checksum-reference.ps1','tests/fixtures/publisher-checksum-reference.json','tests/fixtures/publisher-checksum-reference-format-version.json','tests/publisher-metadata-reference.ps1','tests/fixtures/publisher-metadata-reference.json');
 auxiliaries.push('tools/observe-script-directory.ps1','tools/script-directory-observation.cjs','tests/fixtures/script-directory-observation.json','tests/script-directory-observer.test.ps1');
-const {manifest,manifestFile,candidate}=require('../tools/source-manifest.cjs').loadManifest(manifestOption);
+const {loadManifest,verifySourcePaths,verifyArchiveNames}=require('../tools/source-manifest.cjs');
+const {manifest,manifestFile,candidate}=loadManifest(manifestOption);
+if(candidate)suites.push('tests/dxf-capture-validator-reference.test.mjs','tests/source-manifest-additions.test.cjs','tests/dxf-import-graph.test.cjs');
+if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.31.json','docs/DXF-CAPTURE-VALIDATOR.md');
 suites.push('tests/release-receipt-identity.test.cjs','tests/frozen-release-identity.test.cjs');
 if(candidate)suites.push('tests/script-directory-observation.test.cjs');
 if(candidate)suites.push('tests/non-inspector-contract.test.cjs');
@@ -108,7 +111,7 @@ if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.7.json');
 if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.8.json');
 if(candidate)suites.push('tests/hatch-normalization.test.mjs','tests/quality-reference.test.mjs','tests/qa-controls.test.cjs','tests/viewport-center-import.test.mjs','tests/tick-width-reference.test.mjs','tests/tick-width.test.mjs','tests/paper-solid-import.test.mjs','tests/multisheet-reference.test.mjs');
 const sha=b=>createHash('sha256').update(b).digest('hex');
-const hashFiles=names=>Object.fromEntries(names.map(n=>[n,sha(fs.readFileSync(path.join(root,n)))]));
+const hashFiles=names=>{verifySourcePaths(manifest);return Object.fromEntries(names.map(n=>[n,sha(fs.readFileSync(path.join(root,n)))]));};
 const fingerprintNames=[...new Set([...manifest.runtimeFiles,...manifest.extraResources].map(r=>r.file).concat(suites,auxiliaries,[manifestFile]))].sort();
 function dependency(name,entry){
  const base=path.join(root,'node_modules',name);assert.ok(fs.existsSync(base),`Run npm ci: local ${name} is missing.`);
@@ -128,12 +131,13 @@ function run(executable,args,log){return new Promise((resolve,reject)=>{
  const stop=()=>child.kill();process.once('SIGINT',stop);process.once('SIGTERM',stop);child.once('close',()=>{process.removeListener('SIGINT',stop);process.removeListener('SIGTERM',stop);});
 });}
 function counts(tap){const result={};for(const key of ['tests','pass','fail','cancelled','skipped']){const matches=[...tap.matchAll(new RegExp('^# '+key+' (\\d+)\\s*$','gm'))];assert.ok(matches.length,`Missing TAP ${key} summary`);result[key]=Number(matches.at(-1)[1]);}assert.equal(result.fail,0);assert.equal(result.cancelled,0);return result;}
-function verifySource(){assert.equal(manifest.desktopRuntimePin,pins.electron);assert.equal(manifest.version,require('../package.json').version);assert.equal(manifest.runtimeFiles.length,59);assert.equal(manifest.extraResources.length,12);for(const item of [...manifest.runtimeFiles,...manifest.extraResources]){assert.ok(!path.isAbsolute(item.file)&&!item.file.split(/[\\/]/).includes('..'));const bytes=fs.readFileSync(path.join(root,item.file));assert.equal(bytes.length,item.bytes,item.file);assert.equal(sha(bytes),item.sha256,item.file);}return{runtimeFiles:59,extraResources:12};}
+function verifySource(){assert.equal(manifest.desktopRuntimePin,pins.electron);assert.equal(manifest.version,require('../package.json').version);verifySourcePaths(manifest);assert.equal(manifest.extraResources.length,12);for(const item of [...manifest.runtimeFiles,...manifest.extraResources]){assert.ok(!path.isAbsolute(item.file)&&!item.file.split(/[\\/]/).includes('..'));const bytes=fs.readFileSync(path.join(root,item.file));assert.equal(bytes.length,item.bytes,item.file);assert.equal(sha(bytes),item.sha256,item.file);}return{runtimeFiles:manifest.runtimeFiles.length,extraResources:12};}
 function verifyPackaged(executable){
  verifySource();const asar=require('@electron/asar'),resources=path.join(path.dirname(path.resolve(executable)),'resources'),archive=path.join(resources,'app.asar');
  for(const item of manifest.runtimeFiles)assert.equal(sha(asar.extractFile(archive,item.file)),item.sha256,item.file);
  for(const item of manifest.extraResources){const target=item.file.startsWith('third-party/')?item.file:'structural/linecraft-structural-adapter.py';assert.equal(sha(fs.readFileSync(path.join(resources,target))),item.sha256,target);}
- const metadata=JSON.parse(asar.extractFile(archive,'package.json'));assert.equal(metadata.version,manifest.version);assert.equal(metadata.main,'desktop/main.cjs');return{runtimeFiles:59,extraResources:12,archiveSHA256:sha(fs.readFileSync(archive))};
+ const names=asar.listPackage(archive).filter(n=>!asar.statFile(archive,n.replace(/^[/\\]/,'')).files).map(n=>n.replace(/^[/\\]/,''));verifyArchiveNames(manifest,names);
+ const metadata=JSON.parse(asar.extractFile(archive,'package.json'));assert.equal(metadata.version,manifest.version);assert.equal(metadata.main,'desktop/main.cjs');return{runtimeFiles:manifest.runtimeFiles.length,extraResources:12,archiveSHA256:sha(fs.readFileSync(archive))};
 }
 function stable(report){const after=hashFiles(fingerprintNames),changed=Object.keys(after).filter(n=>after[n]!==report.sourceSHA256[n]);report.changedSource=changed;assert.deepEqual(changed,[],'Bound public inputs changed during qualification.');}
 async function stage(report,name,executable,args,validate){

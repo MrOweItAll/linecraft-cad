@@ -15,12 +15,12 @@ It does not establish installed/upgrade or broader native qualification. Earlier
 automated checkpoint descriptions below do not include this later native session.
 
 ```
-npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.31.json
-npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.31.json
-npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.31.json
+npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.32.json
+npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.32.json
+npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.32.json
 ```
 
-The current beta31 source candidate adds conditional DXF layout return observations. Its
+The current beta32 source candidate adds acyclic stored DXF capture validation. Its
 application/build/install commands require separate authorization.
 
 The authorized beta18 full candidate passed 82/82 once, and its one per-user
@@ -1726,3 +1726,23 @@ combined native/history budget preflight, unsafe-operation/export refusal and
 recoverable originals. These remain required before admitting source custody.
 Installed beta18 is unchanged; no new app/build/install/native/client qualification
 or reuse of consumed execution approvals follows.
+
+
+## Beta32: acyclic stored DXF capture validation
+
+The unchanged syntax parser now lives in an acyclic module shared by the existing
+importer and explicit stored-capture validator. Strict own-data shape, exact spans,
+detached results and tightening-only limits are checked without enabling native
+custody or Linecraft/3. The existing development graph guard tracks the new module.
+The original 68-case baseline passed 3/failed 65; the final 78-case baseline passed
+4/failed 74, then 78/78 focused checks passed. A later independent development-graph
+regression added 3 cases: baseline 1/3, corrected 3/3. A temporary baseline dependency
+failure, first focused cross-realm assertion failure and first source gate 65/66
+are preserved privately. The latter required only the new absolute helper binding
+in two existing importer instrumentation fixtures; their assertions are unchanged.
+The final selected-source gate passed once: 82/82 stages, 2,255 checks and 301 exact
+input hashes. Runtime membership is 60 files plus 12 unchanged resources; the
+published baseline and historical manifests are unchanged. Explicit reviewed
+module additions, real source paths and exact future archive membership are checked.
+No application, package build, install, native, client, PDF or daily-use acceptance
+occurred. Parent custody oracles remain disabled and were not rerun.

@@ -134,3 +134,10 @@ acceptance must add fixed native reopen/old-reader refusal, typed-reference,
 unsafe-edit rollback and recoverable-original fixtures before enabling each
 operation. Internal source checks do not establish AutoCAD, native application,
 client-drawing or daily-use qualification.
+
+
+The beta32 source child adds explicit `validateDXFSourceCapture` in the acyclic
+`dxf-source.mjs` module. It verifies exact stored capture fields against a fresh
+shared parse and returns detached capture data plus declared input version.
+It does not attach source custody to native documents or enable Linecraft/3.
+See `DXF-CAPTURE-VALIDATOR.md` for its limits.

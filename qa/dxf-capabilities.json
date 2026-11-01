@@ -1627,5 +1627,11 @@
     "test": "tests/dxf-source-version.test.mjs",
     "scope": "Declared version only: parse/import, native persistence, undo/redo, staged revisions and scripting token. General HEADER preservation and all version coverage remain unverified.",
     "writerProfileUnchanged": "AC1027"
+  },
+  "captureValidationPacket": {
+    "id": "LC-DXF-ACYCLIC-CAPTURE-VALIDATOR",
+    "version": "1.36.1-beta.32",
+    "record": "docs/DXF-CAPTURE-VALIDATOR.md",
+    "scope": "Explicit decoded-original structural capture validation only; native custody, graph admission and projection equivalence remain disabled/unverified."
   }
 }
