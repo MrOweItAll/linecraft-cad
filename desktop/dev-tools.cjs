@@ -60,6 +60,8 @@ if(candidate)suites.push('tests/hatch-circle-reference.test.mjs');
 if(candidate)suites.push('tests/dxf-section-reference.test.mjs');
 if(candidate)suites.push('tests/dxf-source-version.test.mjs','tests/dxf-source-version-dirty.test.mjs','tests/dxf-source-capture.test.mjs');
 if(candidate)suites.push('tests/dxf-reference-index.test.mjs');
+if(candidate)suites.push('tests/dxf-graph-admission.test.mjs');
+if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.23.json','docs/DXF-GRAPH-ADMISSION.md');
 if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.22.json','docs/DXF-REFERENCE-INDEX.md');
 if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.21.json','docs/DXF-SOURCE-CUSTODY.md');
 auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.20.json','docs/DXF-SOURCE-VERSION-DIRTY.md');

@@ -149,6 +149,55 @@ export function indexDXFReferences(source,limits){
   return{format:'LinecraftDXFReferenceIndex/1',capture,inputVersion,records,entries,graphValidation:'not-performed'};
 }
 
+/** Partial graph observations only; incomplete profiles always block admission. */
+export function analyzeDXFGraph(source,limits){
+  const index=indexDXFReferences(source,limits),observations=[],diagnostics=[];
+  const identities=new Map(),identifiedRecords=new Set();let diagnosticCount=0;
+  const diagnose=(code,pair=null,record=null)=>{
+    diagnosticCount++;
+    if(diagnostics.length<128)diagnostics.push({code,source:pair===null?null:{pair:pair+1,line:index.capture.pairs[pair].line,record}});
+  };
+  const canonical=raw=>/^[0-9a-fA-F]{1,16}$/.test(raw)?raw.toUpperCase().replace(/^0+(?=.)/,''):null;
+  // Never convert handles through Number, or retain one target list per edge.
+  for(let entry=0;entry<index.entries.length;entry++){
+    const field=index.entries[entry],key=field.role==='unresolved'?null:canonical(field.raw);
+    observations.push({entry,canonical:key,status:'unresolved-role',targetRecord:null,targetCount:0});
+    if(field.role!=='identity')continue;
+    identifiedRecords.add(field.record);
+    if(key===null||key==='0')continue;
+    const identity=identities.get(key);
+    if(identity)identity.count++;
+    else identities.set(key,{count:1,record:field.record});
+  }
+  diagnose('DXF_GRAPH_INCOMPLETE');
+  for(let record=0;record<index.records.length;record++){
+    const item=index.records[record];
+    if(item.profile===null)diagnose('DXF_GRAPH_PROFILE_UNRESOLVED',item.startPair,record);
+    else if(!identifiedRecords.has(record))diagnose('DXF_GRAPH_IDENTITY_MISSING',item.startPair,record);
+  }
+  for(const observation of observations){
+    const field=index.entries[observation.entry],key=observation.canonical;
+    let diagnostic=null;
+    if(field.role==='unresolved')diagnostic='DXF_GRAPH_ROLE_UNRESOLVED';
+    else if(key===null){observation.status='invalid-lexeme';diagnostic='DXF_GRAPH_LEXEME';}
+    else if(field.role==='identity'){
+      if(key==='0'){observation.status='zero-forbidden';diagnostic='DXF_GRAPH_IDENTITY_ZERO';}
+      else if(identities.get(key).count>1){observation.status='duplicate-identity';diagnostic='DXF_GRAPH_IDENTITY_DUPLICATE';}
+      else observation.status='identity';
+    }else if(key==='0'){
+      observation.status=field.role==='xdata-handle'?'null':'null-unverified';
+      if(observation.status==='null-unverified')diagnostic='DXF_GRAPH_NULL_UNVERIFIED';
+    }else{
+      const target=identities.get(key);observation.targetCount=target?.count??0;
+      if(!target){observation.status='unobserved-target';diagnostic='DXF_GRAPH_TARGET_UNOBSERVED';}
+      else if(target.count>1){observation.status='ambiguous-target';diagnostic='DXF_GRAPH_TARGET_AMBIGUOUS';}
+      else{observation.status='observed-match';observation.targetRecord=target.record;}
+    }
+    if(diagnostic)diagnose(diagnostic,field.pair,field.record);
+  }
+  return{format:'LinecraftDXFGraphAnalysis/1',index,graphValidation:'partial-observations-only',graphAdmission:'blocked',observations,diagnostics,diagnosticCount,diagnosticsTruncated:diagnosticCount>diagnostics.length};
+}
+
 function parseDXF(source,captureRequested=false,limits){
   let section=null,pending=false,current=null,variable=null,ended=false,acadverLine=0,acadverValue=false;
   const fail=(code,message,line=1)=>{

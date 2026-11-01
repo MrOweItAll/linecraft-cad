@@ -244,3 +244,12 @@ XRECORD profiles distinguish raw encoding hints from field roles. Target resolut
 graph validation, native custody and safe editing remain unimplemented. Next: freeze
 a versioned identity/graph-admission contract with independent collision, null,
 forward-reference and unresolved-context cases before its smallest read-only slice.
+
+
+Beta24 implements the bounded read-only identity/target observations in
+DXF-GRAPH-ADMISSION.md. Independent29-case fixtures pass after preserved failing
+baselines. Full graph admission stays blocked: observed matches cannot establish
+owner target classes, cycles, opaque dependencies or editing authority. Next:
+independently pin the smallest AC1018 owner-target profile contract and literal
+failing cases before adding any target-type validation. Native custody, operation
+rollback and faithful export remain separate mandatory gates.

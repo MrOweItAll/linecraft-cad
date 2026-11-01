@@ -5468,6 +5468,23 @@
       "maximumRepairApproaches": 2,
       "next": "Independent versioned graph-admission contract and failing fixtures before a bounded read-only validation slice.",
       "limits": "No target resolution, graph validation, remapping, native custody, editing or export preservation; no app/native/client/installed qualification."
+    },
+    {
+      "id": "LC-DXF-GRAPH-ADMISSION-CONTRACT",
+      "parent": "LC-DXF-OPAQUE-CUSTODY-CONTRACT",
+      "priority": 1,
+      "status": "Implemented source-only beta24",
+      "version": "1.36.1-beta.24",
+      "problem": "Raw contextual handles require exact identity comparison and bounded partial target observations without claiming complete graph validity.",
+      "reference": "docs/DXF-GRAPH-ADMISSION.md",
+      "tests": [
+        "tests/dxf-graph-admission.test.mjs"
+      ],
+      "validation": "Frozen28case0pass28fail; strengthened29case0pass29fail before runtime; first focused29/29. Full selected source qualification is recorded in its immutable matching gate receipt.",
+      "repairApproachesUsed": 1,
+      "maximumRepairApproaches": 2,
+      "next": "Independent smallest AC1018 owner-target profile contract and literal failing fixtures before target-type validation.",
+      "limits": "Always blocked full graph admission. No complete ownership/cycle/dependency validation, remapping, native custody, editing/export authority or app/native/client/installed qualification."
     }
   ],
   "recommendationTriage": {

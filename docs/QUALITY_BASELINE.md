@@ -2,7 +2,7 @@
 
 Baseline commit: f37aba5ebe19f27088847cd8f983ecf5facf8eac, version1.36.0,
 origin https://github.com/MrOweItAll/linecraft-cad.git. Local ownership branch:
-codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current source candidate1.36.1-beta.23 (installed beta18). Exact local paths and
+codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current source candidate1.36.1-beta.24 (installed beta18). Exact local paths and
 checkpoint/installer hashes are in the private session report, outside this tree.
 
 The opening baseline observations and dated sections below retain their historical
@@ -1537,3 +1537,29 @@ ordinary capture/read/import admission and geometry remain unchanged. There is n
 native/Undo custody, graph-safe editing or faithful-export claim. Installed beta18
 and consumed execution approvals remain unchanged. Further work starts with an
 independent graph-admission contract; no remapping or null repair is enabled.
+
+
+## Beta24 partial graph admission observations - November 1, 2026 UTC
+
+The explicit analyzeDXFGraph API checks exact string-based handle identity over
+fresh contextual indexes, marks observed canonical duplicates, and reports forward
+known-subset target counts. XDATA zero is distinguished from other unverified
+null references. Unknown and opaque roles remain unresolved. Every result keeps
+graph admission blocked; spelling matches do not establish valid target classes,
+ownership, cycles, complete dependencies or safe editing.
+
+The original independently frozen 28-case baseline failed all 28 before the API
+existed. Review added direct caller-owned index/analysis refusal; the strengthened
+29-case baseline failed all 29 on unchanged beta23. The first implementation
+passes all 29 focused cases, including adjacent 64-bit handles, repeated-section
+collisions, diagnostic128/129 boundaries and duplicate fan-in without expanded
+per-reference target lists. Both baselines remain retained. The selected beta24
+source gate binds the suite and contract; the immutable receipt records its full
+outcome. One coherent implementation approach has been used, with at most one
+repair approach remaining for this issue.
+
+Only dwg-import.mjs runtime changed. Ordinary read/capture/index/import, geometry,
+the fixed writer, dependencies and renderer remain unchanged. Native persistence,
+old-reader refusal, operation rollback and recoverable-original gates remain
+required in DXF-SOURCE-CUSTODY.md. Installed beta18 and consumed approvals remain
+unchanged. No application/native/client execution or installation is qualified.
