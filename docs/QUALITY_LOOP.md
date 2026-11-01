@@ -15,12 +15,12 @@ It does not establish installed/upgrade or broader native qualification. Earlier
 automated checkpoint descriptions below do not include this later native session.
 
 ```
-npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.29.json
-npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.29.json
-npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.29.json
+npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.30.json
+npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.30.json
+npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.30.json
 ```
 
-The current beta29 source candidate adds scoped DXF layout-link observations. Its
+The current beta30 source candidate adds scoped LAYOUT block-record observations. Its
 application/build/install commands require separate authorization.
 
 The authorized beta18 full candidate passed 82/82 once, and its one per-user
@@ -1671,3 +1671,28 @@ name, plotting, geometry, native custody, edit/remap/export or app/native/client
 qualification is added. Native persistence, old-reader refusal, combined budgets,
 operation rollback and recoverable originals remain required. Installed beta18
 is unchanged; both candidate and installation execution approvals are consumed.
+
+## Beta30 LAYOUT block associations - November 1, 2026 UTC
+
+The separate analyzeDXFLayoutBlockAssociations API observes exact AC1018
+OBJECTS/LAYOUT330 only in current AcDbLayout, outside controls/XDATA/opaque tails.
+Soft-pointer encoding does not grant ownership. Root owners, reactors and
+AcDbPlotSettings330 remain distinct. The same eight-profile fresh identity map
+preserves full precision, cardinality before lexical/type selection and ambiguity
+before type. TABLE remains opaque. Missing association is unobserved and zero
+null-unverified. No reciprocal comparison or required/null schema rule is added.
+
+The original40-case baseline passed1 and failed39; independently strengthened
+42-case baseline passed1 and failed41 before runtime. Firstfocused42/42 passed.
+All original/strengthened failures and immutable fixture hashes are retained. One coherent implementation approach was used, with
+at most one remaining. The selected source gate binds the new suite and contract.
+Earlier public APIs, including beta29, are unchanged; only dwg-import.mjs runtime
+changed. This API uses base graph observations and its own association rows, not
+block/table structural or beta29 link-row diagnostics. Diagnostics retain128 with
+complete counts and rows. Full graph admission remains blocked.
+
+Native persistence, old-reader refusal, combined budgets, unsafe-operation rollback
+and recoverable originals remain required. No native custody, names, model/paper
+classification, geometry/plotting, editing/remapping/export or app/client acceptance
+is established. Installed beta18 remains unchanged and both execution approvals
+are consumed.

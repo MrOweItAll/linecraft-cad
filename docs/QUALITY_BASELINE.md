@@ -2,7 +2,7 @@
 
 Baseline commit: f37aba5ebe19f27088847cd8f983ecf5facf8eac, version1.36.0,
 origin https://github.com/MrOweItAll/linecraft-cad.git. Local ownership branch:
-codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current source candidate1.36.1-beta.29 (installed beta18). Exact local paths and
+codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current source candidate1.36.1-beta.30 (installed beta18). Exact local paths and
 checkpoint/installer hashes are in the private session report, outside this tree.
 
 The opening baseline observations and dated sections below retain their historical
@@ -1697,3 +1697,28 @@ name, plotting, geometry, native custody, edit/remap/export or app/native/client
 qualification is added. Native persistence, old-reader refusal, combined budgets,
 operation rollback and recoverable originals remain required. Installed beta18
 is unchanged; both candidate and installation execution approvals are consumed.
+
+## Beta30 LAYOUT block associations - November 1, 2026 UTC
+
+The separate analyzeDXFLayoutBlockAssociations API observes exact AC1018
+OBJECTS/LAYOUT330 only in current AcDbLayout, outside controls/XDATA/opaque tails.
+Soft-pointer encoding does not grant ownership. Root owners, reactors and
+AcDbPlotSettings330 remain distinct. The same eight-profile fresh identity map
+preserves full precision, cardinality before lexical/type selection and ambiguity
+before type. TABLE remains opaque. Missing association is unobserved and zero
+null-unverified. No reciprocal comparison or required/null schema rule is added.
+
+The original40-case baseline passed1 and failed39; independently strengthened
+42-case baseline passed1 and failed41 before runtime. Firstfocused42/42 passed.
+All original/strengthened failures and immutable fixture hashes are retained. One coherent implementation approach was used, with
+at most one remaining. The selected source gate binds the new suite and contract.
+Earlier public APIs, including beta29, are unchanged; only dwg-import.mjs runtime
+changed. This API uses base graph observations and its own association rows, not
+block/table structural or beta29 link-row diagnostics. Diagnostics retain128 with
+complete counts and rows. Full graph admission remains blocked.
+
+Native persistence, old-reader refusal, combined budgets, unsafe-operation rollback
+and recoverable originals remain required. No native custody, names, model/paper
+classification, geometry/plotting, editing/remapping/export or app/client acceptance
+is established. Installed beta18 remains unchanged and both execution approvals
+are consumed.

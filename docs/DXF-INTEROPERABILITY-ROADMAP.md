@@ -301,3 +301,12 @@ Earlier APIs retain their profiles; full graph admission stays blocked. Next:
 independently scope the LAYOUT-side association evidence and literal contract
 before extending any link observations. Names, model/paper classification, plotting,
 native custody and safe editing/export remain separately gated.
+
+Beta30 adds the bounded LAYOUT-side association observations in
+DXF-LAYOUT-BLOCK-ASSOCIATIONS.md. Current AcDbLayout330 is a scoped soft-pointer
+association, distinct from root owner/reactor/plot-settings contexts. Cardinality
+precedes selection and fresh-map ambiguity precedes declared BLOCK_RECORD type.
+The previous beta29 API remains unchanged. Full graph admission stays blocked.
+Reciprocity, names, model/paper classification, native custody and safe editing/
+export remain separately gated; next independent evidence must precede any
+further relationship or canonical database implementation.

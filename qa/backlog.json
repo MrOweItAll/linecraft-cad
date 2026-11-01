@@ -5570,6 +5570,23 @@
       "maximumRepairApproaches": 2,
       "next": "Independently scope LAYOUT-side association evidence and literal contract before extending link observations.",
       "limits": "Declared association and target-profile observations only; no universal required340/null or reciprocal rule. Full graph admission blocked; no names/plotting/geometry/native custody/edit/remap/export or app/native/client/installed qualification."
+    },
+    {
+      "id": "LC-DXF-LAYOUT-BLOCK-ASSOCIATION-CONTRACT",
+      "parent": "LC-DXF-OPAQUE-CUSTODY-CONTRACT",
+      "priority": 1,
+      "status": "Implemented source-only beta30",
+      "version": "1.36.1-beta.30",
+      "problem": "LAYOUT current AcDbLayout330 association lacks scoped context and declared BLOCK_RECORD target observations.",
+      "reference": "docs/DXF-LAYOUT-BLOCK-ASSOCIATIONS.md",
+      "tests": [
+        "tests/dxf-layout-block-associations.test.mjs"
+      ],
+      "validation": "Original40case1pass39fail; strengthened42case1pass41fail frozen before runtime; firstfocused42/42. Selected full source gate is retained in the immutable matching receipt. No expectation or tolerance weakened.",
+      "repairApproachesUsed": 1,
+      "maximumRepairApproaches": 2,
+      "next": "Independently scope further relationship or canonical database evidence before the next implementation.",
+      "limits": "Declared association observations only; no mandatory/null schema rule, reciprocity, names, model/paper classification, native custody, plotting, geometry, editing/remapping/export or app/client qualification."
     }
   ],
   "recommendationTriage": {
