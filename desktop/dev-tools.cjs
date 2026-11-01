@@ -58,7 +58,8 @@ if(candidate)suites.push('tests/poly3d-surface.test.mjs','tests/mesh-v14.test.mj
 if(candidate)suites.push('tests/viewport-only-import.test.mjs');
 if(candidate)suites.push('tests/hatch-circle-reference.test.mjs');
 if(candidate)suites.push('tests/dxf-section-reference.test.mjs');
-if(candidate)suites.push('tests/dxf-source-version.test.mjs');
+if(candidate)suites.push('tests/dxf-source-version.test.mjs','tests/dxf-source-version-dirty.test.mjs');
+auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.20.json','docs/DXF-SOURCE-VERSION-DIRTY.md');
 if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.19.json','docs/DXF-SOURCE-VERSION.md');
 if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.18.json','qa/dxf-source-index.json','qa/dxf-capabilities.json','docs/DXF-DATABASE-ARCHITECTURE.md');
 if(candidate)auxiliaries.push('tests/hatch-circle-reference-fixture.mjs','qa/CANDIDATE-SOURCE-1.36.1-beta.17.json');

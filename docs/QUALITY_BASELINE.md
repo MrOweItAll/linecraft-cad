@@ -2,7 +2,7 @@
 
 Baseline commit: f37aba5ebe19f27088847cd8f983ecf5facf8eac, version1.36.0,
 origin https://github.com/MrOweItAll/linecraft-cad.git. Local ownership branch:
-codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current candidate1.36.1-beta.18. Exact local paths and
+codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current source candidate1.36.1-beta.21 (installed beta18). Exact local paths and
 checkpoint/installer hashes are in the private session report, outside this tree.
 
 The opening baseline observations and dated sections below retain their historical
@@ -1463,3 +1463,27 @@ These are headless source checks, not application/PDF/native/AutoCAD/client or
 daily-use qualification. No app launch, converter, build, install or publication
 ran. See [the bounded contract](DXF-SOURCE-VERSION.md). Next is an independently
 scoped source-custody and typed-reference/refusal contract.
+
+
+## Beta21 DXF provenance dirty-state follow-up - November 1, 2026 UTC
+
+A version-only change now marks the drawing dirty, including a change made while
+Save is pending. The existing discard guard therefore refuses to discard that
+new change. Missing/whole-null provenance retains the exact legacy fingerprint;
+explicit unknown-version metadata remains document content. One app.mjs
+fingerprint expression changed; core, importer, geometry and writer did not.
+
+The independent 11-case baseline passed4/failed7. After correcting a weak camera
+negative control to the real camera3d field, the strengthened beta20 baseline
+also passed4/failed7. Both failures and the initial focused pass are retained.
+The final source gate passed69/69 stages, 1,807 portable checks and265 exact
+inputs, including11/11 strengthened cases. Independent code/oracle/privacy and
+compatibility reviews found no blocker. The shared source-version repair budget
+is now exhausted at2/2. See DXF-SOURCE-VERSION-DIRTY.md for the bounded contract.
+
+Installed beta18 remains unchanged; no application, native input, PDF, converter,
+build, install or publication ran. A recovered older checkpoint may conservatively
+appear dirty if its old saved fingerprint omitted provenance. Opaque custody,
+reference-safe editing and broad DXF compatibility remain unfinished. The next
+packet freezes ordered-source/section data, typed references, resource limits,
+native persistence and unsafe-operation refusal before implementation.

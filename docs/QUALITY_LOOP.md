@@ -15,12 +15,12 @@ It does not establish installed/upgrade or broader native qualification. Earlier
 automated checkpoint descriptions below do not include this later native session.
 
 ```
-npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.20.json
-npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.20.json
-npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.20.json
+npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.21.json
+npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.21.json
+npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.21.json
 ```
 
-The current beta20 source candidate adds declared DXF input-version persistence. Its
+The current beta21 source candidate includes DXF provenance in unsaved-change protection. Its
 application/build/install commands require separate authorization.
 
 The authorized beta18 full candidate passed 82/82 once, and its one per-user
@@ -1437,3 +1437,27 @@ These are headless source checks, not application/PDF/native/AutoCAD/client or
 daily-use qualification. No app launch, converter, build, install or publication
 ran. See [the bounded contract](DXF-SOURCE-VERSION.md). Next is an independently
 scoped source-custody and typed-reference/refusal contract.
+
+
+## Beta21 DXF provenance dirty-state follow-up - November 1, 2026 UTC
+
+A version-only change now marks the drawing dirty, including a change made while
+Save is pending. The existing discard guard therefore refuses to discard that
+new change. Missing/whole-null provenance retains the exact legacy fingerprint;
+explicit unknown-version metadata remains document content. One app.mjs
+fingerprint expression changed; core, importer, geometry and writer did not.
+
+The independent 11-case baseline passed4/failed7. After correcting a weak camera
+negative control to the real camera3d field, the strengthened beta20 baseline
+also passed4/failed7. Both failures and the initial focused pass are retained.
+The final source gate passed69/69 stages, 1,807 portable checks and265 exact
+inputs, including11/11 strengthened cases. Independent code/oracle/privacy and
+compatibility reviews found no blocker. The shared source-version repair budget
+is now exhausted at2/2. See DXF-SOURCE-VERSION-DIRTY.md for the bounded contract.
+
+Installed beta18 remains unchanged; no application, native input, PDF, converter,
+build, install or publication ran. A recovered older checkpoint may conservatively
+appear dirty if its old saved fingerprint omitted provenance. Opaque custody,
+reference-safe editing and broad DXF compatibility remain unfinished. The next
+packet freezes ordered-source/section data, typed references, resource limits,
+native persistence and unsafe-operation refusal before implementation.

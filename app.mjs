@@ -304,7 +304,7 @@ function documentFingerprint() {
   return contentFingerprint(editorDocument());
 }
 function editorDocument(source=editor){const value=source.serialize();return typeof value==='string'?JSON.parse(value):value;}
-function contentFingerprint(value){return JSON.stringify(canonicalContent({entities:value.entities,layers:value.layers,currentLayer:value.currentLayer,settings:value.settings,textStyles:value.textStyles,dimStyles:value.dimStyles,currentTextStyle:value.currentTextStyle,currentDimStyle:value.currentDimStyle,blocks:value.blocks||[],layouts:value.layouts||[],sheetSets:value.sheetSets||[],imageResources:value.imageResources||[],rasterSettings:value.rasterSettings,ucs:value.ucs,architecture:value.architecture||null}));}
+function contentFingerprint(value){return JSON.stringify(canonicalContent({entities:value.entities,layers:value.layers,currentLayer:value.currentLayer,settings:value.settings,textStyles:value.textStyles,dimStyles:value.dimStyles,currentTextStyle:value.currentTextStyle,currentDimStyle:value.currentDimStyle,blocks:value.blocks||[],layouts:value.layouts||[],sheetSets:value.sheetSets||[],imageResources:value.imageResources||[],rasterSettings:value.rasterSettings,ucs:value.ucs,architecture:value.architecture||null,...(value.dxfMetadata==null?{}:{dxfMetadata:value.dxfMetadata})}));}
 function isDirty() {return importedAwaitingSave||documentFingerprint() !== savedFingerprint;}
 function serializedDrawing() {
   const value=editor.serialize();return typeof value==='string'?value:JSON.stringify(value,null,2);

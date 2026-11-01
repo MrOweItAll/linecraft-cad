@@ -5399,20 +5399,41 @@
       "id": "LC-DXF-SOURCE-VERSION",
       "parent": "LC-FMT-DXF-REFERENCE",
       "priority": 1,
-      "status": "Verified source-only beta20",
+      "status": "Verified source-only beta20 persistence with beta21 dirty-state follow-up",
       "version": "1.36.1-beta.20",
       "problem": "Declared DXF input version was lost through native import/persistence, leaving no explicit input-version provenance.",
       "reference": "docs/DXF-SOURCE-VERSION.md",
       "tests": [
         "tests/dxf-source-version.test.mjs",
         "tests/viewport-center-import.test.mjs",
-        "tests/paper-solid-import.test.mjs"
+        "tests/paper-solid-import.test.mjs",
+        "tests/dxf-source-version-dirty.test.mjs"
       ],
       "validation": "19focused pass; initial baseline2/19 and strengthened1/19 retained. Historical viewport9/model-face5 metadata projections retain immutable controls. Initial full gate66/67failed; final68/68, 1796checks,262inputs. Four older core-reader semantic projections exact; metadata dropped as documented.",
-      "repairApproachesUsed": 1,
+      "repairApproachesUsed": 2,
       "maximumRepairApproaches": 2,
       "next": "Independently define bounded ordered source custody, typed references, operation invalidation/refusal and recoverability; freeze failing fixtures before implementation.",
-      "limits": "Only declared DXF version; not original DWG provenance or validated version coverage. Older readers dropmetadata. FixedAC1027writer unchanged; no new native/app/PDF/AutoCAD/client/build/install/publication qualification."
+      "limits": "Only declared DXF version; not original DWG provenance or validated version coverage. Older readers dropmetadata. FixedAC1027writer unchanged; no new native/app/PDF/AutoCAD/client/build/install/publication qualification.",
+      "remainingRepairApproaches": 0,
+      "repairBudgetNote": "Beta20 persistence approach plus independently evidenced beta21 renderer dirty omission follow-up exhaust the shared two-approach budget."
+    },
+    {
+      "id": "LC-DXF-SOURCE-VERSION-DIRTY",
+      "parent": "LC-DXF-SOURCE-VERSION",
+      "priority": 1,
+      "status": "Verified source-only beta21",
+      "version": "1.36.1-beta.21",
+      "problem": "Renderer document fingerprint omitted declared DXF input version, allowing metadata-only changes to appear clean, including changes during a save before discard.",
+      "reference": "docs/DXF-SOURCE-VERSION-DIRTY.md",
+      "tests": [
+        "tests/dxf-source-version-dirty.test.mjs"
+      ],
+      "validation": "Frozen and strengthened11-case baselines each4pass7fail; final11/11. Source gate69/69,1807checks,265exactinputs. Original weak camera negative control and correction retained.",
+      "repairApproachesUsed": 1,
+      "sharedParentApproachesUsed": 2,
+      "remainingRepairApproaches": 0,
+      "next": "Resume the independent bounded ordered-source custody and typed-reference contract before implementation.",
+      "limits": "Production renderer functions exercised in headless VM with actual core history and synthetic desktop stubs. No application/native/installed or new DXF fidelity qualification."
     }
   ],
   "recommendationTriage": {

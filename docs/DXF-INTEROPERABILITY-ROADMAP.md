@@ -218,3 +218,12 @@ failed historical digest stage and reviewing metadata-only projections.
 See DXF-SOURCE-VERSION.md for strict declaration/native admission and older-reader
 limits. Arbitrary source custody, typed graph editing and cross-version fidelity
 remain unfinished. Installed beta18 and consumed approvals remain unchanged.
+
+
+Beta21 closes the declared-version dirty-state gap in the renderer: metadata-only
+changes, including changes during Save, now participate in save/discard guards.
+Its source gate passed69/69, 1,807checks and265inputs. This consumes the second
+and final source-version repair approach. See DXF-SOURCE-VERSION-DIRTY.md. The
+next custody contract must include section-level payload and ordered source,
+contextual typed references, pre-mutation refusal and old-reader-safe persistence;
+raw-source fallback export remains prohibited.
