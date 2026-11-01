@@ -310,3 +310,12 @@ The previous beta29 API remains unchanged. Full graph admission stays blocked.
 Reciprocity, names, model/paper classification, native custody and safe editing/
 export remain separately gated; next independent evidence must precede any
 further relationship or canonical database implementation.
+
+Beta31 adds the conditional two-link observations in DXF-LAYOUT-RETURNS.md.
+Both directional fields are retained separately; comparison needs two single
+uniquely typed targets and a valid unique starting BLOCK_RECORD identity.
+Different return records add no universal reciprocity or required-pair rule.
+All prior APIs remain unchanged and full graph admission stays blocked. The next
+dependency is a concrete native source-custody integration contract covering
+normalization/snapshots/reopen, old-reader refusal, combined budget preflight,
+unsafe-operation/export refusal and recoverable originals before attachment.

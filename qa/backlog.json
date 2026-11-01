@@ -5587,6 +5587,23 @@
       "maximumRepairApproaches": 2,
       "next": "Independently scope further relationship or canonical database evidence before the next implementation.",
       "limits": "Declared association observations only; no mandatory/null schema rule, reciprocity, names, model/paper classification, native custody, plotting, geometry, editing/remapping/export or app/client qualification."
+    },
+    {
+      "id": "LC-DXF-LAYOUT-RETURN-CONTRACT",
+      "parent": "LC-DXF-OPAQUE-CUSTODY-CONTRACT",
+      "priority": 1,
+      "status": "Implemented source-only beta31",
+      "version": "1.36.1-beta.31",
+      "problem": "The two contextual layout associations lack a jointly scoped conditional return observation.",
+      "reference": "docs/DXF-LAYOUT-RETURNS.md",
+      "tests": [
+        "tests/dxf-layout-returns.test.mjs"
+      ],
+      "validation": "Original42case1pass41fail; independently strengthened43case1pass42fail frozen before runtime; firstfocused43/43. Matching immutable selected-source gate receipt records full qualification.",
+      "repairApproachesUsed": 1,
+      "maximumRepairApproaches": 2,
+      "next": "Freeze concrete native source-custody integration gates before source attachment: preservation/native reopen, old-reader refusal, combined budgets, unsafe-operation/export refusal and recoverable original.",
+      "limits": "Two available links only; no universal reciprocity, required/nullability rule, inverse-cardinality constraint, names/modelpaper or full graph admission. Native custody/editing/remapping/export and app/client acceptance remain unqualified."
     }
   ],
   "recommendationTriage": {

@@ -425,61 +425,69 @@ export function analyzeDXFBlockMembers(source,limits){
 /** Opt-in BLOCK_RECORD associations to declared LAYOUT targets; no reciprocal inference. */
 export function analyzeDXFLayoutLinks(source,limits){
   const analysis=analyzeDXFReferenceIndex(buildDXFReferenceIndex(source,limits,true,null,true,true,true));
-  const {index,observations,diagnostics}=analysis,links=[],fieldsByRecord=new Map();
-  for(let entry=0;entry<index.entries.length;entry++){
-    const field=index.entries[entry];if(field.role!=='layout-association')continue;
-    const prior=fieldsByRecord.get(field.record);
-    if(prior)prior.count++;else fieldsByRecord.set(field.record,{entry,count:1});
-  }
-  for(let record=0;record<index.records.length;record++){
-    const item=index.records[record];if(item.profile!=='AC1018/TABLES/BLOCK_RECORD')continue;
-    const fields=fieldsByRecord.get(record),row={record,entry:null,status:'unobserved-association',targetRecord:null};
-    let code=null,pair=item.startPair;
-    if(fields?.count>1){row.status='multiple-associations';code='DXF_LAYOUT_LINK_MULTIPLE';}
-    else if(fields){
-      const observation=observations[fields.entry];row.entry=fields.entry;row.status=observation.status;row.targetRecord=observation.targetRecord;
-      if(observation.status==='observed-match'){
-        if(index.records[row.targetRecord].profile==='AC1018/OBJECTS/LAYOUT')row.status='observed-layout-target';
-        else{row.status='wrong-target-type';code='DXF_LAYOUT_LINK_TARGET_TYPE';pair=index.entries[fields.entry].pair;}
-      }
-    }
-    links.push(row);
-    if(code){
-      analysis.diagnosticCount++;
-      if(diagnostics.length<128)diagnostics.push({code,source:{pair:pair+1,line:index.capture.pairs[pair].line,record}});
-    }
-  }
-  return{...analysis,format:'LinecraftDXFLayoutLinks/1',graphValidation:'partial-layout-links-only',links,diagnosticsTruncated:analysis.diagnosticCount>diagnostics.length};
+  const links=collectDXFLayoutAssociationRows(analysis,false);
+  return{...analysis,format:'LinecraftDXFLayoutLinks/1',graphValidation:'partial-layout-links-only',links,diagnosticsTruncated:analysis.diagnosticCount>analysis.diagnostics.length};
 }
 
 /** Opt-in AcDbLayout330 associations; soft pointers do not imply ownership or reciprocity. */
 export function analyzeDXFLayoutBlockAssociations(source,limits){
   const analysis=analyzeDXFReferenceIndex(buildDXFReferenceIndex(source,limits,true,null,true,true,true,true));
-  const {index,observations,diagnostics}=analysis,associations=[],fieldsByRecord=new Map();
+  const associations=collectDXFLayoutAssociationRows(analysis,true);
+  return{...analysis,format:'LinecraftDXFLayoutBlockAssociations/1',graphValidation:'partial-layout-block-associations-only',associations,diagnosticsTruncated:analysis.diagnosticCount>analysis.diagnostics.length};
+}
+
+function collectDXFLayoutAssociationRows(analysis,fromLayout){
+  const {index,observations,diagnostics}=analysis,rows=[],fieldsByRecord=new Map();
+  const role=fromLayout?'block-record-association':'layout-association';
+  const sourceProfile=fromLayout?'AC1018/OBJECTS/LAYOUT':'AC1018/TABLES/BLOCK_RECORD';
+  const targetProfile=fromLayout?'AC1018/TABLES/BLOCK_RECORD':'AC1018/OBJECTS/LAYOUT';
   for(let entry=0;entry<index.entries.length;entry++){
-    const field=index.entries[entry];if(field.role!=='block-record-association')continue;
+    const field=index.entries[entry];if(field.role!==role)continue;
     const prior=fieldsByRecord.get(field.record);
     if(prior)prior.count++;else fieldsByRecord.set(field.record,{entry,count:1});
   }
   for(let record=0;record<index.records.length;record++){
-    const item=index.records[record];if(item.profile!=='AC1018/OBJECTS/LAYOUT')continue;
+    const item=index.records[record];if(item.profile!==sourceProfile)continue;
     const fields=fieldsByRecord.get(record),row={record,entry:null,status:'unobserved-association',targetRecord:null};
     let code=null,pair=item.startPair;
-    if(fields?.count>1){row.status='multiple-associations';code='DXF_LAYOUT_BLOCK_MULTIPLE';}
+    if(fields?.count>1){row.status='multiple-associations';code=fromLayout?'DXF_LAYOUT_BLOCK_MULTIPLE':'DXF_LAYOUT_LINK_MULTIPLE';}
     else if(fields){
       const observation=observations[fields.entry];row.entry=fields.entry;row.status=observation.status;row.targetRecord=observation.targetRecord;
       if(observation.status==='observed-match'){
-        if(index.records[row.targetRecord].profile==='AC1018/TABLES/BLOCK_RECORD')row.status='observed-block-record-target';
-        else{row.status='wrong-target-type';code='DXF_LAYOUT_BLOCK_TARGET_TYPE';pair=index.entries[fields.entry].pair;}
+        if(index.records[row.targetRecord].profile===targetProfile)row.status=fromLayout?'observed-block-record-target':'observed-layout-target';
+        else{row.status='wrong-target-type';code=fromLayout?'DXF_LAYOUT_BLOCK_TARGET_TYPE':'DXF_LAYOUT_LINK_TARGET_TYPE';pair=index.entries[fields.entry].pair;}
       }
     }
-    associations.push(row);
+    rows.push(row);
     if(code){
       analysis.diagnosticCount++;
       if(diagnostics.length<128)diagnostics.push({code,source:{pair:pair+1,line:index.capture.pairs[pair].line,record}});
     }
   }
-  return{...analysis,format:'LinecraftDXFLayoutBlockAssociations/1',graphValidation:'partial-layout-block-associations-only',associations,diagnosticsTruncated:analysis.diagnosticCount>diagnostics.length};
+  return rows;
+}
+
+/** Compare only two eligible associations; this does not require reciprocal links. */
+export function analyzeDXFLayoutReturns(source,limits){
+  const analysis=analyzeDXFReferenceIndex(buildDXFReferenceIndex(source,limits,true,null,true,true,true,true));
+  const links=collectDXFLayoutAssociationRows(analysis,false),associations=collectDXFLayoutAssociationRows(analysis,true);
+  const associationByRecord=new Map(),uniqueIdentities=new Set(),returns=[];
+  for(let entry=0;entry<analysis.index.entries.length;entry++){
+    const field=analysis.index.entries[entry];
+    if(field.role==='identity'&&analysis.observations[entry].status==='identity')uniqueIdentities.add(field.record);
+  }
+  for(let i=0;i<associations.length;i++)associationByRecord.set(associations[i].record,i);
+  for(let link=0;link<links.length;link++){
+    const first=links[link],association=first.status==='observed-layout-target'?(associationByRecord.get(first.targetRecord)??null):null;
+    const row={record:first.record,link,association,status:'unverified-return',targetRecord:null};
+    const second=association===null?null:associations[association];
+    if(uniqueIdentities.has(first.record)&&second?.status==='observed-block-record-target'){
+      row.targetRecord=second.targetRecord;
+      row.status=row.targetRecord===first.record?'observed-return-to-source':'observed-return-to-other';
+    }
+    returns.push(row);
+  }
+  return{...analysis,format:'LinecraftDXFLayoutReturns/1',graphValidation:'partial-layout-returns-only',links,associations,returns,diagnosticsTruncated:analysis.diagnosticCount>analysis.diagnostics.length};
 }
 
 function parseDXF(source,captureRequested=false,limits){

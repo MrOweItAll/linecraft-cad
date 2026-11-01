@@ -15,12 +15,12 @@ It does not establish installed/upgrade or broader native qualification. Earlier
 automated checkpoint descriptions below do not include this later native session.
 
 ```
-npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.30.json
-npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.30.json
-npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.30.json
+npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.31.json
+npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.31.json
+npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.31.json
 ```
 
-The current beta30 source candidate adds scoped LAYOUT block-record observations. Its
+The current beta31 source candidate adds conditional DXF layout return observations. Its
 application/build/install commands require separate authorization.
 
 The authorized beta18 full candidate passed 82/82 once, and its one per-user
@@ -1696,3 +1696,33 @@ and recoverable originals remain required. No native custody, names, model/paper
 classification, geometry/plotting, editing/remapping/export or app/client acceptance
 is established. Installed beta18 remains unchanged and both execution approvals
 are consumed.
+
+## Beta31 conditional layout returns - November 1, 2026 UTC
+
+The explicit analyzeDXFLayoutReturns API observes two available association fields
+through one fresh eight-profile index. It retains both directional row sets and
+compares only single valid nonzero uniquely typed targets with a valid unique
+starting BLOCK_RECORD identity. Returns to the source or another record are
+observations; ineligible paths remain unverified. No universal reciprocal rule,
+inverse-cardinality requirement or missing-pair finding is introduced.
+
+The original42-case baseline passed1 and failed41. Independent oracle review added
+shared LAYOUT fan-in and distinct association-row indexing before runtime; the
+strengthened43-case baseline passed1 and failed42. Firstfocused43/43 passed.
+Original/strengthened failures and frozen expectations are retained. The selected
+source gate binds the new suite and contract; its immutable matching receipt
+records qualification. One coherent approach was used, with at most one remaining.
+
+Only dwg-import.mjs runtime changed. A shared directional-row collector preserves
+the existing two analyzers and their exact contexts, shapes and diagnostic order.
+The new API retains base, then link, then association findings with combined128cap
+and full counts/rows. Return rows add no diagnostics. Full graph admission remains
+blocked. No normal import/export behavior, geometry/plotting, names, model/paper
+classification, native custody or editing/remapping authority is added.
+
+Next dependency is the native source-custody integration contract: preservation
+through normalization/snapshots/native reopen, essential-format old-reader refusal,
+combined native/history budget preflight, unsafe-operation/export refusal and
+recoverable originals. These remain required before admitting source custody.
+Installed beta18 is unchanged; no new app/build/install/native/client qualification
+or reuse of consumed execution approvals follows.
