@@ -2,7 +2,7 @@
 
 Baseline commit: f37aba5ebe19f27088847cd8f983ecf5facf8eac, version1.36.0,
 origin https://github.com/MrOweItAll/linecraft-cad.git. Local ownership branch:
-codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current candidate1.36.1-beta.17. Exact local paths and
+codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current candidate1.36.1-beta.18. Exact local paths and
 checkpoint/installer hashes are in the private session report, outside this tree.
 
 The opening baseline observations and dated sections below retain their historical
@@ -1372,3 +1372,24 @@ No product repair approach was spent. All 251 existing gate inputs and beta17
 runtime/manifest remain unchanged; no passing gate, application, converter,
 build, installer or normal-profile launch was repeated. Installed beta17 and its
 81/81 candidate evidence remain separate from this new unsupported feature.
+
+
+## Beta18 circular solid HATCH source repair - November 1, 2026 UTC
+
+The bounded model-space circular fill omission is repaired. Expanded independent
+pre-fix coverage passed 38/46; all eight missing-fill cases now pass, and the
+final reviewed suite passes 59/59. Header, edge and seed coordinates remain
+separate; gradients, associations, malformed fields, holes and unsupported
+transforms are rejected. Uniform/reflected/nested block transforms preserve an
+analytic radius without subtracting large translated coordinates. Paper circles
+remain outside this scope; the existing polygon and ordinary curve paths remain.
+
+The beta18 source gate passed 66/66 stages with 1,745 portable checks and 254
+bound inputs. One coherent repair approach was used. Original failures,
+paper-container oracle correction, metadata admission challenges and LF cleanup
+are preserved. The importer is the only runtime file changed, with its previously
+mixed line endings normalized to LF; dependencies, renderer and native format
+are unchanged. The immutable beta17 identity and installed EXE/ASAR remain exact.
+This is source/native-serialization evidence only. No beta18 application, PDF,
+AutoCAD, converter, build, installation, native-input or daily-use check ran.
+See [the precise contract](DXF-INTEROPERABILITY-ROADMAP.md).

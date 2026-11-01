@@ -23,7 +23,7 @@ interoperability results. Primary code is `dwg-import.mjs` and `core.mjs`; exist
 
 | Area | Current implemented subset | Fidelity and editing targets |
 | --- | --- | --- |
-| Geometry | Lines; circles/arcs with supported OCS transforms; straight polylines; complete XY ellipses; open nonrational cubic splines; polygonal solid hatches; polyface meshes and face primitives | Preserve supported analytic definitions. Bulges become separate segments; nonuniform circles/arcs and non-XY ellipses can become sampled paths. Elliptical arcs, rational splines and several mesh forms lack import routes. Keep approximation explicit. |
+| Geometry | Lines; circles/arcs with supported OCS transforms; straight polylines; complete XY ellipses; open nonrational cubic splines; polygonal and bounded model-space circular solid hatches; polyface meshes and face primitives | Preserve supported analytic definitions. Bulges become separate segments; nonuniform circles/arcs and non-XY ellipses can become sampled paths. Elliptical arcs, rational splines and several mesh forms lack import routes. Keep approximation explicit. |
 | Units and coordinates | Unitless, inch, foot, mm, cm and metre model units; unchanged raw model coordinates; paper geometry normalized to mm; entity OCS handling | Extend only with independent unit/OCS oracles. Unsupported unit codes fall back to unitless; display formats, widths, thickness and UCS restoration have limits. Never silently flatten or round stored geometry to make a test pass. |
 | Blocks and attributes | Ordinary INSERTs expand through base points, nesting, OCS, arrays, rotation, mirroring and nonuniform scaling; native flat blocks export as BLOCK/INSERT | Import loses block identity/grouping and attributes; xrefs are skipped. Native block contents are restricted. Editable block and attribute preservation needs its own representation and round-trip tests. |
 | Layouts and viewports | Multiple layouts, persisted ownership, inactive paper BLOCKS, paper/media/margins, rectangular viewport frames, centers, scale, lock and frozen layers; polygon-clipped viewport export | Viewport-only layout retention is source-verified in beta17. Polygon clipping, perspective and full presentation are not restored on import; some unsupported paper 3D content rejects the import. Sheet sets and mixed viewport border plotting do not fully round-trip. |
@@ -97,49 +97,62 @@ The next separately scoped HATCH asymmetry is now reproduced below. It was not
 combined with the layout-preservation change. Remaining priorities above are
 unchanged.
 
-## Pending circular solid HATCH reference: LC-FMT-DXF-HATCH-CIRCLE
+## Circular solid HATCH: LC-FMT-DXF-HATCH-CIRCLE
 
-The native model and DXF writer support a solid fill with an analytic CIRCLE
-boundary, while the importer currently accepts only straight polyline boundaries.
-An independently authored reduced AC1018 fixture reproduces that discrepancy.
-Its circle has center (12.5,-7.25), radius 5, bounds [7.5,17.5] by [-12.25,-2.25]
-and analytical area 25*pi square millimeters. Its unrelated model LINE remains
-(-20,15) to (80,15). Expectations do not come from production tessellation or
-reimporting exporter output. A separate writer-record control confirms the
-existing output shape; native persistence and a straight-filled rectangle are
-positive controls.
+Beta18 preserves a bounded analytic circular solid fill in model space. The
+native model and writer already represented it, but the importer previously
+rejected every non-polyline boundary. Independent reduced AC1018 input fixes
+center (12.5,-7.25), radius 5, bounds [7.5,17.5] by [-12.25,-2.25] and analytical
+area 25*pi square millimeters. The unrelated LINE remains (-20,15) to (80,15).
+Expectations do not come from production tessellation or exporter reimport.
+Separate native persistence, literal writer records and polygon controls remain.
 
-Run `node --test tests/hatch-circle-reference.test.mjs` explicitly. This pending
-reference is outside the selected passing candidate gate. It currently records
-21 tests, 17 passing and four failing because the analytic fill is omitted:
-the literal circle, a distinct center/radius with seed coordinates, and uniform
-and reflected block transforms. Block centers are independently fixed at
-(125,35.5) and (75,35.5), each radius 10. Unsupported-input controls cover partial
-arcs, clockwise direction, inconsistent edge/path counts, actual two-loop holes,
-valid two-edge circles, elliptical boundaries,
-nonpositive radii, patterned fills, non-XY planes, elevation and nonuniform scale.
-The original 19-case run (15 pass, four fail) is preserved. Independent review
-made seed points distinct from edge centers and added valid multi-loop/multi-edge
-controls. Gradient and associative-hatch controls remain unexecuted prerequisites
-for a repair that must reject those forms. Reduced block fixtures omit modern
-BLOCK_RECORD/330 ownership linkage and establish parser transforms only.
-These rejection controls currently pass through the existing blanket edge-loop
-rejection; they do not prove a new edge parser validates those cases.
+The initial reference recorded 19 tests with 15 passing and four missing-fill
+failures; independent seed/hole controls expanded that to 21/17/4. Before the
+repair, the expanded 46-case contract passed 38 and failed eight supported
+circle cases. A paper-container assertion was corrected against the existing
+native layout representation; its earlier failure is retained. Subsequent
+admission challenges and their failures are preserved. Final focused coverage
+passes 59/59 and is selected in the beta18 source gate, which passes 66/66 stages
+with 1,745 portable checks and 254 bound inputs. One coherent repair approach
+was used; no geometry tolerance or numerical expectation was relaxed.
 
-The proposed first repair scope is one nonassociative solid, one external loop,
-one complete counterclockwise circular edge at zero elevation in the XY plane,
-retaining an analytic native circle under supported circle-preserving block
-transforms. Header, edge and seed coordinates must be parsed in their own spans.
-Keep other edge forms, holes, gradients, spatial projections and patterned fills
-outside that scope. Review these boundaries before any product change; preserve
-existing resource budgets, polygon handling and final document validation.
-No repair approach has been spent. Runtime, beta17 manifest, passing gate and
-installed application are unchanged; no application, converter, build or install
-was run by this reference milestone. This is not AutoCAD acceptance.
+The supported subset is model space, nonassociative solid fill, one external
+loop, one complete counterclockwise circular edge with angles 0 and 360, zero
+elevation and positive-Z OCS. The parser separates common entity metadata,
+HATCH header, boundary edge and contiguous seed coordinates. It rejects missing,
+duplicate or inconsistent fields, multiple/partial/elliptical edges, holes,
+source associations, gradients, patterned fills and unsupported spatial input.
+Complete optional solid metadata remains ignored when its flag is zero; the
+otherwise identical gradient flag is rejected. Limits include 16,384 HATCH
+fields and 4,096 seed points; existing import budgets and final document
+validation remain in force.
 
-The source encoding follows the supplied reference's HATCH and boundary tables,
-printed pp.81 and 83-85, and degree-angle rule on p.7; see also Autodesk's
+Analytic radius uses separately admitted scale metadata rather than differences
+between transformed points. Every enclosing INSERT must have exact equal
+absolute XY scales, standard positive-Z OCS and zero insertion/base elevation;
+otherwise eligibility is lost. This supports rotations, reflections and nested
+uniform transforms without admitting near-anisotropic scales through a tolerance.
+Large-coordinate controls retain radius 0.1 at center 2^40 and radius 0.5 after
+scale 2 and translation 2^52. These are stored-geometry tests, not visual accuracy
+at that range. Reduced block fixtures omit modern BLOCK_RECORD/330 linkage and
+qualify parser transforms only.
+
+Circular paper-space fills remain outside this first scope and are rejected
+without relocation. Existing paper polygon handling and ordinary curve logic
+remain unchanged. Exact imported native serialization/reopening passes. Runtime
+changes are confined to the importer, including normalization of its previously
+mixed line endings to LF. No dependency, saved format or renderer change occurred.
+The beta17 manifest and installed application are preserved. Beta18 application,
+PDF, AutoCAD, build, installer, native-input and daily-use acceptance have not run.
+
+Primary field definitions are the supplied reference's HATCH/boundary tables,
+printed pp.81 and 83-85, degree-angle rule on p.7, and Autodesk's
+[HATCH definition](https://help.autodesk.com/cloudhelp/2020/ENU/AutoCAD-DXF/files/GUID-C6C71CED-CE0F-4184-82A5-07AD6241F15B.htm) and
 [Boundary Path Data](https://help.autodesk.com/cloudhelp/2017/ENU/AutoCAD-DXF/files/GUID-DC5215D6-E73F-4DFF-8BE9-01CA9610FAEE.htm).
+The complete authored color suffix also follows published Autodesk Community
+[entity-construction examples](https://forums.autodesk.com/t5/visual-lisp-autolisp-and-general/create-a-block-circle-hatched-with-solid-pattern/td-p/12494803).
+These fixture references do not establish native AutoCAD validation.
 
 ## Reference anchors
 

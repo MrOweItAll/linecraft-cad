@@ -5348,18 +5348,28 @@
       "id": "LC-FMT-DXF-HATCH-CIRCLE",
       "parent": "LC-FMT-DXF-REFERENCE",
       "priority": 1,
-      "status": "Reproduced source-only exchange gap; pending independent regression",
+      "status": "Verified in source: beta18 bounded model-space analytic circular solid HATCH",
       "problem": "Native analytic circular solid HATCH and its DXF output are representable, but importer rejects every non-polyline boundary.",
       "reference": "docs/DXF-INTEROPERABILITY-ROADMAP.md",
       "tests": [
         "tests/hatch-circle-reference.test.mjs",
         "tests/hatch-circle-reference-fixture.mjs"
       ],
-      "validation": "Reviewed explicit21tests:17pass,4pendingfail at omitted analyticcircle. Original19/15/4 preserved. Distinct interior seed points and valid hole/two-edge controls supplement malformed counts. Literal independent direct/distinct/block geometry; native persistence, exporter record and paired polygon controls pass. Pending suite excluded from passing candidate gate.",
-      "repairApproachesUsed": 0,
+      "validation": "Expanded reviewed pre-fix46tests38pass8fail; final59/59, selected source gate66/66 stages1745portable checks254bound inputs. Independent admission challenges, oracle correction and failures retained. Exact imported native serialization/reopen; no application/PDF/AutoCAD acceptance.",
+      "repairApproachesUsed": 1,
       "maximumRepairApproaches": 2,
-      "next": "Complete independent gradient/associative rejection fixtures and review scoped edge-field admission before one bounded circular solid parser repair. Preserve exact analytic geometry, source attribution, existing polygon behavior, resource bounds and final document validation; do not infer modern block ownership from reduced transform fixtures.",
-      "limits": "Initial target: one nonassociative solid, one external loop, one complete CCW circle, zero elevation/XY plane and circle-preserving block transforms. No arbitrary arcs/holes/gradients/patterns/spatial projection, new application/converter/native/client/build/install/publication execution, or broad AutoCAD compatibility claim."
+      "next": "Retain the bounded regression and review new intake or independently scoped drawing-integrity work. Do not rerun passing gates or expand HATCH support without independent expectations. Full beta18 application/build/installation requires its own concrete authorization.",
+      "limits": "Model-only, one nonassociative solid/full CCW external circular edge with angles0..360,zero elevation/positive-Z OCS and per-INSERT exact uniform XY scales. No paper circles, arcs/holes/gradients/associations/patterns/spatial or near-nonuniform acceptance. Reduced blocks do not qualify modern ownership. Installed beta17 unchanged; no beta18 application/build/install/publication.",
+      "history": [
+        {
+          "status": "Reproduced source-only exchange gap; pending independent regression",
+          "validation": "Reviewed explicit21tests:17pass,4pendingfail at omitted analyticcircle. Original19/15/4 preserved. Distinct interior seed points and valid hole/two-edge controls supplement malformed counts. Literal independent direct/distinct/block geometry; native persistence, exporter record and paired polygon controls pass. Pending suite excluded from passing candidate gate.",
+          "next": "Complete independent gradient/associative rejection fixtures and review scoped edge-field admission before one bounded circular solid parser repair. Preserve exact analytic geometry, source attribution, existing polygon behavior, resource bounds and final document validation; do not infer modern block ownership from reduced transform fixtures.",
+          "limits": "Initial target: one nonassociative solid, one external loop, one complete CCW circle, zero elevation/XY plane and circle-preserving block transforms. No arbitrary arcs/holes/gradients/patterns/spatial projection, new application/converter/native/client/build/install/publication execution, or broad AutoCAD compatibility claim.",
+          "repairApproachesUsed": 0
+        }
+      ],
+      "version": "1.36.1-beta.18"
     }
   ],
   "recommendationTriage": {

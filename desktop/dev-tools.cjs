@@ -56,6 +56,8 @@ if(candidate)suites.push('tests/mesh-surface-renderer.test.cjs');
 if(candidate)suites.push('tests/mesh-surface-coverage-reference.test.cjs');
 if(candidate)suites.push('tests/poly3d-surface.test.mjs','tests/mesh-v14.test.mjs');
 if(candidate)suites.push('tests/viewport-only-import.test.mjs');
+if(candidate)suites.push('tests/hatch-circle-reference.test.mjs');
+if(candidate)auxiliaries.push('tests/hatch-circle-reference-fixture.mjs','qa/CANDIDATE-SOURCE-1.36.1-beta.17.json');
 if(candidate)auxiliaries.push('tests/viewport-only-fixture.mjs','qa/CANDIDATE-SOURCE-1.36.1-beta.16.json');
 if(candidate)auxiliaries.push('tests/mesh-reference.mjs','tests/reference-annotations.mjs','qa/CANDIDATE-SOURCE-1.36.1-beta.15.json');
 if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.14.json');

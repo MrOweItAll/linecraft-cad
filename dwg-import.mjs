@@ -107,6 +107,34 @@ function ocs(record){
 }
 function compact(points,closed=false){const p=points.filter((v,i)=>!i||!eq(v,points[i-1]));if(closed&&p.length>1&&eq(p[0],p.at(-1)))p.pop();return p;}
 
+// Deliberately bounded model-space subset. Header, edge and seed coordinates
+// share codes, so never read a circular boundary through a whole-record lookup.
+function circularHatchBoundary(groups){
+  if(groups.length>16384)throw Error('Circular HATCH exceeds its field limit.');
+  const one=(pairs,code,fallback)=>{const values=pairs.filter(([c])=>c===code);if(values.length>1||(!values.length&&fallback===undefined))throw Error('Missing or duplicate circular HATCH field.');return num({type:'circular HATCH',groups:values},code,fallback);};
+  const start=groups.findIndex(([c])=>c===92),end=groups.findIndex(([c],i)=>i>start&&c===97);
+  if(start<0||end<0||groups.filter(([c])=>c===92).length!==1||groups.filter(([c])=>c===97).length!==1)throw Error('Circular HATCH requires one complete boundary path.');
+  const header=groups.slice(0,start),edge=groups.slice(start,end+1),tail=groups.slice(end+1);
+  if(header.some(([c])=>![10,20,30,210,220,230,2,70,71,91].includes(c)))throw Error('Unsupported circular HATCH header data.');
+  const names=header.filter(([c])=>c===2);if(names.length!==1||!String(names[0][1]).trim())throw Error('Missing or duplicate circular HATCH pattern name.');
+  if(one(header,70)!==1||one(header,71)!==0||one(header,91)!==1||one(header,10)!==0||one(header,20)!==0||one(header,30)!==0||one(header,210,0)!==0||one(header,220,0)!==0||one(header,230,1)<=0)throw Error('Only nonassociative solid circular HATCH in the zero-elevation XY plane is supported.');
+  const fields=[92,93,72,10,20,40,50,51,73,97];
+  if(edge.length!==fields.length||edge.some(([c])=>!fields.includes(c)))throw Error('Malformed circular HATCH edge.');
+  const values=new Map(fields.map(c=>[c,one(edge,c)]));
+  if(values.get(92)!==1||values.get(93)!==1||values.get(72)!==2||values.get(50)!==0||values.get(51)!==360||values.get(73)!==1||values.get(97)!==0||!(values.get(40)>0))throw Error('Only one external complete counterclockwise circular edge without source references is supported.');
+  const tailFields=[75,76,47,98,10,20,450,451,452,453,460,461,462,470,463,63,421];
+  if(tail.some(([c])=>!tailFields.includes(c)))throw Error('Unsupported circular HATCH trailing data.');
+  if(![0,1,2].includes(one(tail,75))||![0,1,2].includes(one(tail,76)))throw Error('Invalid circular HATCH style.');
+  one(tail,47,0);
+  const seeds=one(tail,98),points=tail.filter(([c])=>c===10||c===20),seedIndex=tail.findIndex(([c])=>c===98);
+  if(!Number.isSafeInteger(seeds)||seeds<0||seeds>4096||points.length!==seeds*2||tail.slice(0,seedIndex).some(([c])=>c===10||c===20))throw Error('Malformed circular HATCH seed points.');
+  for(let i=0;i<points.length;i++){const [c,v]=points[i];if(tail[seedIndex+1+i]!==points[i]||c!==(i%2?20:10)||String(v).trim()===''||!Number.isFinite(Number(v)))throw Error('Malformed circular HATCH seed coordinate.');}
+  const gradientFields=[451,452,453,460,461,462,470,463,63,421],flag=one(tail,450,0),hasFlag=tail.some(([c])=>c===450);
+  if(flag!==0||(!hasFlag&&tail.some(([c])=>gradientFields.includes(c))))throw Error('Gradient circular HATCH is unsupported.');
+  if(hasFlag){for(const c of [451,452,453,460,461,462])one(tail,c);const names=tail.filter(([c])=>c===470);if(names.length!==1||!String(names[0][1]).trim())throw Error('Incomplete solid HATCH metadata.');for(const pair of tail.filter(([c])=>[463,63,421].includes(c)))num({type:'solid HATCH metadata',groups:[pair]},pair[0]);}
+  return{center:{x:values.get(10),y:values.get(20),z:0},radius:values.get(40)};
+}
+
 /** Import model space; recursively expand ordinary INSERTs with bounded affine transformations. */
 export function importDXF(source,{sourceName='Imported DXF',createEditor=defaultCreateEditor,dwgMetadata=null,workBudget,signal}={}){
   const checkSignal=()=>{if(signal?.aborted)throw importControlError('IMPORT_ABORTED','Drawing import was canceled.','AbortError');};
@@ -171,7 +199,7 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
       path(points,isCircle,common);warn('tessellated-curve','Nonuniformly scaled circles/arcs are polygonal approximations with at most 5-degree angular steps.');
     }
   };
-  const decodeRecords=(list,context={transform:identity,layer:null,color:null},depth=0,ancestry=[])=>{
+  const decodeRecords=(list,context={transform:identity,layer:null,color:null,circularHatchScale:1},depth=0,ancestry=[])=>{
     if(depth>16)throw Error('Block nesting exceeds 16 levels.');
     for(let i=0;i<list.length;i++){
       spendWork();const record=list[i];if(['VERTEX','SEQEND','ATTRIB','ATTDEF'].includes(record.type)){if(record.type==='ATTRIB'||record.type==='ATTDEF')skip(record.type,'Block attributes are not editable/imported annotations.');continue;}
@@ -212,6 +240,13 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
           const entity={...common,type:'SPLINE',degree:3,closed:false,controlPoints:vertices.map(p=>xy(transform(p))),knots:rawKnots.map(k=>(k-a)/(b-a))};validateSpline(entity);publish(entity);continue;
         }
         if(record.type==='HATCH'){
+          const marker=record.groups.findIndex(([code,value])=>code===100&&value==='AcDbHatch'),hatch={type:'HATCH',groups:record.groups.slice(marker+1)};
+          if(marker>=0&&!(num(hatch,92,0)&2)){
+            if(record.groups.filter(([code,value])=>code===100&&value==='AcDbHatch').length!==1||!(context.circularHatchScale>0&&Number.isFinite(context.circularHatchScale)))throw Error('Circular HATCH requires model space and circle-preserving XY block transforms.');
+            const source=circularHatchBoundary(hatch.groups),center=xy(transform(source.center)),radius=source.radius*context.circularHatchScale;
+            if(!(radius>0&&Number.isFinite(radius))||!Number.isFinite(center.x)||!Number.isFinite(center.y))throw Error('Circular HATCH transform is out of range.');
+            publish({...common,type:'HATCH',boundary:{type:'CIRCLE',center,radius},pattern:'solid',angle:0,spacing:1,origin:center});warn('hatch-circle-import','Supported model-space circular solid hatches retain analytic nonassociative boundaries.');continue;
+          }
           if(num(record,70,0)!==1||num(record,91)!==1||!(num(record,92,0)&2))throw Error('Only solid hatches with one straight polyline boundary are supported.');
           const begin=record.groups.findIndex(([code])=>code===92),end=record.groups.findIndex(([code],index)=>index>begin&&code===97),groups=record.groups.slice(begin+1,end<0?undefined:end),loop={type:'HATCH-boundary',groups};
           if(num(loop,73,0)!==1||groups.some(([code,raw])=>code===42&&Number(raw)!==0))throw Error('Open or curved hatch loops are unsupported.');
@@ -261,7 +296,10 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
           const c=Math.cos(rotation),s=Math.sin(rotation);
           for(let row=0;row<rows;row++)for(let column=0;column<columns;column++){spendWork();
             const apply=p=>{const x=(p.x-block.base.x)*sx+column*num(record,44,0),y=(p.y-block.base.y)*sy+row*num(record,45,0),z=(p.z-block.base.z)*sz;return transform(add(position,add(add(mul(basis.a,x*c-y*s),mul(basis.b,x*s+y*c)),mul(basis.n,z))));};
-            decodeRecords(block.records,{transform:apply,layer:common.layer,color:common.color??layers.get(common.layer)?.color,colorSource:common.colorSource??layers.get(common.layer)?.colorSource},depth+1,[...ancestry,name]);
+            // Track exact admitted scale separately: subtracting transformed
+            // endpoints loses small radii at large insertion coordinates.
+            const circularHatchScale=basis.standard&&position.z===0&&block.base.z===0&&Math.abs(sx)===Math.abs(sy)?context.circularHatchScale*Math.abs(sx):undefined;
+            decodeRecords(block.records,{transform:apply,layer:common.layer,color:common.color??layers.get(common.layer)?.color,colorSource:common.colorSource??layers.get(common.layer)?.colorSource,circularHatchScale},depth+1,[...ancestry,name]);
           }
           warn('block-expanded','Ordinary blocks are expanded into editable primitives; block identities and attributes are not retained.');continue;
         }
