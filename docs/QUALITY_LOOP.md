@@ -20,8 +20,10 @@ npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.18.json
 npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.18.json
 ```
 
-Beta18 currently has source-only qualification. Application and candidate runs
-require separate authorization and have not been performed for beta18.
+The authorized beta18 full candidate passed 82/82 once, and its one per-user
+installation is verified. Those execution authorizations are consumed. Native
+changed-workflow and daily-use qualification remain separate; see the latest
+installation record below.
 
 These reuse desktop/dev-tools.cjs. Fast selects the existing bounded public core
 and eleven pure suites, plus explicit importer, reference and QA-control checks.
@@ -1362,3 +1364,29 @@ are unchanged. The immutable beta17 identity and installed EXE/ASAR remain exact
 This is source/native-serialization evidence only. No beta18 application, PDF,
 AutoCAD, converter, build, installation, native-input or daily-use check ran.
 See [the precise contract](DXF-INTEROPERABILITY-ROADMAP.md).
+
+## Beta18 full candidate and local installation - November 1, 2026 UTC
+
+The user authorized full beta18 checks and installation if they passed. The exact
+candidate passed 82/82 stages once: 66 portable stages with 1,745 checks, seven
+source and seven unpacked application/PDF workflows, unpacked packaging and NSIS
+creation. All 254 source inputs, six build inputs and 14 workflow reports were
+bound to the reviewed candidate. Independent artifact review found no blocker.
+
+One hidden per-user installation completed with exit 0. All 87 installed payload
+files match the candidate, including 59 runtime archive files and 12 external
+resources. Package/registry version and two shortcuts were verified; file
+associations are unchanged. The previous 88-file installation was backed up and
+hash-verified. The backed-up 75-file profile pathname view and overlapping 46-file
+package-local alias view remain byte-identical, with no added or deleted files.
+These are overlapping observed views, not 121 unique files or proof of complete
+unredirected physical-profile coverage. The prior uninstaller remains in the
+backup; the expected replacement uninstaller is the only nonpayload installed file.
+
+This supersedes the earlier source-only beta18 and installed-beta17 status. Both
+one-shot execution authorizations are consumed. No candidate rerun, product
+repair, normal-profile launch, native input, dedicated circular-HATCH visual
+acceptance, AutoCAD/client check, converter retry or publication occurred during
+installation. Existing application/PDF workflows do not establish those separate
+acceptance classes or daily-use readiness. The existing loop remains ACTIVE every
+30 minutes and stays quiet when review finds nothing actionable.

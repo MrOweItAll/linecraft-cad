@@ -5348,18 +5348,18 @@
       "id": "LC-FMT-DXF-HATCH-CIRCLE",
       "parent": "LC-FMT-DXF-REFERENCE",
       "priority": 1,
-      "status": "Verified in source: beta18 bounded model-space analytic circular solid HATCH",
+      "status": "Source regression verified; full beta18 candidate passed and local installation verified",
       "problem": "Native analytic circular solid HATCH and its DXF output are representable, but importer rejects every non-polyline boundary.",
       "reference": "docs/DXF-INTEROPERABILITY-ROADMAP.md",
       "tests": [
         "tests/hatch-circle-reference.test.mjs",
         "tests/hatch-circle-reference-fixture.mjs"
       ],
-      "validation": "Expanded reviewed pre-fix46tests38pass8fail; final59/59, selected source gate66/66 stages1745portable checks254bound inputs. Independent admission challenges, oracle correction and failures retained. Exact imported native serialization/reopen; no application/PDF/AutoCAD acceptance.",
+      "validation": "Reviewed pre-fix46tests38pass8fail; final59/59. Full candidate82/82 once:66portable stages1745checks,254source inputs,6build inputs,14source/unpacked application/PDF reports. One per-user install exit0;87payload/59runtime/12resources exact, package/registry/two shortcuts verified. Backed-up75-file profile and overlapping46-file alias views byte-identical; file associations unchanged.",
       "repairApproachesUsed": 1,
       "maximumRepairApproaches": 2,
-      "next": "Retain the bounded regression and review new intake or independently scoped drawing-integrity work. Do not rerun passing gates or expand HATCH support without independent expectations. Full beta18 application/build/installation requires its own concrete authorization.",
-      "limits": "Model-only, one nonassociative solid/full CCW external circular edge with angles0..360,zero elevation/positive-Z OCS and per-INSERT exact uniform XY scales. No paper circles, arcs/holes/gradients/associations/patterns/spatial or near-nonuniform acceptance. Reduced blocks do not qualify modern ownership. Installed beta17 unchanged; no beta18 application/build/install/publication.",
+      "next": "Retain the bounded regression and review genuinely actionable authorized source-only intake. Both candidate and install executions are consumed; do not repeat passing gates or expand HATCH support without independent expectations. Dedicated feature visual/native-input/AutoCAD and daily-use acceptance remain separate.",
+      "limits": "Model-only, one nonassociative solid/full CCW external circular edge with angles0..360,zero elevation/positive-Z OCS and per-INSERT exact uniform XY scales. No paper circles, arcs/holes/gradients/associations/patterns/spatial or near-nonuniform acceptance. Reduced blocks do not qualify modern ownership. Installed beta18 verified; no normal-profile launch, dedicated circular-HATCH visual/native/client/AutoCAD qualification, converter retry or publication. Observed profile views overlap and do not establish complete unredirected physical-profile coverage.",
       "history": [
         {
           "status": "Reproduced source-only exchange gap; pending independent regression",
@@ -5367,6 +5367,13 @@
           "next": "Complete independent gradient/associative rejection fixtures and review scoped edge-field admission before one bounded circular solid parser repair. Preserve exact analytic geometry, source attribution, existing polygon behavior, resource bounds and final document validation; do not infer modern block ownership from reduced transform fixtures.",
           "limits": "Initial target: one nonassociative solid, one external loop, one complete CCW circle, zero elevation/XY plane and circle-preserving block transforms. No arbitrary arcs/holes/gradients/patterns/spatial projection, new application/converter/native/client/build/install/publication execution, or broad AutoCAD compatibility claim.",
           "repairApproachesUsed": 0
+        },
+        {
+          "status": "Verified in source: beta18 bounded model-space analytic circular solid HATCH",
+          "validation": "Expanded reviewed pre-fix46tests38pass8fail; final59/59, selected source gate66/66 stages1745portable checks254bound inputs. Independent admission challenges, oracle correction and failures retained. Exact imported native serialization/reopen; no application/PDF/AutoCAD acceptance.",
+          "next": "Retain the bounded regression and review new intake or independently scoped drawing-integrity work. Do not rerun passing gates or expand HATCH support without independent expectations. Full beta18 application/build/installation requires its own concrete authorization.",
+          "limits": "Model-only, one nonassociative solid/full CCW external circular edge with angles0..360,zero elevation/positive-Z OCS and per-INSERT exact uniform XY scales. No paper circles, arcs/holes/gradients/associations/patterns/spatial or near-nonuniform acceptance. Reduced blocks do not qualify modern ownership. Installed beta17 unchanged; no beta18 application/build/install/publication.",
+          "repairApproachesUsed": 1
         }
       ],
       "version": "1.36.1-beta.18"

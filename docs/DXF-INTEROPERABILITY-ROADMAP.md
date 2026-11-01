@@ -143,8 +143,15 @@ without relocation. Existing paper polygon handling and ordinary curve logic
 remain unchanged. Exact imported native serialization/reopening passes. Runtime
 changes are confined to the importer, including normalization of its previously
 mixed line endings to LF. No dependency, saved format or renderer change occurred.
-The beta17 manifest and installed application are preserved. Beta18 application,
-PDF, AutoCAD, build, installer, native-input and daily-use acceptance have not run.
+The beta17 manifest remains preserved. After the source-only checkpoint, the
+user-authorized beta18 full candidate passed 82/82 stages once, including 66
+portable stages with 1,745 checks, seven source and seven unpacked application/PDF
+workflows, packaging and NSIS creation. One per-user installation completed with
+exit 0; all 87 payload files, 59 runtime files and 12 resources match. Observed
+profile views and file associations are unchanged. Both execution authorizations
+are consumed. These existing application workflows do not constitute dedicated
+circular-HATCH visual, native-input, AutoCAD/client or daily-use acceptance. No
+normal-profile launch, converter retry or publication occurred.
 
 Primary field definitions are the supplied reference's HATCH/boundary tables,
 printed pp.81 and 83-85, degree-angle rule on p.7, and Autodesk's
