@@ -42,24 +42,44 @@ export function readDWGMetadata(source){
 
 /** Parse original ASCII records without evaluating values or following file references. */
 export function readDXF(source){
-  if(typeof source!=='string'||new TextEncoder().encode(source).length>MAX_BYTES)throw Error('DXF must be ASCII text of at most 50MiB.');
-  if(source.startsWith('AutoCAD Binary DXF'))throw Error('Binary DXF is unsupported; convert to ASCII DXF.');
-  // GNU's Windows writer can produce CRCRLF; all recognized record line endings are transport.
-  const rows=source.replace(/^\uFEFF/,'').split(/\r*\n|\r/),records=[],header=Object.create(null);
-  if(Math.floor(rows.length/2)>MAX_RECORDS)throw Error('DXF exceeds one million group pairs.');
   let section=null,pending=false,current=null,variable=null,ended=false;
+  const fail=(code,message,line=1)=>{
+    const error=new Error(message);error.name='DXFParseError';error.code=code;
+    const handle=current&&first(current,current.type==='DIMSTYLE'?105:5);
+    // Unknown source names remain intact in records, but diagnostics must not
+    // echo arbitrary paths, text payloads or unbounded identifiers.
+    const identity=value=>/^[A-Za-z0-9_$]{1,64}$/.test(value)?value:'(unrecognized)';
+    error.diagnostics=[{code,message,severity:'error',affectedCapability:'parse/import',source:{line,pair:(line+1)/2},section:section===null?null:identity(section),record:current?{type:identity(current.type),...(typeof handle==='string'&&/^[0-9a-f]{1,16}$/i.test(handle.trim())?{handle:handle.trim()}:{} )}:null}];
+    throw error;
+  };
+  if(typeof source!=='string'||new TextEncoder().encode(source).length>MAX_BYTES)fail('DXF_INPUT_LIMIT','DXF must be ASCII text of at most 50MiB.');
+  const text=source.replace(/^\uFEFF/,'');
+  if(text.startsWith('AutoCAD Binary DXF'))fail('DXF_BINARY_UNSUPPORTED','Binary DXF is unsupported; convert to ASCII DXF.');
+  // GNU's Windows writer can produce CRCRLF; all recognized record line endings are transport.
+  const rows=text.split(/\r*\n|\r/),records=[],header=Object.create(null);
+  if(Math.floor(rows.length/2)>MAX_RECORDS)fail('DXF_PAIR_LIMIT','DXF exceeds one million group pairs.');
   const flush=()=>{if(current)records.push(current);current=null;};
-  for(let i=0;i+1<rows.length;i+=2){
-    if(!/^\s*\d+\s*$/.test(rows[i]))throw Error(`Invalid DXF group code at line ${i+1}.`);
-    const code=Number(rows[i]),value=rows[i+1],token=value.trim();if(code>1071)throw Error('DXF group code is out of range.');
-    if(code===0&&token==='SECTION'){flush();pending=true;continue;}
-    if(pending){if(code!==2)throw Error('DXF section name is missing.');section=token;pending=false;continue;}
-    if(code===0&&token==='ENDSEC'){flush();section=null;variable=null;continue;}
-    if(code===0&&token==='EOF'){flush();ended=true;break;}
+  let i=0;
+  for(;i<rows.length;i+=2){
+    // Only a suffix at a code boundary is ignorable. Empty string values and
+    // physical line numbers must remain intact, including comment values.
+    if(rows[i].trim()===''&&rows.slice(i).every(row=>row.trim()===''))break;
+    if(i+1>=rows.length)fail('DXF_INCOMPLETE_PAIR','DXF has an incomplete code/value pair.',i+1);
+    if(!/^\s*\d+\s*$/.test(rows[i]))fail('DXF_GROUP_CODE',`Invalid DXF group code at line ${i+1}.`,i+1);
+    const code=Number(rows[i]),value=rows[i+1],token=value.trim();if(code>1071)fail('DXF_GROUP_CODE_RANGE','DXF group code is out of range.',i+1);
+    // Comments do not change the section state, even in structural gaps.
+    if(code===999){if(current)current.groups.push([code,value]);else if(section==='HEADER'&&variable)header[variable].push([code,value]);continue;}
+    if(ended)fail('DXF_AFTER_EOF','DXF contains noncomment data after EOF.',i+1);
+    if(pending){if(code!==2||!token)fail('DXF_SECTION_NAME','DXF section name is missing.',i+1);section=token;pending=false;continue;}
+    if(code===0&&token==='SECTION'){if(section!==null)fail('DXF_NESTED_SECTION','DXF SECTION is nested inside an open section.',i+1);pending=true;continue;}
+    if(code===0&&token==='ENDSEC'){if(section===null)fail('DXF_UNEXPECTED_ENDSEC','DXF ENDSEC has no open section.',i+1);flush();section=null;variable=null;continue;}
+    if(code===0&&token==='EOF'){if(section!==null)fail('DXF_UNCLOSED_SECTION','DXF section is truncated: ENDSEC is missing before EOF.',i+1);flush();ended=true;continue;}
+    if(section===null)fail('DXF_OUTSIDE_SECTION','DXF data occurs outside a section.',i+1);
     if(section==='HEADER'){if(code===9){variable=token;header[variable]=[];}else if(variable)header[variable].push([code,value]);continue;}
     if(code===0){flush();current={section,type:token,groups:[]};}else if(current)current.groups.push([code,value]);
   }
-  if(!ended||pending)throw Error('DXF is truncated or has no EOF marker.');
+  if(pending)fail('DXF_SECTION_NAME','DXF is truncated: section name is missing.',i+1);
+  if(!ended)fail('DXF_MISSING_EOF','DXF is truncated or has no EOF marker.',i+1);
   return{records,header};
 }
 

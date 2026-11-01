@@ -15,10 +15,13 @@ It does not establish installed/upgrade or broader native qualification. Earlier
 automated checkpoint descriptions below do not include this later native session.
 
 ```
-npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.18.json
-npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.18.json
-npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.18.json
+npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.19.json
+npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.19.json
+npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.19.json
 ```
+
+The current beta19 source candidate adds bounded DXF envelope validation. Its
+application/build/install commands require separate authorization.
 
 The authorized beta18 full candidate passed 82/82 once, and its one per-user
 installation is verified. Those execution authorizations are consumed. Native
@@ -1390,3 +1393,20 @@ acceptance, AutoCAD/client check, converter retry or publication occurred during
 installation. Existing application/PDF workflows do not establish those separate
 acceptance classes or daily-use readiness. The existing loop remains ACTIVE every
 30 minutes and stays quiet when review finds nothing actionable.
+
+## Beta19 DXF section integrity - November 1, 2026 UTC
+
+The independently authored ASCII envelope packet is integrated. The expanded
+32-case suite reproduced 25 failures before the repair and now passes 32/32.
+The selected source gate passed 67/67 stages, 1,777 portable checks and
+259 exact inputs. One coherent repair approach was used. Invalid section
+transitions, incomplete pairs and missing EOF fail before candidate-editor
+creation. Structured diagnostics retain bounded identifier-shaped names.
+
+The importer runtime matches the reviewed packet; current installation history
+was retained, and the new inventories were normalized to LF. The separate beta19
+manifest preserves its beta18 parent. Unknown record groups remain ordered,
+but arbitrary source custody, schemas and handle graphs are unfinished.
+Installed beta18 remains unchanged. No application/PDF/native/AutoCAD/client,
+converter, build, installation or publication execution occurred. The next
+source packet retains declared DXF input version through persistence/history.

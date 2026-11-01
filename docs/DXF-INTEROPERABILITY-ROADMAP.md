@@ -180,3 +180,29 @@ Later primary definitions used to delimit this roadmap:
 
 These sources guide bounded tests and feature requirements. The DXF dictionary
 is not a complete specification of AutoCAD commands, UI, APIs or solid editing.
+
+## Drawing-database mandate: first parser packet
+
+The incremental decision is recorded in DXF-DATABASE-ARCHITECTURE.md. The
+source index and operation-specific inventory are qa/dxf-source-index.json and
+qa/dxf-capabilities.json. The inventory covers the baseline contents' nine
+symbol-table, two block, 36 entity and 26 object families; unmapped evidence
+is explicitly unverified, even where a bounded feature already works.
+
+LC-DXF-SECTION-INTEGRITY is integrated in the beta19 source candidate. It rejects nested/unclosed sections, unmatched terminators,
+missing names/EOF, incomplete pairs, and noncomment content outside sections
+or after EOF. Source-located, bounded diagnostics identify the current record
+using bounded identifier-shaped names; paths, long and invalid names are redacted. Existing ordered groups and transport
+handling remain; complete comments in structural gaps/trailers are admitted
+by explicit Linecraft policy. TABLE counts, section-level payload semantics,
+compound sequences, opaque preservation and graph validation remain outside
+this packet. No AutoCAD, independent-reader, application, PDF, build or installed
+qualification follows from its focused parser/adapter checks.
+
+The next ready packet persists declared input version in the native document.
+Bounded source custody and safe opaque-reference editing require a separate
+contract after that metadata/persistence slice. Existing printing and context
+interaction requirements remain active.
+The envelope oracle uses printed pp.164-166 (PDF170-172) for section boundaries
+and pp.174-175 (PDF180-181) for terminal EOF. Unknown record groups retain
+order; section-level payload without a record marker is not preserved.

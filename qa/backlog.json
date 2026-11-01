@@ -5377,6 +5377,23 @@
         }
       ],
       "version": "1.36.1-beta.18"
+    },
+    {
+      "id": "LC-DXF-SECTION-INTEGRITY",
+      "parent": "LC-FMT-DXF-REFERENCE",
+      "priority": 1,
+      "status": "Verified source-only beta19",
+      "problem": "Malformed ASCII section envelopes could be silently accepted before semantic conversion.",
+      "reference": "docs/DXF-DATABASE-ARCHITECTURE.md",
+      "tests": [
+        "tests/dxf-section-reference.test.mjs"
+      ],
+      "validation": "Independent expanded32 baseline7pass25fail; final32/32. Selected source gate67/67, 1777 portable checks,259 inputs.",
+      "repairApproachesUsed": 1,
+      "maximumRepairApproaches": 2,
+      "version": "1.36.1-beta.19",
+      "next": "Persist declared input DXF version through normalization, native reopen, snapshots and transactions.",
+      "limits": "Envelope admission only; comments in structural gaps are Linecraft policy. Ordered unknown records are not native/export custody. Installed beta18 unchanged; no new application, native, reader, PDF, build or installation qualification."
     }
   ],
   "recommendationTriage": {

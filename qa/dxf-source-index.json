@@ -1,0 +1,650 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "title": "AutoCAD 2005 DXF Reference",
+    "date": "February 2004",
+    "revision": "u19.1.01",
+    "pdfPages": 208,
+    "sha256": "6c56324c32a86aae409f718ae50d6687c84f5043469a26fc6a5278b6cd3cba9d",
+    "pageOffset": 6
+  },
+  "topics": [
+    {
+      "topic": "DXF conventions",
+      "printedPages": [
+        1,
+        12
+      ],
+      "pdfPages": [
+        7,
+        18
+      ]
+    },
+    {
+      "topic": "HEADER",
+      "printedPages": [
+        13,
+        30
+      ],
+      "pdfPages": [
+        19,
+        36
+      ]
+    },
+    {
+      "topic": "CLASSES",
+      "printedPages": [
+        31,
+        34
+      ],
+      "pdfPages": [
+        37,
+        40
+      ]
+    },
+    {
+      "topic": "TABLES",
+      "printedPages": [
+        35,
+        56
+      ],
+      "pdfPages": [
+        41,
+        62
+      ]
+    },
+    {
+      "topic": "BLOCKS",
+      "printedPages": [
+        57,
+        60
+      ],
+      "pdfPages": [
+        63,
+        66
+      ]
+    },
+    {
+      "topic": "ENTITIES",
+      "printedPages": [
+        61,
+        124
+      ],
+      "pdfPages": [
+        67,
+        130
+      ]
+    },
+    {
+      "topic": "OBJECTS",
+      "printedPages": [
+        125,
+        160
+      ],
+      "pdfPages": [
+        131,
+        166
+      ]
+    },
+    {
+      "topic": "THUMBNAILIMAGE",
+      "printedPages": [
+        161,
+        162
+      ],
+      "pdfPages": [
+        167,
+        168
+      ]
+    },
+    {
+      "topic": "ASCII envelope",
+      "printedPages": [
+        164,
+        175
+      ],
+      "pdfPages": [
+        170,
+        181
+      ]
+    },
+    {
+      "topic": "Binary DXF",
+      "printedPages": [
+        176,
+        177
+      ],
+      "pdfPages": [
+        182,
+        183
+      ]
+    },
+    {
+      "topic": "Database/reference/extension data",
+      "printedPages": [
+        184,
+        190
+      ],
+      "pdfPages": [
+        190,
+        196
+      ]
+    },
+    {
+      "topic": "OCS/arbitrary axis",
+      "printedPages": [
+        190,
+        193
+      ],
+      "pdfPages": [
+        196,
+        199
+      ]
+    },
+    {
+      "topic": "LAYOUT",
+      "printedPages": [
+        140,
+        142
+      ],
+      "pdfPages": [
+        146,
+        148
+      ]
+    },
+    {
+      "topic": "PLOTSETTINGS",
+      "printedPages": [
+        149,
+        152
+      ],
+      "pdfPages": [
+        155,
+        158
+      ]
+    }
+  ],
+  "recordFamilyIndex": [
+    {
+      "family": "APPID",
+      "section": "TABLES",
+      "printedPage": 39,
+      "pdfPage": 45
+    },
+    {
+      "family": "BLOCK_RECORD",
+      "section": "TABLES",
+      "printedPage": 39,
+      "pdfPage": 45
+    },
+    {
+      "family": "DIMSTYLE",
+      "section": "TABLES",
+      "printedPage": 40,
+      "pdfPage": 46
+    },
+    {
+      "family": "LAYER",
+      "section": "TABLES",
+      "printedPage": 44,
+      "pdfPage": 50
+    },
+    {
+      "family": "LTYPE",
+      "section": "TABLES",
+      "printedPage": 45,
+      "pdfPage": 51
+    },
+    {
+      "family": "STYLE",
+      "section": "TABLES",
+      "printedPage": 46,
+      "pdfPage": 52
+    },
+    {
+      "family": "UCS",
+      "section": "TABLES",
+      "printedPage": 48,
+      "pdfPage": 54
+    },
+    {
+      "family": "VIEW",
+      "section": "TABLES",
+      "printedPage": 49,
+      "pdfPage": 55
+    },
+    {
+      "family": "VPORT",
+      "section": "TABLES",
+      "printedPage": 52,
+      "pdfPage": 58
+    },
+    {
+      "family": "BLOCK",
+      "section": "BLOCKS",
+      "printedPage": 58,
+      "pdfPage": 64
+    },
+    {
+      "family": "ENDBLK",
+      "section": "BLOCKS",
+      "printedPage": 60,
+      "pdfPage": 66
+    },
+    {
+      "family": "3DFACE",
+      "section": "ENTITIES",
+      "printedPage": 64,
+      "pdfPage": 70
+    },
+    {
+      "family": "3DSOLID",
+      "section": "ENTITIES",
+      "printedPage": 65,
+      "pdfPage": 71
+    },
+    {
+      "family": "ACAD_PROXY_ENTITY",
+      "section": "ENTITIES",
+      "printedPage": 66,
+      "pdfPage": 72
+    },
+    {
+      "family": "ARC",
+      "section": "ENTITIES",
+      "printedPage": 67,
+      "pdfPage": 73
+    },
+    {
+      "family": "ATTDEF",
+      "section": "ENTITIES",
+      "printedPage": 68,
+      "pdfPage": 74
+    },
+    {
+      "family": "ATTRIB",
+      "section": "ENTITIES",
+      "printedPage": 69,
+      "pdfPage": 75
+    },
+    {
+      "family": "BODY",
+      "section": "ENTITIES",
+      "printedPage": 71,
+      "pdfPage": 77
+    },
+    {
+      "family": "CIRCLE",
+      "section": "ENTITIES",
+      "printedPage": 72,
+      "pdfPage": 78
+    },
+    {
+      "family": "DIMENSION",
+      "section": "ENTITIES",
+      "printedPage": 72,
+      "pdfPage": 78
+    },
+    {
+      "family": "ELLIPSE",
+      "section": "ENTITIES",
+      "printedPage": 80,
+      "pdfPage": 86
+    },
+    {
+      "family": "HATCH",
+      "section": "ENTITIES",
+      "printedPage": 81,
+      "pdfPage": 87
+    },
+    {
+      "family": "IMAGE",
+      "section": "ENTITIES",
+      "printedPage": 87,
+      "pdfPage": 93
+    },
+    {
+      "family": "INSERT",
+      "section": "ENTITIES",
+      "printedPage": 88,
+      "pdfPage": 94
+    },
+    {
+      "family": "LEADER",
+      "section": "ENTITIES",
+      "printedPage": 89,
+      "pdfPage": 95
+    },
+    {
+      "family": "LINE",
+      "section": "ENTITIES",
+      "printedPage": 91,
+      "pdfPage": 97
+    },
+    {
+      "family": "LWPOLYLINE",
+      "section": "ENTITIES",
+      "printedPage": 92,
+      "pdfPage": 98
+    },
+    {
+      "family": "MLINE",
+      "section": "ENTITIES",
+      "printedPage": 93,
+      "pdfPage": 99
+    },
+    {
+      "family": "MTEXT",
+      "section": "ENTITIES",
+      "printedPage": 95,
+      "pdfPage": 101
+    },
+    {
+      "family": "OLEFRAME",
+      "section": "ENTITIES",
+      "printedPage": 97,
+      "pdfPage": 103
+    },
+    {
+      "family": "OLE2FRAME",
+      "section": "ENTITIES",
+      "printedPage": 97,
+      "pdfPage": 103
+    },
+    {
+      "family": "POINT",
+      "section": "ENTITIES",
+      "printedPage": 99,
+      "pdfPage": 105
+    },
+    {
+      "family": "POLYLINE",
+      "section": "ENTITIES",
+      "printedPage": 100,
+      "pdfPage": 106
+    },
+    {
+      "family": "RAY",
+      "section": "ENTITIES",
+      "printedPage": 102,
+      "pdfPage": 108
+    },
+    {
+      "family": "REGION",
+      "section": "ENTITIES",
+      "printedPage": 103,
+      "pdfPage": 109
+    },
+    {
+      "family": "SEQEND",
+      "section": "ENTITIES",
+      "printedPage": 104,
+      "pdfPage": 110
+    },
+    {
+      "family": "SHAPE",
+      "section": "ENTITIES",
+      "printedPage": 104,
+      "pdfPage": 110
+    },
+    {
+      "family": "SOLID",
+      "section": "ENTITIES",
+      "printedPage": 105,
+      "pdfPage": 111
+    },
+    {
+      "family": "SPLINE",
+      "section": "ENTITIES",
+      "printedPage": 106,
+      "pdfPage": 112
+    },
+    {
+      "family": "TABLE",
+      "section": "ENTITIES",
+      "printedPage": 107,
+      "pdfPage": 113
+    },
+    {
+      "family": "TEXT",
+      "section": "ENTITIES",
+      "printedPage": 112,
+      "pdfPage": 118
+    },
+    {
+      "family": "TOLERANCE",
+      "section": "ENTITIES",
+      "printedPage": 114,
+      "pdfPage": 120
+    },
+    {
+      "family": "TRACE",
+      "section": "ENTITIES",
+      "printedPage": 115,
+      "pdfPage": 121
+    },
+    {
+      "family": "VERTEX",
+      "section": "ENTITIES",
+      "printedPage": 116,
+      "pdfPage": 122
+    },
+    {
+      "family": "VIEWPORT",
+      "section": "ENTITIES",
+      "printedPage": 117,
+      "pdfPage": 123
+    },
+    {
+      "family": "WIPEOUT",
+      "section": "ENTITIES",
+      "printedPage": 121,
+      "pdfPage": 127
+    },
+    {
+      "family": "XLINE",
+      "section": "ENTITIES",
+      "printedPage": 122,
+      "pdfPage": 128
+    },
+    {
+      "family": "ACAD_PROXY_OBJECT",
+      "section": "OBJECTS",
+      "printedPage": 127,
+      "pdfPage": 133
+    },
+    {
+      "family": "ACDBDICTIONARYWDFLT",
+      "section": "OBJECTS",
+      "printedPage": 128,
+      "pdfPage": 134
+    },
+    {
+      "family": "ACDBPLACEHOLDER",
+      "section": "OBJECTS",
+      "printedPage": 129,
+      "pdfPage": 135
+    },
+    {
+      "family": "DICTIONARY",
+      "section": "OBJECTS",
+      "printedPage": 130,
+      "pdfPage": 136
+    },
+    {
+      "family": "DICTIONARYVAR",
+      "section": "OBJECTS",
+      "printedPage": 131,
+      "pdfPage": 137
+    },
+    {
+      "family": "DIMASSOC",
+      "section": "OBJECTS",
+      "printedPage": 132,
+      "pdfPage": 138
+    },
+    {
+      "family": "FIELD",
+      "section": "OBJECTS",
+      "printedPage": 134,
+      "pdfPage": 140
+    },
+    {
+      "family": "GROUP",
+      "section": "OBJECTS",
+      "printedPage": 135,
+      "pdfPage": 141
+    },
+    {
+      "family": "IDBUFFER",
+      "section": "OBJECTS",
+      "printedPage": 136,
+      "pdfPage": 142
+    },
+    {
+      "family": "IMAGEDEF",
+      "section": "OBJECTS",
+      "printedPage": 137,
+      "pdfPage": 143
+    },
+    {
+      "family": "IMAGEDEF_REACTOR",
+      "section": "OBJECTS",
+      "printedPage": 138,
+      "pdfPage": 144
+    },
+    {
+      "family": "LAYER_INDEX",
+      "section": "OBJECTS",
+      "printedPage": 138,
+      "pdfPage": 144
+    },
+    {
+      "family": "LAYER_FILTER",
+      "section": "OBJECTS",
+      "printedPage": 139,
+      "pdfPage": 145
+    },
+    {
+      "family": "LAYOUT",
+      "section": "OBJECTS",
+      "printedPage": 140,
+      "pdfPage": 146
+    },
+    {
+      "family": "MATERIAL",
+      "section": "OBJECTS",
+      "printedPage": 142,
+      "pdfPage": 148
+    },
+    {
+      "family": "MLINESTYLE",
+      "section": "OBJECTS",
+      "printedPage": 147,
+      "pdfPage": 153
+    },
+    {
+      "family": "OBJECT_PTR",
+      "section": "OBJECTS",
+      "printedPage": 149,
+      "pdfPage": 155
+    },
+    {
+      "family": "PLOTSETTINGS",
+      "section": "OBJECTS",
+      "printedPage": 149,
+      "pdfPage": 155
+    },
+    {
+      "family": "RASTERVARIABLES",
+      "section": "OBJECTS",
+      "printedPage": 152,
+      "pdfPage": 158
+    },
+    {
+      "family": "SPATIAL_INDEX",
+      "section": "OBJECTS",
+      "printedPage": 153,
+      "pdfPage": 159
+    },
+    {
+      "family": "SPATIAL_FILTER",
+      "section": "OBJECTS",
+      "printedPage": 154,
+      "pdfPage": 160
+    },
+    {
+      "family": "SORTENTSTABLE",
+      "section": "OBJECTS",
+      "printedPage": 156,
+      "pdfPage": 162
+    },
+    {
+      "family": "TABLESTYLE",
+      "section": "OBJECTS",
+      "printedPage": 157,
+      "pdfPage": 163
+    },
+    {
+      "family": "VBA_PROJECT",
+      "section": "OBJECTS",
+      "printedPage": 158,
+      "pdfPage": 164
+    },
+    {
+      "family": "WIPEOUTVARIABLES",
+      "section": "OBJECTS",
+      "printedPage": 159,
+      "pdfPage": 165
+    },
+    {
+      "family": "XRECORD",
+      "section": "OBJECTS",
+      "printedPage": 160,
+      "pdfPage": 166
+    }
+  ],
+  "packetSources": [
+    {
+      "topic": "Section envelopes and code/value pairing",
+      "printedPages": [
+        164,
+        166
+      ],
+      "pdfPages": [
+        170,
+        172
+      ]
+    },
+    {
+      "topic": "Comment group 999",
+      "printedPages": [
+        10,
+        10
+      ],
+      "pdfPages": [
+        16,
+        16
+      ]
+    },
+    {
+      "topic": "Terminal EOF",
+      "printedPages": [
+        174,
+        175
+      ],
+      "pdfPages": [
+        180,
+        181
+      ]
+    }
+  ],
+  "supplementalSources": [
+    {
+      "url": "https://help.autodesk.com/cloudhelp/2015/ENU/AutoCAD-DXF/files/GUID-3F0380A5-1C15-464D-BC66-2C5F094BCFB9.htm",
+      "topic": "Group999 comments and DIMSTYLE105 handle",
+      "reviewed": "2026-11-01",
+      "scope": "Supplemental field definition only; no modern interoperability qualification."
+    }
+  ]
+}

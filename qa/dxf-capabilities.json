@@ -1,0 +1,1628 @@
+{
+  "schemaVersion": 1,
+  "reference": {
+    "title": "AutoCAD 2005 DXF Reference",
+    "date": "February 2004",
+    "revision": "u19.1.01",
+    "pdfPages": 208,
+    "sha256": "6c56324c32a86aae409f718ae50d6687c84f5043469a26fc6a5278b6cd3cba9d",
+    "pageOffset": 6
+  },
+  "profiles": {
+    "baseline": "AC1018",
+    "existingWriter": "AC1027",
+    "newVersionQualification": "unverified"
+  },
+  "states": [
+    "unverified",
+    "partial",
+    "verified",
+    "preserved-only",
+    "unsupported",
+    "blocked"
+  ],
+  "interpretation": "An inventory of every named table/block/entity/object family in the baseline contents. Unverified means per-operation evidence is not yet mapped; it does not mean the existing implementation lacks the feature. Existing bounded results remain in DXF-INTEROPERABILITY-ROADMAP.md. Section-envelope tests alone never verify semantic import/preservation.",
+  "sections": [
+    {
+      "name": "HEADER",
+      "printedPage": 13,
+      "pdfPage": 19,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      }
+    },
+    {
+      "name": "CLASSES",
+      "printedPage": 31,
+      "pdfPage": 37,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      }
+    },
+    {
+      "name": "TABLES",
+      "printedPage": 35,
+      "pdfPage": 41,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      }
+    },
+    {
+      "name": "BLOCKS",
+      "printedPage": 57,
+      "pdfPage": 63,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      }
+    },
+    {
+      "name": "ENTITIES",
+      "printedPage": 61,
+      "pdfPage": 67,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      }
+    },
+    {
+      "name": "OBJECTS",
+      "printedPage": 125,
+      "pdfPage": 131,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      }
+    },
+    {
+      "name": "THUMBNAILIMAGE",
+      "printedPage": 161,
+      "pdfPage": 167,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      }
+    },
+    {
+      "name": "EOF",
+      "operations": {
+        "parseImport": "partial"
+      },
+      "evidence": [
+        "tests/dxf-section-reference.test.mjs"
+      ]
+    }
+  ],
+  "families": [
+    {
+      "id": "TABLES/APPID",
+      "family": "APPID",
+      "section": "TABLES",
+      "printedPage": 39,
+      "pdfPage": 45,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend typed symbol-table decoding, canonical semantic tables, handle graph and source-tag custody together.",
+      "evidence": []
+    },
+    {
+      "id": "TABLES/BLOCK_RECORD",
+      "family": "BLOCK_RECORD",
+      "section": "TABLES",
+      "printedPage": 39,
+      "pdfPage": 45,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend typed symbol-table decoding, canonical semantic tables, handle graph and source-tag custody together.",
+      "evidence": []
+    },
+    {
+      "id": "TABLES/DIMSTYLE",
+      "family": "DIMSTYLE",
+      "section": "TABLES",
+      "printedPage": 40,
+      "pdfPage": 46,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend typed symbol-table decoding, canonical semantic tables, handle graph and source-tag custody together.",
+      "evidence": []
+    },
+    {
+      "id": "TABLES/LAYER",
+      "family": "LAYER",
+      "section": "TABLES",
+      "printedPage": 44,
+      "pdfPage": 50,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend typed symbol-table decoding, canonical semantic tables, handle graph and source-tag custody together.",
+      "evidence": []
+    },
+    {
+      "id": "TABLES/LTYPE",
+      "family": "LTYPE",
+      "section": "TABLES",
+      "printedPage": 45,
+      "pdfPage": 51,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend typed symbol-table decoding, canonical semantic tables, handle graph and source-tag custody together.",
+      "evidence": []
+    },
+    {
+      "id": "TABLES/STYLE",
+      "family": "STYLE",
+      "section": "TABLES",
+      "printedPage": 46,
+      "pdfPage": 52,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend typed symbol-table decoding, canonical semantic tables, handle graph and source-tag custody together.",
+      "evidence": []
+    },
+    {
+      "id": "TABLES/UCS",
+      "family": "UCS",
+      "section": "TABLES",
+      "printedPage": 48,
+      "pdfPage": 54,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend typed symbol-table decoding, canonical semantic tables, handle graph and source-tag custody together.",
+      "evidence": []
+    },
+    {
+      "id": "TABLES/VIEW",
+      "family": "VIEW",
+      "section": "TABLES",
+      "printedPage": 49,
+      "pdfPage": 55,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend typed symbol-table decoding, canonical semantic tables, handle graph and source-tag custody together.",
+      "evidence": []
+    },
+    {
+      "id": "TABLES/VPORT",
+      "family": "VPORT",
+      "section": "TABLES",
+      "printedPage": 52,
+      "pdfPage": 58,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend typed symbol-table decoding, canonical semantic tables, handle graph and source-tag custody together.",
+      "evidence": []
+    },
+    {
+      "id": "BLOCKS/BLOCK",
+      "family": "BLOCK",
+      "section": "BLOCKS",
+      "printedPage": 58,
+      "pdfPage": 64,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Introduce block-definition/instance identity and owned source records before replacing import expansion.",
+      "evidence": []
+    },
+    {
+      "id": "BLOCKS/ENDBLK",
+      "family": "ENDBLK",
+      "section": "BLOCKS",
+      "printedPage": 60,
+      "pdfPage": 66,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Introduce block-definition/instance identity and owned source records before replacing import expansion.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/3DFACE",
+      "family": "3DFACE",
+      "section": "ENTITIES",
+      "printedPage": 64,
+      "pdfPage": 70,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/3DSOLID",
+      "family": "3DSOLID",
+      "section": "ENTITIES",
+      "printedPage": 65,
+      "pdfPage": 71,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/ACAD_PROXY_ENTITY",
+      "family": "ACAD_PROXY_ENTITY",
+      "section": "ENTITIES",
+      "printedPage": 66,
+      "pdfPage": 72,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/ARC",
+      "family": "ARC",
+      "section": "ENTITIES",
+      "printedPage": 67,
+      "pdfPage": 73,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/ATTDEF",
+      "family": "ATTDEF",
+      "section": "ENTITIES",
+      "printedPage": 68,
+      "pdfPage": 74,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/ATTRIB",
+      "family": "ATTRIB",
+      "section": "ENTITIES",
+      "printedPage": 69,
+      "pdfPage": 75,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/BODY",
+      "family": "BODY",
+      "section": "ENTITIES",
+      "printedPage": 71,
+      "pdfPage": 77,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/CIRCLE",
+      "family": "CIRCLE",
+      "section": "ENTITIES",
+      "printedPage": 72,
+      "pdfPage": 78,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/DIMENSION",
+      "family": "DIMENSION",
+      "section": "ENTITIES",
+      "printedPage": 72,
+      "pdfPage": 78,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/ELLIPSE",
+      "family": "ELLIPSE",
+      "section": "ENTITIES",
+      "printedPage": 80,
+      "pdfPage": 86,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/HATCH",
+      "family": "HATCH",
+      "section": "ENTITIES",
+      "printedPage": 81,
+      "pdfPage": 87,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/IMAGE",
+      "family": "IMAGE",
+      "section": "ENTITIES",
+      "printedPage": 87,
+      "pdfPage": 93,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/INSERT",
+      "family": "INSERT",
+      "section": "ENTITIES",
+      "printedPage": 88,
+      "pdfPage": 94,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/LEADER",
+      "family": "LEADER",
+      "section": "ENTITIES",
+      "printedPage": 89,
+      "pdfPage": 95,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/LINE",
+      "family": "LINE",
+      "section": "ENTITIES",
+      "printedPage": 91,
+      "pdfPage": 97,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/LWPOLYLINE",
+      "family": "LWPOLYLINE",
+      "section": "ENTITIES",
+      "printedPage": 92,
+      "pdfPage": 98,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/MLINE",
+      "family": "MLINE",
+      "section": "ENTITIES",
+      "printedPage": 93,
+      "pdfPage": 99,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/MTEXT",
+      "family": "MTEXT",
+      "section": "ENTITIES",
+      "printedPage": 95,
+      "pdfPage": 101,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/OLEFRAME",
+      "family": "OLEFRAME",
+      "section": "ENTITIES",
+      "printedPage": 97,
+      "pdfPage": 103,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/OLE2FRAME",
+      "family": "OLE2FRAME",
+      "section": "ENTITIES",
+      "printedPage": 97,
+      "pdfPage": 103,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/POINT",
+      "family": "POINT",
+      "section": "ENTITIES",
+      "printedPage": 99,
+      "pdfPage": 105,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/POLYLINE",
+      "family": "POLYLINE",
+      "section": "ENTITIES",
+      "printedPage": 100,
+      "pdfPage": 106,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/RAY",
+      "family": "RAY",
+      "section": "ENTITIES",
+      "printedPage": 102,
+      "pdfPage": 108,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/REGION",
+      "family": "REGION",
+      "section": "ENTITIES",
+      "printedPage": 103,
+      "pdfPage": 109,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/SEQEND",
+      "family": "SEQEND",
+      "section": "ENTITIES",
+      "printedPage": 104,
+      "pdfPage": 110,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/SHAPE",
+      "family": "SHAPE",
+      "section": "ENTITIES",
+      "printedPage": 104,
+      "pdfPage": 110,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/SOLID",
+      "family": "SOLID",
+      "section": "ENTITIES",
+      "printedPage": 105,
+      "pdfPage": 111,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/SPLINE",
+      "family": "SPLINE",
+      "section": "ENTITIES",
+      "printedPage": 106,
+      "pdfPage": 112,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/TABLE",
+      "family": "TABLE",
+      "section": "ENTITIES",
+      "printedPage": 107,
+      "pdfPage": 113,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/TEXT",
+      "family": "TEXT",
+      "section": "ENTITIES",
+      "printedPage": 112,
+      "pdfPage": 118,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/TOLERANCE",
+      "family": "TOLERANCE",
+      "section": "ENTITIES",
+      "printedPage": 114,
+      "pdfPage": 120,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/TRACE",
+      "family": "TRACE",
+      "section": "ENTITIES",
+      "printedPage": 115,
+      "pdfPage": 121,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/VERTEX",
+      "family": "VERTEX",
+      "section": "ENTITIES",
+      "printedPage": 116,
+      "pdfPage": 122,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/VIEWPORT",
+      "family": "VIEWPORT",
+      "section": "ENTITIES",
+      "printedPage": 117,
+      "pdfPage": 123,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/WIPEOUT",
+      "family": "WIPEOUT",
+      "section": "ENTITIES",
+      "printedPage": 121,
+      "pdfPage": 127,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "ENTITIES/XLINE",
+      "family": "XLINE",
+      "section": "ENTITIES",
+      "printedPage": 122,
+      "pdfPage": 128,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Extend the existing semantic entity, command, renderer and writer routes with native persistence and independent fixtures.",
+      "evidence": []
+    },
+    {
+      "id": "OBJECTS/ACAD_PROXY_OBJECT",
+      "family": "ACAD_PROXY_OBJECT",
+      "section": "OBJECTS",
+      "printedPage": 127,
+      "pdfPage": 133,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Introduce typed nongraphical records, ownership/reference validation and bounded opaque custody before dependent editing.",
+      "evidence": []
+    },
+    {
+      "id": "OBJECTS/ACDBDICTIONARYWDFLT",
+      "family": "ACDBDICTIONARYWDFLT",
+      "section": "OBJECTS",
+      "printedPage": 128,
+      "pdfPage": 134,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Introduce typed nongraphical records, ownership/reference validation and bounded opaque custody before dependent editing.",
+      "evidence": []
+    },
+    {
+      "id": "OBJECTS/ACDBPLACEHOLDER",
+      "family": "ACDBPLACEHOLDER",
+      "section": "OBJECTS",
+      "printedPage": 129,
+      "pdfPage": 135,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Introduce typed nongraphical records, ownership/reference validation and bounded opaque custody before dependent editing.",
+      "evidence": []
+    },
+    {
+      "id": "OBJECTS/DICTIONARY",
+      "family": "DICTIONARY",
+      "section": "OBJECTS",
+      "printedPage": 130,
+      "pdfPage": 136,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Introduce typed nongraphical records, ownership/reference validation and bounded opaque custody before dependent editing.",
+      "evidence": []
+    },
+    {
+      "id": "OBJECTS/DICTIONARYVAR",
+      "family": "DICTIONARYVAR",
+      "section": "OBJECTS",
+      "printedPage": 131,
+      "pdfPage": 137,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Introduce typed nongraphical records, ownership/reference validation and bounded opaque custody before dependent editing.",
+      "evidence": []
+    },
+    {
+      "id": "OBJECTS/DIMASSOC",
+      "family": "DIMASSOC",
+      "section": "OBJECTS",
+      "printedPage": 132,
+      "pdfPage": 138,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Introduce typed nongraphical records, ownership/reference validation and bounded opaque custody before dependent editing.",
+      "evidence": []
+    },
+    {
+      "id": "OBJECTS/FIELD",
+      "family": "FIELD",
+      "section": "OBJECTS",
+      "printedPage": 134,
+      "pdfPage": 140,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Introduce typed nongraphical records, ownership/reference validation and bounded opaque custody before dependent editing.",
+      "evidence": []
+    },
+    {
+      "id": "OBJECTS/GROUP",
+      "family": "GROUP",
+      "section": "OBJECTS",
+      "printedPage": 135,
+      "pdfPage": 141,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Introduce typed nongraphical records, ownership/reference validation and bounded opaque custody before dependent editing.",
+      "evidence": []
+    },
+    {
+      "id": "OBJECTS/IDBUFFER",
+      "family": "IDBUFFER",
+      "section": "OBJECTS",
+      "printedPage": 136,
+      "pdfPage": 142,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Introduce typed nongraphical records, ownership/reference validation and bounded opaque custody before dependent editing.",
+      "evidence": []
+    },
+    {
+      "id": "OBJECTS/IMAGEDEF",
+      "family": "IMAGEDEF",
+      "section": "OBJECTS",
+      "printedPage": 137,
+      "pdfPage": 143,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Introduce typed nongraphical records, ownership/reference validation and bounded opaque custody before dependent editing.",
+      "evidence": []
+    },
+    {
+      "id": "OBJECTS/IMAGEDEF_REACTOR",
+      "family": "IMAGEDEF_REACTOR",
+      "section": "OBJECTS",
+      "printedPage": 138,
+      "pdfPage": 144,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Introduce typed nongraphical records, ownership/reference validation and bounded opaque custody before dependent editing.",
+      "evidence": []
+    },
+    {
+      "id": "OBJECTS/LAYER_INDEX",
+      "family": "LAYER_INDEX",
+      "section": "OBJECTS",
+      "printedPage": 138,
+      "pdfPage": 144,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Introduce typed nongraphical records, ownership/reference validation and bounded opaque custody before dependent editing.",
+      "evidence": []
+    },
+    {
+      "id": "OBJECTS/LAYER_FILTER",
+      "family": "LAYER_FILTER",
+      "section": "OBJECTS",
+      "printedPage": 139,
+      "pdfPage": 145,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Introduce typed nongraphical records, ownership/reference validation and bounded opaque custody before dependent editing.",
+      "evidence": []
+    },
+    {
+      "id": "OBJECTS/LAYOUT",
+      "family": "LAYOUT",
+      "section": "OBJECTS",
+      "printedPage": 140,
+      "pdfPage": 146,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Introduce typed nongraphical records, ownership/reference validation and bounded opaque custody before dependent editing.",
+      "evidence": []
+    },
+    {
+      "id": "OBJECTS/MATERIAL",
+      "family": "MATERIAL",
+      "section": "OBJECTS",
+      "printedPage": 142,
+      "pdfPage": 148,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Introduce typed nongraphical records, ownership/reference validation and bounded opaque custody before dependent editing.",
+      "evidence": []
+    },
+    {
+      "id": "OBJECTS/MLINESTYLE",
+      "family": "MLINESTYLE",
+      "section": "OBJECTS",
+      "printedPage": 147,
+      "pdfPage": 153,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Introduce typed nongraphical records, ownership/reference validation and bounded opaque custody before dependent editing.",
+      "evidence": []
+    },
+    {
+      "id": "OBJECTS/OBJECT_PTR",
+      "family": "OBJECT_PTR",
+      "section": "OBJECTS",
+      "printedPage": 149,
+      "pdfPage": 155,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Introduce typed nongraphical records, ownership/reference validation and bounded opaque custody before dependent editing.",
+      "evidence": []
+    },
+    {
+      "id": "OBJECTS/PLOTSETTINGS",
+      "family": "PLOTSETTINGS",
+      "section": "OBJECTS",
+      "printedPage": 149,
+      "pdfPage": 155,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Introduce typed nongraphical records, ownership/reference validation and bounded opaque custody before dependent editing.",
+      "evidence": []
+    },
+    {
+      "id": "OBJECTS/RASTERVARIABLES",
+      "family": "RASTERVARIABLES",
+      "section": "OBJECTS",
+      "printedPage": 152,
+      "pdfPage": 158,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Introduce typed nongraphical records, ownership/reference validation and bounded opaque custody before dependent editing.",
+      "evidence": []
+    },
+    {
+      "id": "OBJECTS/SPATIAL_INDEX",
+      "family": "SPATIAL_INDEX",
+      "section": "OBJECTS",
+      "printedPage": 153,
+      "pdfPage": 159,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Introduce typed nongraphical records, ownership/reference validation and bounded opaque custody before dependent editing.",
+      "evidence": []
+    },
+    {
+      "id": "OBJECTS/SPATIAL_FILTER",
+      "family": "SPATIAL_FILTER",
+      "section": "OBJECTS",
+      "printedPage": 154,
+      "pdfPage": 160,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Introduce typed nongraphical records, ownership/reference validation and bounded opaque custody before dependent editing.",
+      "evidence": []
+    },
+    {
+      "id": "OBJECTS/SORTENTSTABLE",
+      "family": "SORTENTSTABLE",
+      "section": "OBJECTS",
+      "printedPage": 156,
+      "pdfPage": 162,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Introduce typed nongraphical records, ownership/reference validation and bounded opaque custody before dependent editing.",
+      "evidence": []
+    },
+    {
+      "id": "OBJECTS/TABLESTYLE",
+      "family": "TABLESTYLE",
+      "section": "OBJECTS",
+      "printedPage": 157,
+      "pdfPage": 163,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Introduce typed nongraphical records, ownership/reference validation and bounded opaque custody before dependent editing.",
+      "evidence": []
+    },
+    {
+      "id": "OBJECTS/VBA_PROJECT",
+      "family": "VBA_PROJECT",
+      "section": "OBJECTS",
+      "printedPage": 158,
+      "pdfPage": 164,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Introduce typed nongraphical records, ownership/reference validation and bounded opaque custody before dependent editing.",
+      "evidence": []
+    },
+    {
+      "id": "OBJECTS/WIPEOUTVARIABLES",
+      "family": "WIPEOUTVARIABLES",
+      "section": "OBJECTS",
+      "printedPage": 159,
+      "pdfPage": 165,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Introduce typed nongraphical records, ownership/reference validation and bounded opaque custody before dependent editing.",
+      "evidence": []
+    },
+    {
+      "id": "OBJECTS/XRECORD",
+      "family": "XRECORD",
+      "section": "OBJECTS",
+      "printedPage": 160,
+      "pdfPage": 166,
+      "operations": {
+        "parseImport": "unverified",
+        "nativeAndDxfPreservation": "unverified",
+        "displaySelection": "unverified",
+        "commandScriptEditing": "unverified",
+        "export": "unverified",
+        "semanticRoundTrip": "unverified",
+        "independentReader": "unverified",
+        "autoCAD": "unverified"
+      },
+      "extensionPath": "Introduce typed nongraphical records, ownership/reference validation and bounded opaque custody before dependent editing.",
+      "evidence": []
+    }
+  ],
+  "crossCutting": [
+    {
+      "topic": "Database objects",
+      "printedPage": 184,
+      "pdfPage": 190,
+      "state": "unverified"
+    },
+    {
+      "topic": "Persistent inter-object reference handles",
+      "printedPage": 184,
+      "pdfPage": 190,
+      "state": "unverified"
+    },
+    {
+      "topic": "Subclass markers",
+      "printedPage": 186,
+      "pdfPage": 192,
+      "state": "unverified"
+    },
+    {
+      "topic": "Extension dictionary and persistent reactors",
+      "printedPage": 187,
+      "pdfPage": 193,
+      "state": "unverified"
+    },
+    {
+      "topic": "Extended data",
+      "printedPage": 188,
+      "pdfPage": 194,
+      "state": "unverified"
+    },
+    {
+      "topic": "OCS",
+      "printedPage": 190,
+      "pdfPage": 196,
+      "state": "unverified"
+    },
+    {
+      "topic": "Arbitrary axis algorithm",
+      "printedPage": 192,
+      "pdfPage": 198,
+      "state": "unverified"
+    }
+  ],
+  "codecs": [
+    {
+      "name": "ASCII DXF",
+      "state": "partial",
+      "printedPage": 164,
+      "pdfPage": 170,
+      "evidence": [
+        "tests/dxf-section-reference.test.mjs"
+      ]
+    },
+    {
+      "name": "Binary DXF",
+      "state": "unsupported",
+      "printedPage": 176,
+      "pdfPage": 182,
+      "limitation": "Explicitly diagnosed; no binary codec is implemented."
+    }
+  ],
+  "appendices": [
+    {
+      "topic": "Slide files",
+      "printedPage": 177,
+      "pdfPage": 183,
+      "state": "unsupported",
+      "decision": "Deferred legacy presentation format; not a dependency of ordinary drawing editing."
+    },
+    {
+      "topic": "Slide library files",
+      "printedPage": 181,
+      "pdfPage": 187,
+      "state": "unsupported",
+      "decision": "Deferred legacy presentation format; not a dependency of ordinary drawing editing."
+    }
+  ],
+  "nextReadyQueue": [
+    {
+      "id": "LC-DXF-SOURCE-VERSION",
+      "scope": "Persist declared input DXF version in canonical native metadata; keep fixed AC1027 export explicit. Verify normalize/snapshot/serialize/reopen and script transactions."
+    },
+    {
+      "id": "LC-DXF-OPAQUE-CUSTODY",
+      "scope": "Define bounded ordered source custody, typed handles/references and refusal/rollback for unsafe edits/exports before claiming preservation."
+    }
+  ],
+  "packet": {
+    "id": "LC-DXF-SECTION-INTEGRITY",
+    "state": "integrated beta19 source; qualification recorded in QUALITY_BASELINE.md",
+    "test": "tests/dxf-section-reference.test.mjs",
+    "limitations": [
+      "Section uniqueness/order, header/table/entity schemas and compound sequences are not validated by this packet.",
+      "Unknown and section-level payload admission is not semantic/native/export preservation.",
+      "No independent DXF reader, AutoCAD, UI, PDF, build or installed qualification was performed."
+    ]
+  }
+}

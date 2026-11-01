@@ -1,0 +1,84 @@
+# ADR: incremental DXF drawing-database integration
+
+Status: accepted; first parser packet integrated in beta19 source.
+Date: November 1, 2026.
+
+## Context
+
+The existing editor already supplies the shared semantic drawing, commands,
+script transactions, undo/redo, native persistence and DXF export. The importer
+already retains ordered repeated tags in its temporary record representation.
+Replacing these working modules would duplicate existing behavior.
+
+The current semantic schema does not preserve arbitrary source records, source
+handles, XDATA, extension dictionaries or proxy payloads. Import expansion also
+loses block-instance identity. Rendering success does not establish preservation.
+The existing DXF-INTEROPERABILITY-ROADMAP.md remains the capability narrative;
+qa/dxf-capabilities.json adds operation-specific evidence slots for the 73 named
+record families in the reference contents. Unmapped evidence stays unverified.
+
+## Decision
+
+Extend the current modules in small end-to-end packets. The current semantic
+fields in core.mjs remain authoritative for supported edits. Rendering geometry,
+snaps, tessellation and bounds remain derived. Do not add a second editor/API.
+
+The first packet strengthens readDXF's section envelope before schema decoding.
+It validates SECTION/name/ENDSEC/EOF transitions and complete code/value pairs,
+without sorting tags or requiring full TABLE scaffolding. It returns structured
+errors before importDXF constructs a candidate editor. The existing desktop
+adapter continues to validate the candidate before returning it to its caller.
+
+Future packets must extend normalization, snapshots and native serialization
+together. Explicit input-version metadata precedes a source-custody envelope.
+That envelope must distinguish graphical records, nongraphical objects, typed
+symbol tables, block definitions/instances, spaces/layouts and opaque content.
+Identity uses hexadecimal strings, including DIMSTYLE code 105; ownership and
+pointer classes must remain distinct. Clone/delete/merge reference rules and
+XDATA handle remapping need their own fixtures before enabling those operations.
+
+Opaque source cannot be attached as an unrestricted fallback export. A defined
+edit must reconcile its authoritative semantic fields with ordered source tags;
+unknown dependencies require refusal/rollback, with intact recoverable source.
+Same-version unchanged preservation, safe editing and cross-version conversion
+are separate evidence states. No opaque preservation is implemented here.
+
+Geometry work must reuse the existing coordinate/transform services and preserve
+analytic parameters. Native properties retain stored values and derive effective
+layer/block/viewport appearance. Blocks, dimensions and title blocks must retain
+their identities rather than defaulting to unrelated display primitives.
+Existing UI, scripts and context-menu actions continue through shared commands.
+
+Plotting work must distinguish model, paper, viewport and plot units. Inch-based
+controls and fractions remain requirements for Letter, Tabloid, ARCH C and ARCH D.
+DXF PLOTSETTINGS physical fields retain their specified millimeter storage units.
+The 48-inch line at 1:48, explicit foot/inch site-scale cases at 1:360, and ARCH D
+1728-by-2592-point page boxes remain future packet acceptance fixtures. They are
+not newly qualified by parser tests. VPORT tables and VIEWPORT entities remain
+separate record families.
+
+## Options and consequences
+
+An unrestricted source blob without invalidation rules would preserve bytes but
+permit stale or inconsistent export after editing. A whole database rewrite would
+replace working transactions before there is migration evidence. Incremental
+schema/custody adapters make each dependency and loss boundary independently
+reviewable, while leaving full graph fidelity an explicit unfinished requirement.
+
+ASCII decoding, envelopes, schema decoding, reference resolution, validation and
+serialization remain distinct responsibilities, introduced only as packets use
+them. Binary DXF remains unsupported with an explicit diagnostic. The baseline
+edition is AC1018-era; the existing writer emits AC1027, whose coverage requires
+separate version evidence. DWG conversion remains a separate boundary.
+
+## Evidence and next action
+
+See qa/dxf-source-index.json for verified reference anchors and the scoped
+supplemental source. tests/dxf-section-reference.test.mjs covers malformed
+envelopes, transports, ordered unknown tags, bounded diagnostics and the actual
+desktop adapter's candidate boundary. Full renderer/native-open, independent
+reader and AutoCAD verification remain unexecuted.
+
+The integrated parser packet has a separate reviewed beta19 source identity.
+Application and installed qualification remain separate. Next, persist declared input DXF version through native reopen and
+transactions; after that, define bounded opaque custody and typed graph rules.
