@@ -84,11 +84,11 @@ for(const staged of [false,true])test('preexisting ticket lifecycle survives acc
   admission(e);
   assert.equal(core.commitEditorDocumentReplacement(e,ticket).code,staged?'DOCUMENT_GENERATION_STALE':'DXF_CUSTODY_INVALID');
   if(staged)assert.equal(core.commitEditorDocumentReplacement(e,ticket).code,'DXF_CUSTODY_INVALID');else ok(core.releaseEditorDocumentReplacement(e,ticket));
-  assert.equal(core.prepareEditorDocumentReplacement(e,clone(A)).code,'DXF_CUSTODY_INVALID');assert.equal(core.reserveEditorDocumentReplacement(e,clone(A)).code,'DXF_CUSTODY_INVALID');same(e,N);
+  for(const method of ['prepareEditorDocumentReplacement','reserveEditorDocumentReplacement']){const fresh=ok(core[method](e,clone(A)));ok(core.releaseEditorDocumentReplacement(e,fresh.reservation));}same(e,N);
 });
 
-test('constructor and readers are available while reserve remains separate',()=>{
-  const constructed=core.createEditor(clone(N));same(constructed,N);assert.equal(gen(constructed),0);assert.equal(constructed.canUndo,false);const e=make();assert.equal(core.reserveEditorDocumentReplacement(e,clone(N)).code,'DXF_CUSTODY_INVALID');
+test('constructor readers and staged reservation are available',()=>{
+  const constructed=core.createEditor(clone(N));same(constructed,N);assert.equal(gen(constructed),0);assert.equal(constructed.canUndo,false);const e=make();const staged=ok(core.reserveEditorDocumentReplacement(e,clone(N)));ok(core.releaseEditorDocumentReplacement(e,staged.reservation));
   admission(e);assert.equal(Reflect.ownKeys(e).length,96);assert.equal(e.getDXFCustodyStatus().mode,'preserved-only');assert.equal(e.recoverDXFOriginal().source,N.dxfCustody.capture.source);
 });
 

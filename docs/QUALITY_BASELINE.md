@@ -2,7 +2,7 @@
 
 Baseline commit: f37aba5ebe19f27088847cd8f983ecf5facf8eac, version1.36.0,
 origin https://github.com/MrOweItAll/linecraft-cad.git. Local ownership branch:
-codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current source candidate1.36.1-beta.41 (installed beta18). Exact local paths and
+codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current source candidate1.36.1-beta.42 (installed beta18). Exact local paths and
 checkpoint/installer hashes are in the private session report, outside this tree.
 
 The opening baseline observations and dated sections below retain their historical
@@ -1932,3 +1932,8 @@ Two neutral private-authority readers are specified in [custody readers](DXF-CUS
 ## Beta41 custody construction
 
 [Native-object construction and reopen](DXF-CUSTODY-CONSTRUCTOR.md) pass selected25-case frozen and274-case focused evidence. No desktop/native qualification claim follows from these source checks.
+
+
+## Beta42 custody reservation
+
+[Custody reservation and commit](DXF-CUSTODY-RESERVATION.md) complete the core staged lifecycle, with selected frozen48/48 and focused public282/282 evidence. Desktop import/save/reopen and separately named original-source recovery remain the active integration target. Source attachment and integrated readiness remain disabled.

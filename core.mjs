@@ -1265,7 +1265,7 @@ export function getEditorDocumentGeneration(editor) {
   return generation.value;
 }
 const exhaustedDocumentGeneration=()=>({ok:false,changed:false,code:'DOCUMENT_GENERATION_EXHAUSTED',message:'Document generation is exhausted.'});
-// Explicit preflight on ordinary editors: private identity and release-only slots.
+// Explicit preflight: private identity, release-only slots and staged commit authority.
 const editorDocumentPreparations=new WeakMap();
 const custodyCeilings=Object.freeze({maxNativeBytes:26214400,maxHistoryBytes:67108864,maxHistoryEntries:300});
 const custodyNativeFields=new Set(['format','entities','layers','currentLayer','viewport','textStyles','dimStyles','imageResources','rasterSettings','currentTextStyle','currentDimStyle','settings','blocks','workspace','camera3d','layouts','sheetSets','activeSpace','activeLayoutId','activeViewportId','paperViewport','ucs','architecture','dxfMetadata']);
@@ -3687,24 +3687,27 @@ export function createEditor(initialState = {}, options) {
   const prepareReplacement=(native,commitAuthority=false)=>{
       if(committing||commitAuthority&&ordinaryOperationDepth||preparing||preparationTicket||replacementsInProgress||transactionBefore!==null||pendingCut!==null||transactionIds.length||transformSources.length||extrusionSurfacePlans.length||copyBatches.length||editingSteps.length)return custodyRefusal('DXF_CUSTODY_BUSY');
       if(documentGeneration.value>=Number.MAX_SAFE_INTEGER)return exhaustedDocumentGeneration();
-      if(custodyAuthority)return custodyRefusal('DXF_CUSTODY_INVALID');
-      preparing=true;const startingEpoch=mutationEpoch;
+      preparing=true;const startingEpoch=mutationEpoch,startingGeneration=documentGeneration.value,startingAnchors=privateAnchors();
+      const stable=()=>startingEpoch===mutationEpoch&&startingGeneration===documentGeneration.value&&privateAnchors().every((value,i)=>value===startingAnchors[i]);
+      let initialGuard;
       try{
         const alias=Object.getOwnPropertyDescriptor(editor,'state');
-        if(!alias||!alias.enumerable||!Object.hasOwn(alias,'value')||alias.value!==state)return custodyRefusal('DXF_CUSTODY_INVALID');
+        if(!alias||!alias.enumerable||!Object.hasOwn(alias,'value')||alias.value!==exposedState)return custodyRefusal('DXF_CUSTODY_INVALID');
         // Read command descriptors without invoking getters, before candidate inspection.
         for(const key of ['command','commandPhase']){
           const d=Object.getOwnPropertyDescriptor(state,key);
           if(!d||!d.enumerable||!Object.hasOwn(d,'value'))return custodyRefusal('DXF_CUSTODY_INVALID');
           if(d.value!==null)return custodyRefusal('DXF_CUSTODY_BUSY');
         }
-        if(commitAuthority&&!publicationReady())return custodyRefusal('DXF_CUSTODY_INVALID');
+        if(commitAuthority&&!publicationReady(!!custodyAuthority))return custodyRefusal('DXF_CUSTODY_INVALID');
+        if(commitAuthority){initialGuard=captureDocumentGuard([editor,state,undoStack,redoStack,modelView]);if(!stable()||!matchesDocumentGuard(initialGuard)||!stable())return custodyRefusal('DXF_CUSTODY_INVALID');}
         const input=copyCustodyData(typeof native==='string'?JSON.parse(native):native);
+        if(commitAuthority&&(!stable()||!matchesDocumentGuard(initialGuard)||!stable()))return custodyRefusal('DXF_CUSTODY_INVALID');
         if(!input||typeof input!=='object'||Array.isArray(input))return custodyRefusal('DXF_CUSTODY_INVALID');
         let candidate,text;
-        if(!commitAuthority&&Object.hasOwn(input,'format')&&input.format==='Linecraft/3'){
-          // Validate a detached candidate only; this route never stages publication.
-          try{({native:candidate,text}=validateDXFNativeEnvelope(input,{maxNativeBytes:custodyLimits.maxNativeBytes}));}
+        if(Object.hasOwn(input,'format')&&input.format==='Linecraft/3'){
+          // Both routes validate complete native custody; only reserve stages publication.
+          try{({native:candidate,text}=validateDXFNativeEnvelope(input,{maxNativeBytes:custodyLimits.maxNativeBytes}));if(commitAuthority&&sameNativeData(candidate,input)){candidate=input;text=JSON.stringify(candidate,null,2);}}
           catch(error){const code=Object.getOwnPropertyDescriptor(error,'code');return custodyRefusal(code&&Object.hasOwn(code,'value')&&code.value==='DXF_CUSTODY_NATIVE_LIMIT'?'DXF_CUSTODY_NATIVE_LIMIT':'DXF_CUSTODY_INVALID');}
         }else{
           if(Object.keys(input).some(key=>!custodyNativeFields.has(key)))return custodyRefusal('DXF_CUSTODY_INVALID');
@@ -3716,7 +3719,8 @@ export function createEditor(initialState = {}, options) {
         for(const entity of current.entities)if(entityScopes.has(entity.id)){const layoutId=entityScopes.get(entity.id);if(layoutId)entity.layoutId=layoutId;else delete entity.layoutId;}
         const history=copyCustodyData([undoStack,redoStack],true);
         if(history[0].length+history[1].length+1>custodyLimits.maxHistoryEntries)return custodyRefusal('DXF_CUSTODY_HISTORY_LIMIT');
-        const beforeNative=documentEnvelope(documentSnapshot(current),view,current);
+        if(commitAuthority&&(!stable()||!matchesDocumentGuard(initialGuard)||!stable()))return custodyRefusal('DXF_CUSTODY_INVALID');
+        const beforeNative=custodyAuthority?clone(custodyAuthority.native):documentEnvelope(documentSnapshot(current),view,current);
         let bytes=2*(JSON.stringify(beforeNative).length+JSON.stringify(candidate).length);
         for(const entries of history)for(const entry of entries){bytes+=2*(JSON.stringify(entry.before).length+JSON.stringify(entry.after).length);if(bytes>custodyLimits.maxHistoryBytes)return custodyRefusal('DXF_CUSTODY_HISTORY_LIMIT');}
         if(bytes>custodyLimits.maxHistoryBytes)return custodyRefusal('DXF_CUSTODY_HISTORY_LIMIT');
@@ -3724,9 +3728,8 @@ export function createEditor(initialState = {}, options) {
           restorableNativeDocument(beforeNative);
           const entry={before:clone(beforeNative),after:clone(candidate),bytes:2*(JSON.stringify(beforeNative).length+JSON.stringify(candidate).length),documentReplacement:true};
           const plan=stagePublication(candidate,[...undoStack,entry],[],'Prepared document replacement committed.');
-          const guard=captureDocumentGuard([editor,state,undoStack,redoStack,modelView]),anchors=privateAnchors();
-          if(startingEpoch!==mutationEpoch||!publicationReady())return custodyRefusal('DXF_CUSTODY_INVALID');
-          stagedReplacement={plan,guard,anchors,epoch:mutationEpoch,generation:documentGeneration.value};
+          if(!stable()||!matchesDocumentGuard(initialGuard)||!publicationReady(plan.handover)||!stable())return custodyRefusal('DXF_CUSTODY_INVALID');
+          stagedReplacement={plan,guard:initialGuard,anchors:startingAnchors,epoch:startingEpoch,generation:startingGeneration};
         }
         preparationKind=commitAuthority?'commit':'release';preparationTicket=Object.freeze({});return {ok:true,changed:false,reservation:preparationTicket,text};
       }catch{return custodyRefusal('DXF_CUSTODY_INVALID');}
@@ -3742,7 +3745,7 @@ export function createEditor(initialState = {}, options) {
       try{
         if(ordinaryOperationDepth||preparing||committing||replacementsInProgress||!stable())return staleDocumentReservation();
         committing=true;
-        if(!matchesDocumentGuard(saved.guard)||!publicationReady()||!stable())return staleDocumentReservation();
+        if(!matchesDocumentGuard(saved.guard)||!publicationReady(saved.plan.handover)||!stable())return staleDocumentReservation();
         return replaceDocument(()=>publishDocument(saved.plan));
       }catch{return staleDocumentReservation();}
       finally{committing=false;}

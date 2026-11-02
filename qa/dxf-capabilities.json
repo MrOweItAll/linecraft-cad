@@ -1607,8 +1607,8 @@
   ],
   "nextReadyQueue": [
     {
-      "id": "LC-DXF-OPAQUE-CUSTODY-CONTRACT",
-      "scope": "Define independent bounded ordered source custody, typed handles/references, limits and refusal/rollback for unsafe edits/exports; freeze tests before implementation."
+      "id": "LC-DXF-DESKTOP-PRESERVED-WORKFLOW",
+      "scope": "Integrate desktop DXF acquisition/adoption, complete native dirty/save/reopen identity, paired recovery and separately named original-source recovery using completed core prerequisites. Attachment disabled until qualified."
     }
   ],
   "packet": {
@@ -1633,5 +1633,17 @@
     "version": "1.36.1-beta.32",
     "record": "docs/DXF-CAPTURE-VALIDATOR.md",
     "scope": "Explicit decoded-original structural capture validation only; native custody, graph admission and projection equivalence remain disabled/unverified."
+  },
+  "custodyCorePacket": {
+    "version": "1.36.1-beta.42",
+    "records": [
+      "docs/DXF-EXISTING-EDITOR-CUSTODY.md",
+      "docs/DXF-CUSTODY-READERS.md",
+      "docs/DXF-CUSTODY-CONSTRUCTOR.md",
+      "docs/DXF-CUSTODY-RESERVATION.md"
+    ],
+    "implementationReady": false,
+    "sourceAttachmentEnabled": false,
+    "scope": "Source-only private custody core; desktop/native workflow and full architecture qualification unfinished."
   }
 }

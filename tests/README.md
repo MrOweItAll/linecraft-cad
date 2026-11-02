@@ -586,3 +586,6 @@ refusal. Those originals remain preserved. Only those two public controls now
 expect complete release-only preparation, failed commit and rightful release;
 constructor/import/reserve refusal and native/generation/member/history assertions
 remain. This is the authorized API evolution, with no further runtime repair.
+
+
+Beta42 `dxf-custody-reservation.test.mjs` adds8 publication, callback and native-history controls. Frozen selected48-case evidence is retained privately; source-only results do not qualify desktop custody.

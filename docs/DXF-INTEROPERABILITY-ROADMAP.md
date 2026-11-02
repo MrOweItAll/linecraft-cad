@@ -199,7 +199,7 @@ compound sequences, opaque preservation and graph validation remain outside
 this packet. No AutoCAD, independent-reader, application, PDF, build or installed
 qualification follows from its focused parser/adapter checks.
 
-The next ready packet persists declared input version in the native document.
+At this historical beta19 checkpoint, the next packet was declared input-version persistence; beta20 completed that bounded source work. Current integration work is described in the beta42 entry below.
 Bounded source custody and safe opaque-reference editing require a separate
 contract after that metadata/persistence slice. Existing printing and context
 interaction requirements remain active.
@@ -347,4 +347,9 @@ new readers, source attachment/adoption, native recovery and full integration re
 
 ## Beta41 native custody construction
 
-[Constructor/reopen support](DXF-CUSTODY-CONSTRUCTOR.md) now preserves complete saved authority without fictional history. Reservation, complete persistence and renderer/main adoption remain next dependencies.
+[Constructor/reopen support](DXF-CUSTODY-CONSTRUCTOR.md) now preserves complete saved authority without fictional history. Beta42 completes reservation/commit; complete persistence and renderer/main adoption remain next dependencies.
+
+
+## Beta42 custody reservation
+
+[Custody reservation and commit](DXF-CUSTODY-RESERVATION.md) complete the core staged lifecycle, with selected frozen48/48 and focused public282/282 evidence. Desktop import/save/reopen and separately named original-source recovery remain the active integration target. Source attachment and integrated readiness remain disabled.

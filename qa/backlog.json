@@ -5766,7 +5766,7 @@
       "implementationSliceApproach": 1,
       "parentArchitectureApproachesUsed": 1,
       "maximumExistingParentApproaches": 2,
-      "next": "Implement constructor/reopen and complete reservation/commit prerequisites, then persistence and renderer/main adoption before source attachment.",
+      "next": "Core prerequisites complete through beta42; integrate coherent desktop import, complete save/reopen identity and original-source recovery.",
       "limits": "Core readers only; no original encoding-byte, faithful export, desktop recovery, attachment or native qualification claim."
     },
     {
@@ -5784,8 +5784,26 @@
       "implementationSliceApproach": 1,
       "parentArchitectureApproachesUsed": 1,
       "maximumExistingParentApproaches": 2,
-      "next": "Implement custody reservation/commit with handover-safe publication, then complete persistence and adoption.",
+      "next": "Core prerequisites complete through beta42; integrate coherent desktop import, complete save/reopen identity and original-source recovery.",
       "limits": "Native-object core construction only; no desktop persistence, source attachment, output or native qualification."
+    },
+    {
+      "id": "LC-DXF-CUSTODY-RESERVATION",
+      "parent": "LC-DXF-NATIVE-CUSTODY-CONTRACT",
+      "priority": 1,
+      "status": "Implemented source-only beta42",
+      "version": "1.36.1-beta.42",
+      "problem": "Stage and atomically commit complete native custody from ordinary or custody-current editors.",
+      "reference": "docs/DXF-CUSTODY-RESERVATION.md",
+      "tests": [
+        "tests/dxf-custody-reservation.test.mjs"
+      ],
+      "validation": "Frozen selected48/48 and focused public282/282 passed; exact final selected-source gate and committed-input verification recorded separately in private receipts.",
+      "implementationSliceApproach": 1,
+      "parentArchitectureApproachesUsed": 1,
+      "maximumExistingParentApproaches": 2,
+      "next": "Complete desktop import/adoption, full native dirty/save identity, paired recovery and separately named original-source recovery.",
+      "limits": "Core source lifecycle only; integrated readiness false and attachment disabled until desktop workflow qualifies."
     }
   ],
   "recommendationTriage": {

@@ -120,4 +120,9 @@ new readers, source attachment/adoption, native recovery and full integration re
 
 ## Beta41 native custody construction
 
-[Constructor/reopen support](DXF-CUSTODY-CONSTRUCTOR.md) now preserves complete saved authority without fictional history. Reservation, complete persistence and renderer/main adoption remain next dependencies.
+[Constructor/reopen support](DXF-CUSTODY-CONSTRUCTOR.md) now preserves complete saved authority without fictional history. Beta42 completes reservation/commit; complete persistence and renderer/main adoption remain next dependencies.
+
+
+## Beta42 custody reservation
+
+[Custody reservation and commit](DXF-CUSTODY-RESERVATION.md) complete the core staged lifecycle, with selected frozen48/48 and focused public282/282 evidence. Desktop import/save/reopen and separately named original-source recovery remain the active integration target. Source attachment and integrated readiness remain disabled.
