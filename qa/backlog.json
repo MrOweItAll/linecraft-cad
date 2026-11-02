@@ -5659,6 +5659,25 @@
       "maximumRepairApproaches": 2,
       "next": "Independent commit-authority lifecycle oracle: mutation epoch, descriptor ABA, bounded staged candidate and private publication before commit implementation.",
       "limits": "Release-only slot; no commit authority, renderer/main adoption, Linecraft/3, source attachment or native qualification."
+    },
+    {
+      "id": "LC-DXF-ORDINARY-REPLACEMENT-COMMIT",
+      "parent": "LC-DXF-NATIVE-CUSTODY-CONTRACT",
+      "priority": 1,
+      "status": "Implemented source-only beta35; exact selected-source gate required",
+      "version": "1.36.1-beta.35",
+      "problem": "Existing-editor replacement needs bounded staged authority and callback-safe reversible publication.",
+      "reference": "docs/DXF-EDITOR-COMMIT.md",
+      "tests": [
+        "tests/dxf-editor-commit.test.mjs",
+        "tests/dxf-commit-lifecycle.test.mjs",
+        "tests/dxf-commit-refinements.test.mjs"
+      ],
+      "validation": "Reviewed176=13pass163prerequisite; first runtime176/176. Independent9=1pass8reached failures; refined9/9. Final185 new cases bound by selected-source gate.",
+      "repairApproachesUsed": 1,
+      "maximumRepairApproaches": 2,
+      "next": "Review the smallest custody-envelope extension oracle against ordinary staged authority before attachment.",
+      "limits": "No renderer/main adoption, Linecraft/3, source attachment or native qualification."
     }
   ],
   "recommendationTriage": {

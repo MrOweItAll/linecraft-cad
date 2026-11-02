@@ -535,3 +535,10 @@ Beta34 adds `dxf-editor-preparation.test.mjs` (35 cases) and
 under `fixtures/editor-preparation`. Actual core preflight/release exercises fixed
 budgets, descriptor purity, history/ID preservation and private owner admission.
 No commit, Linecraft/3 or source attachment is implied.
+
+
+Beta35 adds `dxf-editor-commit.test.mjs` (9), `dxf-commit-lifecycle.test.mjs` (167),
+and `dxf-commit-refinements.test.mjs` (9), sharing immutable preparation literals
+and new `fixtures/editor-commit` inputs. Tests cover actual ordinary reserve/commit,
+full native history, all94 members, callback conflicts and descriptor preservation.
+No Linecraft/3, attachment, native or renderer/main qualification follows.

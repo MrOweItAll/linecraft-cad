@@ -1,0 +1,1955 @@
+{
+  "getTrimState": {
+    "kind": "method",
+    "name": "getTrimState",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "getTrimState",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "setTrimProjectionView": {
+    "kind": "method",
+    "name": "setTrimProjectionView",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "setTrimProjectionView",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "trimPick": {
+    "kind": "method",
+    "name": "trimPick",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "trimPick",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "trimFence": {
+    "kind": "method",
+    "name": "trimFence",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "trimFence",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "getScriptingLayerCapabilities": {
+    "kind": "method",
+    "name": "getScriptingLayerCapabilities",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "getScriptingLayerCapabilities",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "getScriptingLayoutCapabilities": {
+    "kind": "method",
+    "name": "getScriptingLayoutCapabilities",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "getScriptingLayoutCapabilities",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "getScriptingViewportCapabilities": {
+    "kind": "method",
+    "name": "getScriptingViewportCapabilities",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "getScriptingViewportCapabilities",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "getScriptingSheetSetCapabilities": {
+    "kind": "method",
+    "name": "getScriptingSheetSetCapabilities",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "getScriptingSheetSetCapabilities",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "getScriptingAnnotationStyleCapabilities": {
+    "kind": "method",
+    "name": "getScriptingAnnotationStyleCapabilities",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "getScriptingAnnotationStyleCapabilities",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "applyRevision": {
+    "kind": "method",
+    "name": "applyRevision",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "applyRevision",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "applyArchitecture": {
+    "kind": "method",
+    "name": "applyArchitecture",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "applyArchitecture",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "getArchitectureOwner": {
+    "kind": "method",
+    "name": "getArchitectureOwner",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "getArchitectureOwner",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "getArchitectureReport": {
+    "kind": "method",
+    "name": "getArchitectureReport",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "getArchitectureReport",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "addRoomSection": {
+    "kind": "method",
+    "name": "addRoomSection",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "addRoomSection",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "detachArchitectureSelection": {
+    "kind": "method",
+    "name": "detachArchitectureSelection",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "detachArchitectureSelection",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "execute": {
+    "kind": "method",
+    "name": "execute",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "execute",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "submitPoint": {
+    "kind": "method",
+    "name": "submitPoint",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "submitPoint",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "cancel": {
+    "kind": "method",
+    "name": "cancel",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "cancel",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "previewCommand": {
+    "kind": "method",
+    "name": "previewCommand",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "previewCommand",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "previewScalar": {
+    "kind": "method",
+    "name": "previewScalar",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "previewScalar",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "undo": {
+    "kind": "method",
+    "name": "undo",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "undo",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "redo": {
+    "kind": "method",
+    "name": "redo",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "redo",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "select": {
+    "kind": "method",
+    "name": "select",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "select",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "clearSelection": {
+    "kind": "method",
+    "name": "clearSelection",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "clearSelection",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "setStretchWindow": {
+    "kind": "method",
+    "name": "setStretchWindow",
+    "length": 2,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "setStretchWindow",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 2,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "submitObject": {
+    "kind": "method",
+    "name": "submitObject",
+    "length": 2,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "submitObject",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 2,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "previewObject": {
+    "kind": "method",
+    "name": "previewObject",
+    "length": 2,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "previewObject",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 2,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "submitText": {
+    "kind": "method",
+    "name": "submitText",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "submitText",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "updateDrawingSettings": {
+    "kind": "method",
+    "name": "updateDrawingSettings",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "updateDrawingSettings",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "updateDraftingSettings": {
+    "kind": "method",
+    "name": "updateDraftingSettings",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "updateDraftingSettings",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "updateTextStyle": {
+    "kind": "method",
+    "name": "updateTextStyle",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "updateTextStyle",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "updateDimensionStyle": {
+    "kind": "method",
+    "name": "updateDimensionStyle",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "updateDimensionStyle",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "setTextProperties": {
+    "kind": "method",
+    "name": "setTextProperties",
+    "length": 2,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "setTextProperties",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 2,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "setDimensionProperties": {
+    "kind": "method",
+    "name": "setDimensionProperties",
+    "length": 2,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "setDimensionProperties",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 2,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "setLeaderProperties": {
+    "kind": "method",
+    "name": "setLeaderProperties",
+    "length": 2,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "setLeaderProperties",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 2,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "setImageProperties": {
+    "kind": "method",
+    "name": "setImageProperties",
+    "length": 2,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "setImageProperties",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 2,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "updateRasterSettings": {
+    "kind": "method",
+    "name": "updateRasterSettings",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "updateRasterSettings",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "updateImageResource": {
+    "kind": "method",
+    "name": "updateImageResource",
+    "length": 2,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "updateImageResource",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 2,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "setAdvancedProperties": {
+    "kind": "method",
+    "name": "setAdvancedProperties",
+    "length": 2,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "setAdvancedProperties",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 2,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "getClipboard": {
+    "kind": "method",
+    "name": "getClipboard",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "getClipboard",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "getDXFImageAssets": {
+    "kind": "method",
+    "name": "getDXFImageAssets",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "getDXFImageAssets",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "setClipboard": {
+    "kind": "method",
+    "name": "setClipboard",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "setClipboard",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "copySelection": {
+    "kind": "method",
+    "name": "copySelection",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "copySelection",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "cutSelection": {
+    "kind": "method",
+    "name": "cutSelection",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "cutSelection",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "finishClipboardCut": {
+    "kind": "method",
+    "name": "finishClipboardCut",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "finishClipboardCut",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "deleteSelected": {
+    "kind": "method",
+    "name": "deleteSelected",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "deleteSelected",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "moveGrip": {
+    "kind": "method",
+    "name": "moveGrip",
+    "length": 3,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "moveGrip",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 3,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "setCircleRadius": {
+    "kind": "method",
+    "name": "setCircleRadius",
+    "length": 2,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "setCircleRadius",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 2,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "setSelectionProperties": {
+    "kind": "method",
+    "name": "setSelectionProperties",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "setSelectionProperties",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "addLayer": {
+    "kind": "method",
+    "name": "addLayer",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "addLayer",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "updateLayer": {
+    "kind": "method",
+    "name": "updateLayer",
+    "length": 2,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "updateLayer",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 2,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "renameLayer": {
+    "kind": "method",
+    "name": "renameLayer",
+    "length": 2,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "renameLayer",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 2,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "deleteLayer": {
+    "kind": "method",
+    "name": "deleteLayer",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "deleteLayer",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "setCurrentLayer": {
+    "kind": "method",
+    "name": "setCurrentLayer",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "setCurrentLayer",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "setViewSize": {
+    "kind": "method",
+    "name": "setViewSize",
+    "length": 2,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "setViewSize",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 2,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "getActiveEntities": {
+    "kind": "method",
+    "name": "getActiveEntities",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "getActiveEntities",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "getActiveObjects": {
+    "kind": "method",
+    "name": "getActiveObjects",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "getActiveObjects",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "getPaperObjects": {
+    "kind": "method",
+    "name": "getPaperObjects",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "getPaperObjects",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "getSelectionObjects": {
+    "kind": "method",
+    "name": "getSelectionObjects",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "getSelectionObjects",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "getModelEntities": {
+    "kind": "method",
+    "name": "getModelEntities",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "getModelEntities",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "getPaperEntities": {
+    "kind": "method",
+    "name": "getPaperEntities",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "getPaperEntities",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "getActiveViewport": {
+    "kind": "method",
+    "name": "getActiveViewport",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "getActiveViewport",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "getDrawingSettings": {
+    "kind": "method",
+    "name": "getDrawingSettings",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "getDrawingSettings",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "setPaperView": {
+    "kind": "method",
+    "name": "setPaperView",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "setPaperView",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "setSpace": {
+    "kind": "method",
+    "name": "setSpace",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "setSpace",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "listSheetSets": {
+    "kind": "method",
+    "name": "listSheetSets",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "listSheetSets",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "inspectSheetSet": {
+    "kind": "method",
+    "name": "inspectSheetSet",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "inspectSheetSet",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "resolveSheetSet": {
+    "kind": "method",
+    "name": "resolveSheetSet",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "resolveSheetSet",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "createSheetSet": {
+    "kind": "method",
+    "name": "createSheetSet",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "createSheetSet",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "updateSheetSet": {
+    "kind": "method",
+    "name": "updateSheetSet",
+    "length": 2,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "updateSheetSet",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 2,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "deleteSheetSet": {
+    "kind": "method",
+    "name": "deleteSheetSet",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "deleteSheetSet",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "addLayout": {
+    "kind": "method",
+    "name": "addLayout",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "addLayout",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "updateLayout": {
+    "kind": "method",
+    "name": "updateLayout",
+    "length": 2,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "updateLayout",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 2,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "deleteLayout": {
+    "kind": "method",
+    "name": "deleteLayout",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "deleteLayout",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "addViewport": {
+    "kind": "method",
+    "name": "addViewport",
+    "length": 2,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "addViewport",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 2,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "updateViewport": {
+    "kind": "method",
+    "name": "updateViewport",
+    "length": 3,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "updateViewport",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 3,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "deleteViewport": {
+    "kind": "method",
+    "name": "deleteViewport",
+    "length": 2,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "deleteViewport",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 2,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "freezeViewportLayer": {
+    "kind": "method",
+    "name": "freezeViewportLayer",
+    "length": 3,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "freezeViewportLayer",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 3,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "getConstructionPlane": {
+    "kind": "method",
+    "name": "getConstructionPlane",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "getConstructionPlane",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "submitFace": {
+    "kind": "method",
+    "name": "submitFace",
+    "length": 2,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "submitFace",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 2,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "setUCS": {
+    "kind": "method",
+    "name": "setUCS",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "setUCS",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "setUCSFromFace": {
+    "kind": "method",
+    "name": "setUCSFromFace",
+    "length": 2,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "setUCSFromFace",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 2,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "moveMeshVertices": {
+    "kind": "method",
+    "name": "moveMeshVertices",
+    "length": 3,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "moveMeshVertices",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 3,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "fitView": {
+    "kind": "method",
+    "name": "fitView",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "fitView",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "setWorkspace": {
+    "kind": "method",
+    "name": "setWorkspace",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "setWorkspace",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "set3DView": {
+    "kind": "method",
+    "name": "set3DView",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "set3DView",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "getModelView": {
+    "kind": "method",
+    "name": "getModelView",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "getModelView",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "serialize": {
+    "kind": "method",
+    "name": "serialize",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "serialize",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "importJSON": {
+    "kind": "method",
+    "name": "importJSON",
+    "length": 1,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "importJSON",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 1,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "exportDXF": {
+    "kind": "method",
+    "name": "exportDXF",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "exportDXF",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "getExportWarnings": {
+    "kind": "method",
+    "name": "getExportWarnings",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "getExportWarnings",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "canUndo": {
+    "kind": "getter",
+    "name": "get canUndo",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "get canUndo",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  },
+  "canRedo": {
+    "kind": "getter",
+    "name": "get canRedo",
+    "length": 0,
+    "ownKeys": [
+      "length",
+      "name"
+    ],
+    "nameDescriptor": {
+      "value": "get canRedo",
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    },
+    "lengthDescriptor": {
+      "value": 0,
+      "writable": false,
+      "enumerable": false,
+      "configurable": true
+    }
+  }
+}

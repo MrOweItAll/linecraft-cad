@@ -2,7 +2,7 @@
 
 Baseline commit: f37aba5ebe19f27088847cd8f983ecf5facf8eac, version1.36.0,
 origin https://github.com/MrOweItAll/linecraft-cad.git. Local ownership branch:
-codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current source candidate1.36.1-beta.34 (installed beta18). Exact local paths and
+codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current source candidate1.36.1-beta.35 (installed beta18). Exact local paths and
 checkpoint/installer hashes are in the private session report, outside this tree.
 
 The opening baseline observations and dated sections below retain their historical
@@ -1814,3 +1814,22 @@ and release ownership. The selected-source gate binds the exact final inputs.
 See DXF-EDITOR-PREPARATION.md. One coherent runtime approach used, one remains.
 No application/native/client/build/install qualification is added; installed beta18
 and consumed installation approvals remain unchanged. Full custody stays disabled.
+
+
+## Beta35: staged ordinary replacement authority
+
+Explicit reserveEditorDocumentReplacement and commitEditorDocumentReplacement add
+bounded one-use ordinary replacement authority. Existing prepare/release remains
+release-only. Private epoch and the full94-member operation matrix distinguish
+mutation entries, effectful reads and neutral observations; exact current guards
+cover descriptors, identity, history, allocators and views. Commit and tagged idle
+Undo/Redo stage all fallible work before publication, retain full native ordering
+and views, reject mediated callback conflicts and preserve history on refusal.
+
+Reviewed176 baseline=13pass163missing-reserve; first runtime176/176. Independent
+review added9 regressions:1pass8reached failures, then9/9 after focused refinement.
+The final source gate binds185 new cases. Original/strengthened failures and the
+accidental unchanged preexecution baseline repeat remain disclosed and preserved.
+See DXF-EDITOR-COMMIT.md. One coherent approach used, one remains. Only core runtime
+changes; renderer/main adoption, Linecraft/3, source attachment and full graph
+admission remain disabled. Installed beta18 and consumed approvals are unchanged.

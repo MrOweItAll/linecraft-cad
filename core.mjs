@@ -1320,6 +1320,65 @@ export function releaseEditorDocumentReplacement(editor,reservation){
   const owner=editorDocumentPreparations.get(editor);
   return owner?owner.release(reservation):custodyRefusal('DXF_CUSTODY_INVALID');
 }
+// Only the explicit reserve route creates staged commit authority.
+export function reserveEditorDocumentReplacement(editor,native){
+  const owner=editorDocumentPreparations.get(editor);
+  return owner?owner.reserve(native):custodyRefusal('DXF_CUSTODY_INVALID');
+}
+export function commitEditorDocumentReplacement(editor,reservation){
+  const owner=editorDocumentPreparations.get(editor);
+  return owner?owner.commit(reservation):custodyRefusal('DXF_CUSTODY_INVALID');
+}
+const staleDocumentReservation=()=>({ok:false,changed:false,code:'DOCUMENT_GENERATION_STALE',message:'Prepared document replacement is stale.'});
+const documentMutationMethods=new Set(["setTrimProjectionView","trimPick","trimFence","applyRevision","applyArchitecture","addRoomSection","detachArchitectureSelection","execute","submitPoint","setStretchWindow","submitObject","submitText","updateDrawingSettings","updateDraftingSettings","updateTextStyle","updateDimensionStyle","setTextProperties","setDimensionProperties","setLeaderProperties","setImageProperties","updateRasterSettings","updateImageResource","setAdvancedProperties","setClipboard","copySelection","cutSelection","finishClipboardCut","deleteSelected","moveGrip","setCircleRadius","setSelectionProperties","addLayer","updateLayer","renameLayer","deleteLayer","setCurrentLayer","createSheetSet","updateSheetSet","deleteSheetSet","addLayout","updateLayout","deleteLayout","addViewport","updateViewport","deleteViewport","freezeViewportLayer","submitFace","setUCS","setUCSFromFace","moveMeshVertices","select","clearSelection","setViewSize","cancel","setPaperView","setSpace","setWorkspace","set3DView","fitView","importJSON","undo","redo"]);
+// Descriptor identity, not serialization equality. Functions are identity leaves.
+function captureDocumentGuard(roots){
+  const pending=[...roots],seen=new WeakSet(),nodes=[];let properties=0;
+  for(let i=0;i<pending.length;i++){
+    const object=pending[i];if(!object||typeof object!=='object'||seen.has(object))continue;seen.add(object);
+    const keys=Reflect.ownKeys(object);properties+=keys.length;if(properties>6000100)throw Error('Guard exceeds admitted graph bounds.');
+    const descriptors=keys.map(key=>{
+      const d=Object.getOwnPropertyDescriptor(object,key);if(!d)throw Error('Unstable document descriptor.');
+      if(Object.hasOwn(d,'value')&&d.value&&typeof d.value==='object')pending.push(d.value);
+      return d;
+    });
+    nodes.push({object,prototype:Object.getPrototypeOf(object),extensible:Object.isExtensible(object),keys,descriptors});
+  }
+  return nodes;
+}
+function matchesDocumentGuard(nodes){
+  for(const n of nodes){
+    if(Object.getPrototypeOf(n.object)!==n.prototype||Object.isExtensible(n.object)!==n.extensible)return false;
+    const keys=Reflect.ownKeys(n.object);if(keys.length!==n.keys.length||keys.some((key,i)=>key!==n.keys[i]))return false;
+    for(let i=0;i<keys.length;i++){
+      const a=n.descriptors[i],b=Object.getOwnPropertyDescriptor(n.object,keys[i]);
+      if(!b||a.enumerable!==b.enumerable||a.configurable!==b.configurable||Object.hasOwn(a,'value')!==Object.hasOwn(b,'value'))return false;
+      if(Object.hasOwn(a,'value')?a.writable!==b.writable||!Object.is(a.value,b.value):a.get!==b.get||a.set!==b.set)return false;
+    }
+  }
+  return true;
+}
+// Ignore harmless object key order, but never erase fields or coerce values.
+function sameNativeData(a,b){
+  const pending=[[a,b]];
+  while(pending.length){
+    const [left,right]=pending.pop();if(left===right)continue;
+    if(!left||!right||typeof left!=='object'||typeof right!=='object'||Array.isArray(left)!==Array.isArray(right))return false;
+    const keys=Object.keys(left);if(keys.length!==Object.keys(right).length)return false;
+    for(const key of keys){if(!Object.hasOwn(right,key))return false;pending.push([left[key],right[key]]);}
+  }
+  return true;
+}
+function restorableNativeDocument(native){
+  const data=normalizeDocument(native);
+  const projected=documentEnvelope(documentSnapshot(data),{viewport:data.viewport,workspace:data.workspace,camera3d:data.camera3d},data);
+  if(!sameNativeData(projected,native))throw Error('Current native endpoint cannot be restored without loss.');
+  // The validated original ordering is retained; derived geometry stays generated.
+  for(const key of Object.keys(data))if(!['entities','layouts','architectureDerived'].includes(key)&&Object.hasOwn(native,key))data[key]=clone(native[key]);
+  data.layouts=native.layouts.map(layout=>({...clone(layout),entities:[]}));
+  data.entities=[...clone(native.entities),...native.layouts.flatMap(layout=>layout.entities.map(entity=>({...clone(entity),layoutId:layout.id}))),...data.architectureDerived.entities];
+  return data;
+}
 function documentSnapshot(state){
   const saved=clone({entities:state.entities.filter(entity=>!architecturalEntity(entity)),layers:state.layers,currentLayer:state.currentLayer,textStyles:state.textStyles,dimStyles:state.dimStyles,imageResources:state.imageResources,rasterSettings:state.rasterSettings,currentTextStyle:state.currentTextStyle,currentDimStyle:state.currentDimStyle,settings:state.settings,blocks:state.blocks,layouts:state.layouts,sheetSets:state.sheetSets,ucs:state.ucs,architecture:state.architecture,dxfMetadata:state.dxfMetadata});
   saved.rasterSettings=state.rasterSettings===undefined?undefined:clone(state.rasterSettings);return saved;
@@ -1783,6 +1842,8 @@ export function createEditor(initialState = {}, options) {
   const custodyLimits=captureCustodyLimits(options);
   const document = normalizeDocument(initialState);
   const documentGeneration={value:0};
+  let mutationEpoch={},ordinaryOperationDepth=0,stagedReplacement=null;
+  const invalidateReplacement=()=>{mutationEpoch={};stagedReplacement=null;};
   let replacementsInProgress=0;
   // Reserve capacity through caller callbacks; publish only successful generations.
   const replaceDocument=action=>{
@@ -1799,13 +1860,13 @@ export function createEditor(initialState = {}, options) {
   const applyActiveView=()=>{const view=state.layouts.find(layout=>layout.id===state.activeLayoutId)?.viewports.find(view=>view.id===state.activeViewportId);if(view){state.workspace=view.workspace;state.camera3d=clone(view.camera3d);}else if(state.activeSpace==='paper')state.workspace='2d';else if(!state.activeLayoutId){state.viewport=clone(modelView.viewport);state.workspace=modelView.workspace;state.camera3d=clone(modelView.camera3d);}};
   applyActiveView();
   let nextId = 1, transactionBefore = null, transactionIds = [], transformSources = [], extrusionSurfacePlans = [], copyBatches = [], editingSteps = [], clipboard = null, pendingCut = null;
-  const allocatedIds=new Set(document.entities.map(entity=>entity.id));
-  const allocatedLayoutIds=new Set([...document.layouts.map(layout=>layout.id),...document.sheetSets.flatMap(set=>set.entries.map(entry=>entry.layoutId))]),allocatedSheetSetIds=new Set(document.sheetSets.map(set=>set.id));
+  let allocatedIds=new Set(document.entities.map(entity=>entity.id));
+  let allocatedLayoutIds=new Set([...document.layouts.map(layout=>layout.id),...document.sheetSets.flatMap(set=>set.entries.map(entry=>entry.layoutId))]),allocatedSheetSetIds=new Set(document.sheetSets.map(set=>set.id));
   const reserveSheetIds=()=>{state.layouts.forEach(layout=>allocatedLayoutIds.add(layout.id));state.sheetSets.forEach(set=>{allocatedSheetSetIds.add(set.id);set.entries.forEach(entry=>allocatedLayoutIds.add(entry.layoutId));});};
-  const allocatedViewportIds=new Set(document.layouts.flatMap(layout=>layout.viewports.map(view=>view.id))),objectOrder=new Map();let nextObjectOrder=0;
-  const entityScopes=new Map();
-  const stampScopes=()=>{for(const entity of state.entities)if(entityScopes.has(entity.id)){const layoutId=entityScopes.get(entity.id);if(layoutId)entity.layoutId=layoutId;else delete entity.layoutId;entityScopes.delete(entity.id);}};
-  const undoStack = [], redoStack = [];
+  let allocatedViewportIds=new Set(document.layouts.flatMap(layout=>layout.viewports.map(view=>view.id))),objectOrder=new Map();let nextObjectOrder=0;
+  let entityScopes=new Map();
+  const stampScopes=()=>{for(const entity of state.entities)if(entityScopes.has(entity.id)){invalidateReplacement();const layoutId=entityScopes.get(entity.id);if(layoutId)entity.layoutId=layoutId;else delete entity.layoutId;entityScopes.delete(entity.id);}};
+  let undoStack = [], redoStack = [];
   const snapshot = () => {stampScopes();return documentSnapshot(state);};
   const layerOf = entity => state.layers.find(layer => layer.name === entity.layer);
   const activeContext=()=>({space:state.activeLayoutId?'paper':'model',layoutId:state.activeLayoutId,viewportId:state.activeViewportId});
@@ -1814,9 +1875,9 @@ export function createEditor(initialState = {}, options) {
   const selectable = entity => { const layer = layerOf(entity); return layer && visible(entity) && !layer.locked; };
   const editable = entity => selectable(entity)&&!architecturalEntity(entity);
   const viewportProxy=(view,layoutId)=>viewportAsObject(view,layoutId,{entityIds:allocatedIds,settings:state.settings});
-  const allObjects=()=>{stampScopes();const objects=[...state.entities,...state.layouts.flatMap(layout=>layout.viewports.map(view=>viewportProxy(view,layout.id)))];for(const object of objects)if(!objectOrder.has(object.id))objectOrder.set(object.id,nextObjectOrder++);return objects.sort((a,b)=>objectOrder.get(a.id)-objectOrder.get(b.id));};
+  const allObjects=()=>{stampScopes();const objects=[...state.entities,...state.layouts.flatMap(layout=>layout.viewports.map(view=>viewportProxy(view,layout.id)))];for(const object of objects)if(!objectOrder.has(object.id)){invalidateReplacement();objectOrder.set(object.id,nextObjectOrder++);}return objects.sort((a,b)=>objectOrder.get(a.id)-objectOrder.get(b.id));};
   const objectById=value=>{const objects=allObjects();return objects.find(object=>object.id===value)??objects.find(object=>object.type==='VIEWPORT'&&object.viewportId===value&&activeOwned(object));};
-  const validateSelection = () => {const objects=new Map(allObjects().map(object=>[object.id,object]));state.selectionIds=state.selectionIds.filter(id=>objects.has(id)&&selectable(objects.get(id)));};
+  const validateSelection = () => {const objects=new Map(allObjects().map(object=>[object.id,object]));invalidateReplacement();state.selectionIds=state.selectionIds.filter(id=>objects.has(id)&&selectable(objects.get(id)));};
   allObjects();
   const result = (ok, message, changed = false) => {
     stampScopes();
@@ -3084,6 +3145,7 @@ export function createEditor(initialState = {}, options) {
       if (state.command) return result(false, 'Finish or cancel the active command before undo.');
       if (!undoStack.length) return result(false, 'Nothing to undo.');
       return replaceDocument(()=>{
+        if(undoStack.at(-1).documentReplacement)return restoreReplacementEntry('undo');
         const entry = undoStack.pop();
         restore(entry.before); redoStack.push(entry); return result(true, 'Undo completed.', true);
       });
@@ -3092,6 +3154,7 @@ export function createEditor(initialState = {}, options) {
       if (state.command) return result(false, 'Finish or cancel the active command before redo.');
       if (!redoStack.length) return result(false, 'Nothing to redo.');
       return replaceDocument(()=>{
+        if(redoStack.at(-1).documentReplacement)return restoreReplacementEntry('redo');
         const entry = redoStack.pop();
         restore(entry.after); undoStack.push(entry); return result(true, 'Redo completed.', true);
       });
@@ -3441,12 +3504,53 @@ export function createEditor(initialState = {}, options) {
     },
     get canRedo() { return !state.command && redoStack.length > 0; },
   };
-  let preparing=false,preparationTicket=null;
-  editorDocumentPreparations.set(editor,{
-    prepare(native){
-      if(preparing||preparationTicket||replacementsInProgress||transactionBefore!==null||pendingCut!==null||transactionIds.length||transformSources.length||extrusionSurfacePlans.length||copyBatches.length||editingSteps.length)return custodyRefusal('DXF_CUSTODY_BUSY');
+  const publicationFields=[...Object.keys(document),'selectionIds','lastPoint','revision','message'];
+  const publicationReady=()=>{
+    const alias=Object.getOwnPropertyDescriptor(editor,'state');
+    if(!alias||!alias.enumerable||!Object.hasOwn(alias,'value')||alias.value!==state||!Object.isExtensible(state))return false;
+    for(const key of publicationFields){const d=Object.getOwnPropertyDescriptor(state,key);if(!d||!d.enumerable||!Object.hasOwn(d,'value')||!d.writable)return false;}
+    const revision=Object.getOwnPropertyDescriptor(state,'revision').value;
+    return Number.isSafeInteger(revision)&&revision>=0&&Number.isSafeInteger(revision+1);
+  };
+  const privateAnchors=()=>[modelView,undoStack,redoStack,allocatedIds,allocatedLayoutIds,allocatedSheetSetIds,allocatedViewportIds,objectOrder,nextObjectOrder,entityScopes,nextId,clipboard,transactionBefore,transactionIds,transformSources,extrusionSurfacePlans,copyBatches,editingSteps,pendingCut];
+  // Every allocation and fallible derivation is completed before publication.
+  const stagePublication=(native,nextUndo,nextRedo,message)=>{
+    const data=restorableNativeDocument(native),nextModel={viewport:clone(data.viewport),workspace:data.workspace,camera3d:clone(data.camera3d)};
+    const active=data.layouts.find(layout=>layout.id===data.activeLayoutId)?.viewports.find(view=>view.id===data.activeViewportId);
+    if(active){data.workspace=active.workspace;data.camera3d=clone(active.camera3d);}else if(data.activeSpace==='paper')data.workspace='2d';
+    const ids=new Set(allocatedIds),layouts=new Set(allocatedLayoutIds),sets=new Set(allocatedSheetSetIds),viewports=new Set(allocatedViewportIds),order=new Map(objectOrder);let nextOrder=nextObjectOrder;
+    data.entities.forEach(entity=>ids.add(entity.id));data.layouts.forEach(layout=>{layouts.add(layout.id);layout.viewports.forEach(view=>viewports.add(view.id));});
+    data.sheetSets.forEach(set=>{sets.add(set.id);set.entries.forEach(entry=>layouts.add(entry.layoutId));});
+    const objects=[...data.entities,...data.layouts.flatMap(layout=>layout.viewports.map(view=>viewportAsObject(view,layout.id,{entityIds:ids,settings:data.settings})))];
+    for(const object of objects)if(!order.has(object.id))order.set(object.id,nextOrder++);
+    return {fields:{...data,selectionIds:[],lastPoint:{x:0,y:0},revision:state.revision+1,message},modelView:nextModel,ids,layouts,sets,viewports,order,nextOrder,scopes:new Map(),undo:nextUndo,redo:nextRedo,epoch:{},response:{ok:true,message,changed:true}};
+  };
+  const publishDocument=plan=>{
+    Object.assign(state,plan.fields);modelView=plan.modelView;
+    allocatedIds=plan.ids;allocatedLayoutIds=plan.layouts;allocatedSheetSetIds=plan.sets;allocatedViewportIds=plan.viewports;
+    objectOrder=plan.order;nextObjectOrder=plan.nextOrder;entityScopes=plan.scopes;undoStack=plan.undo;redoStack=plan.redo;mutationEpoch=plan.epoch;stagedReplacement=null;
+    editorLayoutReservations.set(editor,allocatedLayoutIds);editorSheetSetReservations.set(editor,allocatedSheetSetIds);
+    return plan.response;
+  };
+  const restoreReplacementEntry=direction=>{
+    const epoch=mutationEpoch,generation=documentGeneration.value,anchors=privateAnchors();
+    const stable=()=>epoch===mutationEpoch&&generation===documentGeneration.value&&privateAnchors().every((value,i)=>value===anchors[i]);
+    try{
+      if(!publicationReady())return custodyRefusal('DXF_CUSTODY_INVALID');
+      copyCustodyData(state,true);
+      if(!stable())return custodyRefusal('DXF_CUSTODY_INVALID');
+      const entry=(direction==='undo'?undoStack:redoStack).at(-1),native=copyCustodyData(entry[direction==='undo'?'before':'after']);
+      const nextUndo=direction==='undo'?undoStack.slice(0,-1):[...undoStack,entry],nextRedo=direction==='undo'?[...redoStack,entry]:redoStack.slice(0,-1);
+      const plan=stagePublication(native,nextUndo,nextRedo,direction==='undo'?'Undo completed.':'Redo completed.');
+      if(!publicationReady()||!stable())return custodyRefusal('DXF_CUSTODY_INVALID');
+      return publishDocument(plan);
+    }catch{return custodyRefusal('DXF_CUSTODY_INVALID');}
+  };
+  let preparing=false,committing=false,preparationTicket=null,preparationKind=null;
+  const prepareReplacement=(native,commitAuthority=false)=>{
+      if(committing||commitAuthority&&ordinaryOperationDepth||preparing||preparationTicket||replacementsInProgress||transactionBefore!==null||pendingCut!==null||transactionIds.length||transformSources.length||extrusionSurfacePlans.length||copyBatches.length||editingSteps.length)return custodyRefusal('DXF_CUSTODY_BUSY');
       if(documentGeneration.value>=Number.MAX_SAFE_INTEGER)return exhaustedDocumentGeneration();
-      preparing=true;
+      preparing=true;const startingEpoch=mutationEpoch;
       try{
         const alias=Object.getOwnPropertyDescriptor(editor,'state');
         if(!alias||!alias.enumerable||!Object.hasOwn(alias,'value')||alias.value!==state)return custodyRefusal('DXF_CUSTODY_INVALID');
@@ -3456,6 +3560,7 @@ export function createEditor(initialState = {}, options) {
           if(!d||!d.enumerable||!Object.hasOwn(d,'value'))return custodyRefusal('DXF_CUSTODY_INVALID');
           if(d.value!==null)return custodyRefusal('DXF_CUSTODY_BUSY');
         }
+        if(commitAuthority&&!publicationReady())return custodyRefusal('DXF_CUSTODY_INVALID');
         const input=copyCustodyData(typeof native==='string'?JSON.parse(native):native);
         if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(key=>!custodyNativeFields.has(key)))return custodyRefusal('DXF_CUSTODY_INVALID');
         const normalized=normalizeDocument(input),candidate=documentEnvelope(documentSnapshot(normalized),{viewport:normalized.viewport,workspace:normalized.workspace,camera3d:normalized.camera3d},normalized),text=JSON.stringify(candidate,null,2);
@@ -3464,18 +3569,60 @@ export function createEditor(initialState = {}, options) {
         for(const entity of current.entities)if(entityScopes.has(entity.id)){const layoutId=entityScopes.get(entity.id);if(layoutId)entity.layoutId=layoutId;else delete entity.layoutId;}
         const history=copyCustodyData([undoStack,redoStack],true);
         if(history[0].length+history[1].length+1>custodyLimits.maxHistoryEntries)return custodyRefusal('DXF_CUSTODY_HISTORY_LIMIT');
-        let bytes=2*(JSON.stringify(documentEnvelope(documentSnapshot(current),view,current)).length+JSON.stringify(candidate).length);
+        const beforeNative=documentEnvelope(documentSnapshot(current),view,current);
+        let bytes=2*(JSON.stringify(beforeNative).length+JSON.stringify(candidate).length);
         for(const entries of history)for(const entry of entries){bytes+=2*(JSON.stringify(entry.before).length+JSON.stringify(entry.after).length);if(bytes>custodyLimits.maxHistoryBytes)return custodyRefusal('DXF_CUSTODY_HISTORY_LIMIT');}
         if(bytes>custodyLimits.maxHistoryBytes)return custodyRefusal('DXF_CUSTODY_HISTORY_LIMIT');
-        preparationTicket=Object.freeze({});return {ok:true,changed:false,reservation:preparationTicket,text};
+        if(commitAuthority){
+          restorableNativeDocument(beforeNative);
+          const entry={before:clone(beforeNative),after:clone(candidate),bytes:2*(JSON.stringify(beforeNative).length+JSON.stringify(candidate).length),documentReplacement:true};
+          const plan=stagePublication(candidate,[...undoStack,entry],[],'Prepared document replacement committed.');
+          const guard=captureDocumentGuard([editor,state,undoStack,redoStack,modelView]),anchors=privateAnchors();
+          if(startingEpoch!==mutationEpoch||!publicationReady())return custodyRefusal('DXF_CUSTODY_INVALID');
+          stagedReplacement={plan,guard,anchors,epoch:mutationEpoch,generation:documentGeneration.value};
+        }
+        preparationKind=commitAuthority?'commit':'release';preparationTicket=Object.freeze({});return {ok:true,changed:false,reservation:preparationTicket,text};
       }catch{return custodyRefusal('DXF_CUSTODY_INVALID');}
       finally{preparing=false;}
+  };
+  editorDocumentPreparations.set(editor,{
+    prepare:native=>prepareReplacement(native),
+    reserve:native=>prepareReplacement(native,true),
+    commit(reservation){
+      if(!preparationTicket||reservation!==preparationTicket||preparationKind!=='commit')return custodyRefusal('DXF_CUSTODY_INVALID');
+      const saved=stagedReplacement;preparationTicket=null;preparationKind=null;stagedReplacement=null;
+      const stable=()=>saved&&saved.epoch===mutationEpoch&&saved.generation===documentGeneration.value&&privateAnchors().every((value,i)=>value===saved.anchors[i]);
+      try{
+        if(ordinaryOperationDepth||preparing||committing||replacementsInProgress||!stable())return staleDocumentReservation();
+        committing=true;
+        if(!matchesDocumentGuard(saved.guard)||!publicationReady()||!stable())return staleDocumentReservation();
+        return replaceDocument(()=>publishDocument(saved.plan));
+      }catch{return staleDocumentReservation();}
+      finally{committing=false;}
     },
     release(reservation){
       if(!preparationTicket||reservation!==preparationTicket)return custodyRefusal('DXF_CUSTODY_INVALID');
-      preparationTicket=null;return {ok:true,changed:false};
+      preparationTicket=null;preparationKind=null;stagedReplacement=null;return {ok:true,changed:false};
     }
   });
+  // Guard original entries before exposure, including retained method references.
+  for(const name of Reflect.ownKeys(editor)){
+    const descriptor=Object.getOwnPropertyDescriptor(editor,name);
+    if(typeof descriptor.value==='function'){
+      const original=descriptor.value;
+      const wrapped={[name](...args){
+        ordinaryOperationDepth++;if(documentMutationMethods.has(name))invalidateReplacement();
+        try{return original.apply(this,args);}finally{ordinaryOperationDepth--;}
+      }}[name];
+      Object.defineProperties(wrapped,{name:Object.getOwnPropertyDescriptor(original,'name'),length:Object.getOwnPropertyDescriptor(original,'length')});
+      Object.defineProperty(editor,name,{...descriptor,value:wrapped});
+    }else if(descriptor.get){
+      const original=descriptor.get;
+      const wrapped={[name](){ordinaryOperationDepth++;try{return original.call(this);}finally{ordinaryOperationDepth--;}}}[name];
+      Object.defineProperties(wrapped,{name:Object.getOwnPropertyDescriptor(original,'name'),length:Object.getOwnPropertyDescriptor(original,'length')});
+      Object.defineProperty(editor,name,{...descriptor,get:wrapped});
+    }
+  }
   editorDocumentGenerations.set(editor,documentGeneration);
   editorLayoutReservations.set(editor,allocatedLayoutIds);
   editorSheetSetReservations.set(editor,allocatedSheetSetIds);

@@ -15,12 +15,12 @@ It does not establish installed/upgrade or broader native qualification. Earlier
 automated checkpoint descriptions below do not include this later native session.
 
 ```
-npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.34.json
-npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.34.json
-npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.34.json
+npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.35.json
+npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.35.json
+npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.35.json
 ```
 
-The current beta34 source candidate adds explicit ordinary editor preparation. Its
+The current beta35 source candidate adds staged ordinary replacement authority. Its
 application/build/install commands require separate authorization.
 
 The authorized beta18 full candidate passed 82/82 once, and its one per-user
@@ -1788,3 +1788,22 @@ and release ownership. The selected-source gate binds the exact final inputs.
 See DXF-EDITOR-PREPARATION.md. One coherent runtime approach used, one remains.
 No application/native/client/build/install qualification is added; installed beta18
 and consumed installation approvals remain unchanged. Full custody stays disabled.
+
+
+## Beta35: staged ordinary replacement authority
+
+Explicit reserveEditorDocumentReplacement and commitEditorDocumentReplacement add
+bounded one-use ordinary replacement authority. Existing prepare/release remains
+release-only. Private epoch and the full94-member operation matrix distinguish
+mutation entries, effectful reads and neutral observations; exact current guards
+cover descriptors, identity, history, allocators and views. Commit and tagged idle
+Undo/Redo stage all fallible work before publication, retain full native ordering
+and views, reject mediated callback conflicts and preserve history on refusal.
+
+Reviewed176 baseline=13pass163missing-reserve; first runtime176/176. Independent
+review added9 regressions:1pass8reached failures, then9/9 after focused refinement.
+The final source gate binds185 new cases. Original/strengthened failures and the
+accidental unchanged preexecution baseline repeat remain disclosed and preserved.
+See DXF-EDITOR-COMMIT.md. One coherent approach used, one remains. Only core runtime
+changes; renderer/main adoption, Linecraft/3, source attachment and full graph
+admission remain disabled. Installed beta18 and consumed approvals are unchanged.
