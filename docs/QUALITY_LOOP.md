@@ -15,12 +15,12 @@ It does not establish installed/upgrade or broader native qualification. Earlier
 automated checkpoint descriptions below do not include this later native session.
 
 ```
-npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.40.json
-npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.40.json
-npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.40.json
+npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.41.json
+npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.41.json
+npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.41.json
 ```
 
-The current beta40 source candidate adds neutral custody status and decoded-original readers. Its
+The current beta41 source candidate adds direct native custody construction and reopen. Its
 application/build/install commands require separate authorization.
 
 The authorized beta18 full candidate passed 82/82 once, and its one per-user
@@ -1901,3 +1901,8 @@ qualification remain separate; installed beta18 and consumed approvals unchanged
 ## Beta40 custody readers
 
 See [custody readers](DXF-CUSTODY-READERS.md) for the neutral API, selected43-case frozen evidence, focused public compatibility checks and remaining desktop integration boundaries.
+
+
+## Beta41 native custody construction
+
+[Constructor and reopen](DXF-CUSTODY-CONSTRUCTOR.md) initialize private saved authority with generation zero and empty history. Desktop persistence and adoption remain separate.

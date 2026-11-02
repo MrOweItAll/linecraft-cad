@@ -20,6 +20,8 @@ const {loadManifest,verifySourcePaths,verifyArchiveNames}=require('../tools/sour
 const {manifest,manifestFile,candidate}=loadManifest(manifestOption);
 if(candidate)suites.push('tests/dxf-existing-editor-custody.test.mjs');
 if(candidate)suites.push('tests/dxf-custody-readers.test.mjs');
+if(candidate)suites.push('tests/dxf-custody-constructor.test.mjs');
+if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.40.json','docs/DXF-CUSTODY-CONSTRUCTOR.md');
 if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.39.json','docs/DXF-CUSTODY-READERS.md');
 if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.38.json','docs/DXF-EXISTING-EDITOR-CUSTODY.md');
 if(candidate)suites.push('tests/dxf-release-preflight.test.mjs','tests/dxf-release-preflight-format.test.mjs');

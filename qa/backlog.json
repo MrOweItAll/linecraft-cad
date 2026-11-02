@@ -5768,6 +5768,24 @@
       "maximumExistingParentApproaches": 2,
       "next": "Implement constructor/reopen and complete reservation/commit prerequisites, then persistence and renderer/main adoption before source attachment.",
       "limits": "Core readers only; no original encoding-byte, faithful export, desktop recovery, attachment or native qualification claim."
+    },
+    {
+      "id": "LC-DXF-CUSTODY-CONSTRUCTOR",
+      "parent": "LC-DXF-NATIVE-CUSTODY-CONTRACT",
+      "priority": 1,
+      "status": "Implemented source-only beta41; selected-source gate98/98 passed",
+      "version": "1.36.1-beta.41",
+      "problem": "Native reopen must establish complete private custody authority directly without import history or generation effects.",
+      "reference": "docs/DXF-CUSTODY-CONSTRUCTOR.md",
+      "tests": [
+        "tests/dxf-custody-constructor.test.mjs"
+      ],
+      "validation": "Selected frozen25/25 and focused public274/274 passed. Final selected-source gate98/98 passed with refined public constructor tests.",
+      "implementationSliceApproach": 1,
+      "parentArchitectureApproachesUsed": 1,
+      "maximumExistingParentApproaches": 2,
+      "next": "Implement custody reservation/commit with handover-safe publication, then complete persistence and adoption.",
+      "limits": "Native-object core construction only; no desktop persistence, source attachment, output or native qualification."
     }
   ],
   "recommendationTriage": {

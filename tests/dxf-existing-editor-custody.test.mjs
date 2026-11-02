@@ -87,8 +87,8 @@ for(const staged of [false,true])test('preexisting ticket lifecycle survives acc
   assert.equal(core.prepareEditorDocumentReplacement(e,clone(A)).code,'DXF_CUSTODY_INVALID');assert.equal(core.reserveEditorDocumentReplacement(e,clone(A)).code,'DXF_CUSTODY_INVALID');same(e,N);
 });
 
-test('constructor and reserve boundaries remain while custody readers are available',()=>{
-  assert.throws(()=>core.createEditor(clone(N)),/Unsupported drawing format/);const e=make();assert.equal(core.reserveEditorDocumentReplacement(e,clone(N)).code,'DXF_CUSTODY_INVALID');
+test('constructor and readers are available while reserve remains separate',()=>{
+  const constructed=core.createEditor(clone(N));same(constructed,N);assert.equal(gen(constructed),0);assert.equal(constructed.canUndo,false);const e=make();assert.equal(core.reserveEditorDocumentReplacement(e,clone(N)).code,'DXF_CUSTODY_INVALID');
   admission(e);assert.equal(Reflect.ownKeys(e).length,96);assert.equal(e.getDXFCustodyStatus().mode,'preserved-only');assert.equal(e.recoverDXFOriginal().source,N.dxfCustody.capture.source);
 });
 

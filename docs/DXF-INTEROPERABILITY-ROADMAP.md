@@ -343,3 +343,8 @@ new readers, source attachment/adoption, native recovery and full integration re
 ## Beta40 core custody readers
 
 [Custody status and decoded-original readers](DXF-CUSTODY-READERS.md) now expose private saved authority through two neutral core methods. Constructor, reservation, persistence, adoption and desktop output remain subsequent dependencies.
+
+
+## Beta41 native custody construction
+
+[Constructor/reopen support](DXF-CUSTODY-CONSTRUCTOR.md) now preserves complete saved authority without fictional history. Reservation, complete persistence and renderer/main adoption remain next dependencies.

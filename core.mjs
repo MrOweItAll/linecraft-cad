@@ -1888,7 +1888,16 @@ function writeDXF(document) {
 
 export function createEditor(initialState = {}, options) {
   const custodyLimits=captureCustodyLimits(options);
-  const document = normalizeDocument(initialState);
+  let initialCustody=null,custodyInput;
+  try{
+    if(initialState&&typeof initialState==='object'&&(Object.getOwnPropertyDescriptor(initialState,'format')?.value==='Linecraft/3'||Object.hasOwn(initialState,'dxfCustody')))custodyInput=copyCustodyData(initialState);
+  }catch{const error=new Error('Native DXF custody envelope is invalid.');error.name='DXFCustodyError';error.code='DXF_CUSTODY_INVALID';throw error;}
+  if(custodyInput){
+    const validated=validateDXFNativeEnvelope(custodyInput,{maxNativeBytes:custodyLimits.maxNativeBytes});
+    const native=sameNativeData(validated.native,custodyInput)?custodyInput:validated.native;
+    initialCustody={native,text:JSON.stringify(native,null,2)};
+  }
+  const document = initialCustody?restorableNativeDocument(initialCustody.native):normalizeDocument(initialState);
   const documentGeneration={value:0};
   let mutationEpoch={},ordinaryOperationDepth=0,stagedReplacement=null;
   const invalidateReplacement=()=>{mutationEpoch={};stagedReplacement=null;};
@@ -1904,7 +1913,7 @@ export function createEditor(initialState = {}, options) {
     ...document, command: null, commandPhase: null, commandData: {}, commandSelectionIds: [], commandPoints: [], prompt: 'Command:', selectionIds: [],
     history: [], message: '', revision: 0, clipboardRevision: 0, lastPoint: { x: 0, y: 0 }, canvasSize: { width: 1000, height: 700 },
   };
-  let custodyAuthority=null,exposedState=state;
+  let custodyAuthority=initialCustody,exposedState=state;
   const custodyReadOnly=()=>({ok:false,changed:false,code:'DXF_CUSTODY_READ_ONLY',message:'This drawing preserves original DXF source in read-only mode.'});
   const detached=value=>value===undefined?undefined:clone(value);
   const custodyFacade=root=>{
@@ -1915,6 +1924,7 @@ export function createEditor(initialState = {}, options) {
   let modelView={viewport:clone(state.viewport),workspace:state.workspace,camera3d:clone(state.camera3d)};
   const applyActiveView=()=>{const view=state.layouts.find(layout=>layout.id===state.activeLayoutId)?.viewports.find(view=>view.id===state.activeViewportId);if(view){state.workspace=view.workspace;state.camera3d=clone(view.camera3d);}else if(state.activeSpace==='paper')state.workspace='2d';else if(!state.activeLayoutId){state.viewport=clone(modelView.viewport);state.workspace=modelView.workspace;state.camera3d=clone(modelView.camera3d);}};
   applyActiveView();
+  if(custodyAuthority)exposedState=custodyFacade(state);
   let nextId = 1, transactionBefore = null, transactionIds = [], transformSources = [], extrusionSurfacePlans = [], copyBatches = [], editingSteps = [], clipboard = null, pendingCut = null;
   let allocatedIds=new Set(document.entities.map(entity=>entity.id));
   let allocatedLayoutIds=new Set([...document.layouts.map(layout=>layout.id),...document.sheetSets.flatMap(set=>set.entries.map(entry=>entry.layoutId))]),allocatedSheetSetIds=new Set(document.sheetSets.map(set=>set.id));
@@ -2446,7 +2456,7 @@ export function createEditor(initialState = {}, options) {
   };
 
   const editor = {
-    state,
+    state:exposedState,
     getTrimState(){return{active:trimCommand(),mode:state.settings.trimExtendMode,quick:state.settings.trimExtendMode==='quick',project:state.settings.trimProject,edgeExtend:state.settings.trimEdgeExtend,phase:state.commandPhase,target:trimCommand()&&state.commandPhase==='target',selection:trimCommand()&&(state.commandPhase==='selection'||state.commandData.trimFenceBoundaries===true),erase:state.commandData.trimErase===true,allBoundaries:state.commandData.trimAll===true,automaticFence:state.commandData.quickFenceStart?clone(state.commandData.quickFenceStart):null,targetTypes:[...TRIM_TARGET_TYPES]};},
     setTrimProjectionView(view){try{trimProjection({project:'view',view});trimViewOverride={basis:{right:point3(view.right),up:point3(view.up)},context:trimViewContext()};return result(true,'Trim view projection synchronized.');}catch(error){return result(false,error.message);}},
     trimPick(rawPoint,options={}){try{if(!options||typeof options!=='object'||Array.isArray(options)||Object.keys(options).some(key=>!['extend','erase','entityId'].includes(key))||['extend','erase'].some(key=>options[key]!==undefined&&typeof options[key]!=='boolean')||options.entityId!==undefined&&typeof options.entityId!=='string')throw Error('Invalid trim pick options.');return applyTrimPick(rawPoint,options);}catch(error){return result(false,error.message);}},
@@ -3630,7 +3640,7 @@ export function createEditor(initialState = {}, options) {
       catch{return {generation,anchors,invalid:true};}
     }catch{return {invalid:true};}
   };
-  // Only existing-editor import can enter custody. Construction and reservation stay ordinary.
+  // Existing-editor import stages complete custody history; reservation remains separate.
   const importCustodyDocument=(input,boundary)=>{
     if(boundary?.refusal)return custodyRefusal(boundary.refusal);
     if(boundary?.invalid)return custodyRefusal('DXF_CUSTODY_INVALID');
