@@ -551,3 +551,18 @@ projection, detached results and unverified status. Editor /3 admission stays di
 
 The additional `dxf-envelope-own-fields.test.mjs` pins four inherited-essential
 field regressions with exact descriptor restoration in finally blocks.
+
+
+Beta37 selects `dxf-source-preparation.test.mjs` (84 cases) and fingerprints the
+complete independent `fixtures/source-preparation` literals and byte counts. It
+checks actual capture/import/validator composition controls, same-source metadata
+and projection, supported/unsupported separation, strict option descriptors and
+ceilings, static errors, native combined overflow and fully detached output.
+Original and strengthened prerequisite baselines remain private and immutable;
+the public suite uses only repository-relative synthetic fixtures. No native or
+current-editor /3 admission is exercised. See DXF-SOURCE-PREPARATION.md.
+
+Independent review adds three `dxf-preparation-option-names.test.mjs` cases for
+root/capture/custody own constructor, toString and __proto__ keys. All nine
+combinations must refuse with static LIMITS; ordinary Object prototype names
+never grant option authority. These augment the84-case composition suite.

@@ -18,6 +18,8 @@ auxiliaries.push('tests/fixtures/release-receipt-identity.json','tools/prepare-b
 auxiliaries.push('tools/observe-script-directory.ps1','tools/script-directory-observation.cjs','tests/fixtures/script-directory-observation.json','tests/script-directory-observer.test.ps1');
 const {loadManifest,verifySourcePaths,verifyArchiveNames}=require('../tools/source-manifest.cjs');
 const {manifest,manifestFile,candidate}=loadManifest(manifestOption);
+if(candidate)suites.push('tests/dxf-source-preparation.test.mjs','tests/dxf-preparation-option-names.test.mjs');
+if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.36.json','docs/DXF-SOURCE-PREPARATION.md','tests/fixtures/source-preparation/expected-native.json','tests/fixtures/source-preparation/expected-changed.json','tests/fixtures/source-preparation/expected-unknown.json','tests/fixtures/source-preparation/expected-missing.json','tests/fixtures/source-preparation/expected-opaque.json','tests/fixtures/source-preparation/expected-unsupported.json','tests/fixtures/source-preparation/EXPECTED-COUNTS.json');
 if(candidate)suites.push('tests/dxf-native-envelope.test.mjs','tests/dxf-envelope-own-fields.test.mjs');
 if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.35.json','docs/DXF-NATIVE-ENVELOPE.md','tests/fixtures/native-envelope/custody.json','tests/fixtures/native-envelope/declared-native.json','tests/fixtures/native-envelope/default-native.json','tests/fixtures/native-envelope/expected-budgets.json','tests/fixtures/native-envelope/rich-native.json');
 if(candidate)suites.push('tests/dxf-editor-commit.test.mjs','tests/dxf-commit-lifecycle.test.mjs','tests/dxf-commit-refinements.test.mjs');

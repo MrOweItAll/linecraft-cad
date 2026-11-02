@@ -2,7 +2,7 @@
 
 Baseline commit: f37aba5ebe19f27088847cd8f983ecf5facf8eac, version1.36.0,
 origin https://github.com/MrOweItAll/linecraft-cad.git. Local ownership branch:
-codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current source candidate1.36.1-beta.36 (installed beta18). Exact local paths and
+codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current source candidate1.36.1-beta.37 (installed beta18). Exact local paths and
 checkpoint/installer hashes are in the private session report, outside this tree.
 
 The opening baseline observations and dated sections below retain their historical
@@ -1864,3 +1864,28 @@ all three required own fields before reading them and constructs output authorit
 with own object-literal fields. All four targeted cases now pass; original failures
 and cleanup-protected prototype fixtures remain preserved. The final gate binds
 157 envelope cases. No ordinary normalization or editor route was changed.
+
+
+## Beta37: explicit detached DXF source preparation
+
+The importer now explicitly composes bounded decoded source capture, actual
+ordinary import normalization and pure native-envelope validation. Exact own-data
+tightening-only options precede source capture; capture/version validation precedes
+ordinary editor creation. The complete returned native object is detached and
+counts source, capture and projection toward the native UTF8 limit. Static errors
+contain no report or source payload. Ordinary import/export behavior is unchanged.
+
+The reviewed final84 baseline had11controls and73missing-export prerequisites;
+first runtime passed84/84. Earlier68/72/84 baselines and the intrinsic Error.stack
+observer correction are retained. Complete literals include Unicode, versions,
+opaque-only changes, unsupported RAY beside supported LINE, exact limits and a
+capture-admissible combined native overflow. See DXF-SOURCE-PREPARATION.md and the
+matching selected-source gate receipt. One coherent approach used, one remains.
+Only importer runtime changes;60runtime/12resources remain. No editor /3 admission,
+attachment, recovery/adoption, graph or native/client qualification. Installed
+beta18 and all consumed approvals remain unchanged.
+
+Independent review adds three `dxf-preparation-option-names.test.mjs` cases for
+root/capture/custody own constructor, toString and __proto__ keys. All nine
+combinations must refuse with static LIMITS; ordinary Object prototype names
+never grant option authority. These augment the84-case composition suite.

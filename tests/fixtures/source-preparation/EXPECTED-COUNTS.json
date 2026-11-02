@@ -1,0 +1,16 @@
+{
+  "sourceUTF8": 280,
+  "sourceUTF16": 276,
+  "pairs": 20,
+  "sections": 3,
+  "nativePrettyUTF8": 7027,
+  "nativePrettyUTF16": 7023,
+  "nativeTextSHA256": "efa0dcb58f07861993bc7eeb968f6fbbcf89b718090e4154e59cf78a2420163a",
+  "largeSourceUTF8": 3300063,
+  "largePairs": 60009,
+  "largeSections": 1,
+  "largeNativePrettyUTF8": 29508346,
+  "largeSourceSHA256": "28d6ea0ef01631d6dd8ffceb4605fa4a3fc8cd78947234fa1e8aaf116db1563a",
+  "largeNativeTextSHA256": "1d692954af8318646520fd7c98c6f6268461be92e5e307945fe73d733abf3807",
+  "productionNativeCeiling": 26214400
+}

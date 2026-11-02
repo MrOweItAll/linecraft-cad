@@ -5695,6 +5695,24 @@
       "maximumRepairApproaches": 2,
       "next": "Review exact existing-editor custody operation policy and state-alias guard oracle before any attachment.",
       "limits": "Pure validation only; no editor /3 admission, source attachment, recovery/adoption or native qualification."
+    },
+    {
+      "id": "LC-DXF-SOURCE-PREPARATION",
+      "parent": "LC-DXF-NATIVE-CUSTODY-CONTRACT",
+      "priority": 1,
+      "status": "Implemented source-only beta37; exact selected-source gate required",
+      "version": "1.36.1-beta.37",
+      "problem": "A complete native custody candidate needs bounded composition of one decoded source and its actual ordinary projection before any editor admission.",
+      "reference": "docs/DXF-SOURCE-PREPARATION.md",
+      "tests": [
+        "tests/dxf-source-preparation.test.mjs",
+        "tests/dxf-preparation-option-names.test.mjs"
+      ],
+      "validation": "Final84 baseline11controls/73missing-export prerequisites; first runtime84/84. Original68/72 and reviewed84 observer failures retained. Independent review adds3 inherited-name option cases; final87 cases are selected by the source gate.",
+      "repairApproachesUsed": 1,
+      "maximumRepairApproaches": 2,
+      "next": "Review remaining genuine-editor custody operation policy, history and recovery prerequisites before any integrated attachment.",
+      "limits": "Explicit preparation only; no current-editor /3 admission, source attachment, renderer/main adoption, checkpoint repair or native qualification."
     }
   ],
   "recommendationTriage": {

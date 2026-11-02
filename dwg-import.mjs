@@ -1,6 +1,6 @@
 import {parseDXF} from './dxf-source.mjs';
 /* Original bounded ASCII DXF importer. DWG decoding is performed separately by GNU LibreDWG. */
-import {createEditor as defaultCreateEditor,textLayout,triangulatePolygon,parseRichText,canonicalFontFamily,modelUnitMillimeters} from './core.mjs';
+import {createEditor as defaultCreateEditor,textLayout,triangulatePolygon,parseRichText,canonicalFontFamily,modelUnitMillimeters,validateDXFNativeEnvelope} from './core.mjs';
 import {validateEllipse,validateSpline} from './advanced-geometry.mjs';
 
 const MAX_BYTES=50*1024*1024,MAX_RECORDS=1000000,MAX_ENTITIES=100000,MAX_WORK_UNITS=1000000;
@@ -49,6 +49,61 @@ export function readDXF(source){
 /** Explicit decoded-source capture only; not native custody or an export fallback. */
 export function captureDXFSource(source,limits){
   return parseDXF(source,true,limits).capture;
+}
+
+/** Explicit detached source/projection composition; never admits custody into an editor. */
+export function prepareDXFNativeCustody(source,options){
+  const fail=code=>{
+    const messages={DXF_CUSTODY_INVALID:'Native DXF custody envelope is invalid.',DXF_CUSTODY_LIMITS:'Native DXF custody envelope limits are invalid.',DXF_CUSTODY_NATIVE_LIMIT:'Native DXF custody envelope exceeds its byte limit.'};
+    const error=new Error(messages[code]);error.name='DXFCustodyError';error.code=code;throw error;
+  };
+  const captureLimits={maxBytes:4194304,maxPairs:65536,maxSections:4096};
+  const custodyLimits={maxNativeBytes:26214400,maxHistoryBytes:67108864,maxHistoryEntries:300};
+  // Only two records of known numeric leaves are accepted. Never read a getter,
+  // coerce a caller value, or forward caller importer/editor options.
+  const fields=(value,allowed)=>{
+    if(!value||typeof value!=='object'||![Object.prototype,null].includes(Object.getPrototypeOf(value)))throw Error();
+    const keys=Reflect.ownKeys(value),result=Object.create(null);
+    if(keys.length>allowed.length)throw Error();
+    for(const key of keys){
+      if(typeof key!=='string'||!allowed.includes(key))throw Error();
+      const descriptor=Object.getOwnPropertyDescriptor(value,key);
+      if(!descriptor||!descriptor.enumerable||!Object.hasOwn(descriptor,'value'))throw Error();
+      result[key]=descriptor.value;
+    }
+    return result;
+  };
+  try{
+    if(options!==undefined){
+      const data=fields(options,['captureLimits','custodyLimits']);
+      for(const [key,bounds]of [['captureLimits',captureLimits],['custodyLimits',custodyLimits]]){
+        if(!Object.hasOwn(data,key))continue;
+        const limits=fields(data[key],Object.keys(bounds));
+        for(const name of Object.keys(limits)){
+          const value=limits[name];
+          if(!Number.isSafeInteger(value)||value<1||value>bounds[name])throw Error();
+          bounds[name]=value;
+        }
+      }
+    }
+  }catch{fail('DXF_CUSTODY_LIMITS');}
+  // Capture enforces the small source/pair/section and version bounds BEFORE
+  // the existing ordinary importer can construct or normalize any editor.
+  let capture,inputVersion,projection;
+  try{
+    const parsed=parseDXF(source,true,captureLimits);capture=parsed.capture;
+    inputVersion=parsed.header.$ACADVER?.find(([code])=>code===1)?.[1]??null;
+    projection=JSON.parse(importDXF(source).text);
+    if(projection.dxfMetadata?.inputVersion!==inputVersion)throw Error();
+  }catch{fail('DXF_CUSTODY_INVALID');}
+  const native={...projection,format:'Linecraft/3',dxfCustody:{format:'LinecraftDXFNativeCustody/1',mode:'preserved-only',inputVersion,capture}};
+  // History options are syntax-only here: this pure call owns no retained history.
+  try{
+    return validateDXFNativeEnvelope(native,{captureLimits,maxNativeBytes:custodyLimits.maxNativeBytes}).native;
+  }catch(error){
+    const code=Object.getOwnPropertyDescriptor(error,'code')?.value;
+    fail(code==='DXF_CUSTODY_NATIVE_LIMIT'?code:'DXF_CUSTODY_INVALID');
+  }
 }
 
 // Encoding ranges are observations, never permission to resolve or remap a value.

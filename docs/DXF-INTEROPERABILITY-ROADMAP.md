@@ -319,3 +319,10 @@ All prior APIs remain unchanged and full graph admission stays blocked. The next
 dependency is a concrete native source-custody integration contract covering
 normalization/snapshots/reopen, old-reader refusal, combined budget preflight,
 unsafe-operation/export refusal and recoverable originals before attachment.
+
+
+Beta37 adds the explicit [source-preparation boundary](DXF-SOURCE-PREPARATION.md):
+exact decoded capture and ordinary projection from one source, combined native
+limits and detached output. This is a prerequisite composition API only. Full
+database/custody attachment, editor /3 admission, typed graph admission and native
+qualification remain blocked or unverified as documented above.

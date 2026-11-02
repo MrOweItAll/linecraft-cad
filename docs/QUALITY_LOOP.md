@@ -15,12 +15,12 @@ It does not establish installed/upgrade or broader native qualification. Earlier
 automated checkpoint descriptions below do not include this later native session.
 
 ```
-npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.36.json
-npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.36.json
-npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.36.json
+npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.37.json
+npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.37.json
+npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.37.json
 ```
 
-The current beta36 source candidate adds pure native custody envelope validation. Its
+The current beta37 source candidate adds explicit detached DXF source preparation. Its
 application/build/install commands require separate authorization.
 
 The authorized beta18 full candidate passed 82/82 once, and its one per-user
@@ -1838,3 +1838,28 @@ all three required own fields before reading them and constructs output authorit
 with own object-literal fields. All four targeted cases now pass; original failures
 and cleanup-protected prototype fixtures remain preserved. The final gate binds
 157 envelope cases. No ordinary normalization or editor route was changed.
+
+
+## Beta37: explicit detached DXF source preparation
+
+The importer now explicitly composes bounded decoded source capture, actual
+ordinary import normalization and pure native-envelope validation. Exact own-data
+tightening-only options precede source capture; capture/version validation precedes
+ordinary editor creation. The complete returned native object is detached and
+counts source, capture and projection toward the native UTF8 limit. Static errors
+contain no report or source payload. Ordinary import/export behavior is unchanged.
+
+The reviewed final84 baseline had11controls and73missing-export prerequisites;
+first runtime passed84/84. Earlier68/72/84 baselines and the intrinsic Error.stack
+observer correction are retained. Complete literals include Unicode, versions,
+opaque-only changes, unsupported RAY beside supported LINE, exact limits and a
+capture-admissible combined native overflow. See DXF-SOURCE-PREPARATION.md and the
+matching selected-source gate receipt. One coherent approach used, one remains.
+Only importer runtime changes;60runtime/12resources remain. No editor /3 admission,
+attachment, recovery/adoption, graph or native/client qualification. Installed
+beta18 and all consumed approvals remain unchanged.
+
+Independent review adds three `dxf-preparation-option-names.test.mjs` cases for
+root/capture/custody own constructor, toString and __proto__ keys. All nine
+combinations must refuse with static LIMITS; ordinary Object prototype names
+never grant option authority. These augment the84-case composition suite.

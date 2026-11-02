@@ -92,3 +92,10 @@ parser API retaining the original string, every admitted pair and distinct
 section spans. Normal readDXF/import output and fixed writer remain unchanged.
 It provides no native opaque custody, typed-reference classification or export
 fallback. Native persistence and graph-safe editing remain future gated slices.
+
+
+Beta37 adds the explicit [source-preparation boundary](DXF-SOURCE-PREPARATION.md):
+exact decoded capture and ordinary projection from one source, combined native
+limits and detached output. This is a prerequisite composition API only. Full
+database/custody attachment, editor /3 admission, typed graph admission and native
+qualification remain blocked or unverified as documented above.
