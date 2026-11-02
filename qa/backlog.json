@@ -5750,6 +5750,24 @@
       "maximumRepairApproaches": 2,
       "next": "Separately scope status/original-reader and remaining attachment/adoption/recovery dependencies; integrated readiness remains false.",
       "limits": "Existing-editor import only. Constructor3, reserve3/commit3, fresh custody-current prepare/reserve, new readers, source attachment/renderer/main/IPC/native recovery remain excluded."
+    },
+    {
+      "id": "LC-DXF-CUSTODY-READERS",
+      "parent": "LC-DXF-NATIVE-CUSTODY-CONTRACT",
+      "priority": 1,
+      "status": "Implemented source-only beta40; selected-source gate97/97 passed",
+      "version": "1.36.1-beta.40",
+      "problem": "Expose custody status and exact decoded-original recovery without trusting public aliases or changing native/history/ticket state.",
+      "reference": "docs/DXF-CUSTODY-READERS.md",
+      "tests": [
+        "tests/dxf-custody-readers.test.mjs"
+      ],
+      "validation": "Frozen selected43/43 and focused public394/394 passed; final selected-source gate97/97 passed, including revised public regressions. Five API controls retain historical94 plus two readers.",
+      "implementationSliceApproach": 1,
+      "parentArchitectureApproachesUsed": 1,
+      "maximumExistingParentApproaches": 2,
+      "next": "Implement constructor/reopen and complete reservation/commit prerequisites, then persistence and renderer/main adoption before source attachment.",
+      "limits": "Core readers only; no original encoding-byte, faithful export, desktop recovery, attachment or native qualification claim."
     }
   ],
   "recommendationTriage": {

@@ -3533,6 +3533,12 @@ export function createEditor(initialState = {}, options) {
     setWorkspace(mode){if(!['2d','3d'].includes(mode))return result(false,'Workspace must be 2d or 3d.');if(state.activeSpace==='paper'&&mode==='3d')return result(false,'Paper geometry uses 2D sheet coordinates; choose a model viewport for 3D.');if(state.activeViewportId)return editor.updateViewport(state.activeLayoutId,state.activeViewportId,{workspace:mode});state.workspace=mode;return result(true,`${mode.toUpperCase()} workspace active.`);},
     set3DView(patch){try{if(!patch||typeof patch!=='object'||Array.isArray(patch)||Object.keys(patch).some(key=>!Object.hasOwn(DEFAULT_CAMERA3D,key)))throw new Error('Unsupported 3D view property.');const camera3d=normalizeCamera3D({...state.camera3d,...patch});if(state.activeViewportId)return editor.updateViewport(state.activeLayoutId,state.activeViewportId,{camera3d,modelCenter:camera3d.target},{navigation:true});state.camera3d=camera3d;return result(true,'3D view updated.');}catch(error){return result(false,error.message);}},
     getModelView(){return clone(state.activeLayoutId?modelView:{viewport:state.viewport,workspace:state.workspace,camera3d:state.camera3d});},
+    getDXFCustodyStatus(){const custody=custodyAuthority?.native.dxfCustody;return custody?{mode:'preserved-only',inputVersion:custody.inputVersion,projectionEquivalence:'unverified',graphAdmission:'blocked'}:null;},
+    recoverDXFOriginal(){
+      const custody=custodyAuthority?.native.dxfCustody;
+      if(!custody){const error=new Error('This drawing has no preserved DXF source.');error.name='DXFCustodyError';error.code='DXF_CUSTODY_ABSENT';throw error;}
+      return {format:'LinecraftRecoveredDXFSource/1',kind:'unmodified-decoded-original',inputVersion:custody.inputVersion,source:custody.capture.source};
+    },
     serialize() { if(custodyAuthority)return custodyAuthority.text;const data=snapshot(),view=editor.getModelView();return JSON.stringify(documentEnvelope(data,view,state),null,2); },
     importJSON(source) {
       return replaceDocument(()=>{

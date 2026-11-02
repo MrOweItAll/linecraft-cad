@@ -338,3 +338,8 @@ Beta39 adds bounded [existing-editor custody import and history](DXF-EXISTING-ED
 The core preserves validated complete native custody through import/Undo/Redo,
 with private authority and early operation guards. Constructor/reserve admission,
 new readers, source attachment/adoption, native recovery and full integration remain separate.
+
+
+## Beta40 core custody readers
+
+[Custody status and decoded-original readers](DXF-CUSTODY-READERS.md) now expose private saved authority through two neutral core methods. Constructor, reservation, persistence, adoption and desktop output remain subsequent dependencies.

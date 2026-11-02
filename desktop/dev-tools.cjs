@@ -19,6 +19,8 @@ auxiliaries.push('tools/observe-script-directory.ps1','tools/script-directory-ob
 const {loadManifest,verifySourcePaths,verifyArchiveNames}=require('../tools/source-manifest.cjs');
 const {manifest,manifestFile,candidate}=loadManifest(manifestOption);
 if(candidate)suites.push('tests/dxf-existing-editor-custody.test.mjs');
+if(candidate)suites.push('tests/dxf-custody-readers.test.mjs');
+if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.39.json','docs/DXF-CUSTODY-READERS.md');
 if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.38.json','docs/DXF-EXISTING-EDITOR-CUSTODY.md');
 if(candidate)suites.push('tests/dxf-release-preflight.test.mjs','tests/dxf-release-preflight-format.test.mjs');
 if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.37.json','docs/DXF-RELEASE-PREFLIGHT.md','tests/fixtures/release-preflight/assertions.mjs','tests/fixtures/release-preflight/history-literals.json','tests/fixtures/release-preflight/EXPECTED-BUDGETS.json','tests/fixtures/release-preflight/candidate.json','tests/fixtures/release-preflight/candidate-two.json','tests/fixtures/release-preflight/candidate-paper.json','tests/fixtures/release-preflight/candidate-active.json','tests/fixtures/release-preflight/candidate-sourceOnly.json');

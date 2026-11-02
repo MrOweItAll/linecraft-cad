@@ -15,12 +15,12 @@ It does not establish installed/upgrade or broader native qualification. Earlier
 automated checkpoint descriptions below do not include this later native session.
 
 ```
-npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.39.json
-npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.39.json
-npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.39.json
+npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.40.json
+npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.40.json
+npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.40.json
 ```
 
-The current beta39 source candidate adds bounded existing-editor custody import and history. Its
+The current beta40 source candidate adds neutral custody status and decoded-original readers. Its
 application/build/install commands require separate authorization.
 
 The authorized beta18 full candidate passed 82/82 once, and its one per-user
@@ -1896,3 +1896,8 @@ operation guards and conflict-safe candidate publication. See
 Selected frozen acceptance337/337 and focused public257/257 passed; source gate
 identity is recorded separately. App/build/install and integrated custody
 qualification remain separate; installed beta18 and consumed approvals unchanged.
+
+
+## Beta40 custody readers
+
+See [custody readers](DXF-CUSTODY-READERS.md) for the neutral API, selected43-case frozen evidence, focused public compatibility checks and remaining desktop integration boundaries.
