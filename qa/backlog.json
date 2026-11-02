@@ -5731,6 +5731,25 @@
       "maximumRepairApproaches": 2,
       "next": "Independently scope remaining genuine custody policy/history/adoption/recovery dependencies before integrated attachment.",
       "limits": "Release-only validation on ordinary current editor; no staged candidate, /3 admission, attachment, renderer/main or checkpoint repair. Parent custody runtime0/2 unchanged."
+    },
+    {
+      "id": "LC-DXF-CUSTODY-EXISTING-EDITOR-CORE-IMPLEMENTATION",
+      "parent": "LC-DXF-NATIVE-CUSTODY-CONTRACT",
+      "priority": 1,
+      "status": "Implemented source-only beta39; selected-source gate 96/96 passed",
+      "version": "1.36.1-beta.39",
+      "problem": "Existing-editor custody admission needs private saved native authority, detached exposure, full-native history and early operation/conflict guards together.",
+      "reference": "docs/DXF-EXISTING-EDITOR-CUSTODY.md",
+      "tests": [
+        "tests/dxf-existing-editor-custody.test.mjs",
+        "tests/dxf-native-envelope.test.mjs",
+        "tests/dxf-release-preflight.test.mjs"
+      ],
+      "validation": "Selected frozen existing-editor337/337; public257/257 including19 representative import/history/policy/budget/callback/ticket cases. Original ordering failure and four review-triggered failed cases preserved before corrections. Selected-source gate96/96 passed; source-level evidence only.",
+      "repairApproachesUsed": 1,
+      "maximumRepairApproaches": 2,
+      "next": "Separately scope status/original-reader and remaining attachment/adoption/recovery dependencies; integrated readiness remains false.",
+      "limits": "Existing-editor import only. Constructor3, reserve3/commit3, fresh custody-current prepare/reserve, new readers, source attachment/renderer/main/IPC/native recovery remain excluded."
     }
   ],
   "recommendationTriage": {

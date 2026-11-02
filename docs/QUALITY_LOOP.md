@@ -15,12 +15,12 @@ It does not establish installed/upgrade or broader native qualification. Earlier
 automated checkpoint descriptions below do not include this later native session.
 
 ```
-npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.38.json
-npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.38.json
-npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.38.json
+npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.39.json
+npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.39.json
+npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.39.json
 ```
 
-The current beta38 source candidate adds release-only custody candidate preflight. Its
+The current beta39 source candidate adds bounded existing-editor custody import and history. Its
 application/build/install commands require separate authorization.
 
 The authorized beta18 full candidate passed 82/82 once, and its one per-user
@@ -1885,3 +1885,14 @@ Only core runtime changes;60runtime/12resources remain. One coherent approach us
 one remains. Parent custody runtime0/2 and full implementation remain gated. No
 current-editor /3 admission, attachment, native/client qualification or renewed
 checkpoint repair authority; installed beta18 unchanged.
+
+
+## Beta39 existing-editor custody source unit
+
+Existing editors now admit validated Linecraft/3 data with private saved authority,
+detached public exposure, full-native tagged history, captured budgets, early
+operation guards and conflict-safe candidate publication. See
+[DXF-EXISTING-EDITOR-CUSTODY.md](DXF-EXISTING-EDITOR-CUSTODY.md).
+Selected frozen acceptance337/337 and focused public257/257 passed; source gate
+identity is recorded separately. App/build/install and integrated custody
+qualification remain separate; installed beta18 and consumed approvals unchanged.

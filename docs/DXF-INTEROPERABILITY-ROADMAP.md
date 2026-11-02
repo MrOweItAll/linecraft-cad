@@ -332,3 +332,9 @@ Beta38 adds [release-only custody candidate preflight](DXF-RELEASE-PREFLIGHT.md)
 on genuine ordinary editors with complete native and actual retained-history
 limits. It grants no staged candidate, current-editor /3 admission, attachment,
 editing/export or graph authority. Ordinary reservation/commit behavior remains.
+
+
+Beta39 adds bounded [existing-editor custody import and history](DXF-EXISTING-EDITOR-CUSTODY.md).
+The core preserves validated complete native custody through import/Undo/Redo,
+with private authority and early operation guards. Constructor/reserve admission,
+new readers, source attachment/adoption, native recovery and full integration remain separate.

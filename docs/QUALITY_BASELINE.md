@@ -2,7 +2,7 @@
 
 Baseline commit: f37aba5ebe19f27088847cd8f983ecf5facf8eac, version1.36.0,
 origin https://github.com/MrOweItAll/linecraft-cad.git. Local ownership branch:
-codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current source candidate1.36.1-beta.38 (installed beta18). Exact local paths and
+codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current source candidate1.36.1-beta.39 (installed beta18). Exact local paths and
 checkpoint/installer hashes are in the private session report, outside this tree.
 
 The opening baseline observations and dated sections below retain their historical
@@ -1911,3 +1911,14 @@ Only core runtime changes;60runtime/12resources remain. One coherent approach us
 one remains. Parent custody runtime0/2 and full implementation remain gated. No
 current-editor /3 admission, attachment, native/client qualification or renewed
 checkpoint repair authority; installed beta18 unchanged.
+
+
+## Beta39 existing-editor custody source unit
+
+Existing editors now admit validated Linecraft/3 data with private saved authority,
+detached public exposure, full-native tagged history, captured budgets, early
+operation guards and conflict-safe candidate publication. See
+[DXF-EXISTING-EDITOR-CUSTODY.md](DXF-EXISTING-EDITOR-CUSTODY.md).
+Selected frozen acceptance337/337 and focused public257/257 passed; source gate
+identity is recorded separately. App/build/install and integrated custody
+qualification remain separate; installed beta18 and consumed approvals unchanged.

@@ -1413,6 +1413,11 @@ function sameNativeData(a,b){
   return true;
 }
 function restorableNativeDocument(native){
+  if(native.format==='Linecraft/3'){
+    const validated=validateDXFNativeEnvelope(native).native;
+    const projection={...validated,format:validated.architecture==null?'Linecraft/1':'Linecraft/2'};delete projection.dxfCustody;
+    return restorableNativeDocument(projection);
+  }
   const data=normalizeDocument(native);
   const projected=documentEnvelope(documentSnapshot(data),{viewport:data.viewport,workspace:data.workspace,camera3d:data.camera3d},data);
   if(!sameNativeData(projected,native))throw Error('Current native endpoint cannot be restored without loss.');
@@ -1895,9 +1900,17 @@ export function createEditor(initialState = {}, options) {
     try{const response=action();if(response.ok)documentGeneration.value++;return response;}
     finally{replacementsInProgress--;}
   };
-  const state = {
+  let state = {
     ...document, command: null, commandPhase: null, commandData: {}, commandSelectionIds: [], commandPoints: [], prompt: 'Command:', selectionIds: [],
     history: [], message: '', revision: 0, clipboardRevision: 0, lastPoint: { x: 0, y: 0 }, canvasSize: { width: 1000, height: 700 },
+  };
+  let custodyAuthority=null,exposedState=state;
+  const custodyReadOnly=()=>({ok:false,changed:false,code:'DXF_CUSTODY_READ_ONLY',message:'This drawing preserves original DXF source in read-only mode.'});
+  const detached=value=>value===undefined?undefined:clone(value);
+  const custodyFacade=root=>{
+    const facade={};
+    for(const key of Object.keys(root))Object.defineProperty(facade,key,{enumerable:true,get:()=>detached(root[key])});
+    return Object.freeze(facade);
   };
   let modelView={viewport:clone(state.viewport),workspace:state.workspace,camera3d:clone(state.camera3d)};
   const applyActiveView=()=>{const view=state.layouts.find(layout=>layout.id===state.activeLayoutId)?.viewports.find(view=>view.id===state.activeViewportId);if(view){state.workspace=view.workspace;state.camera3d=clone(view.camera3d);}else if(state.activeSpace==='paper')state.workspace='2d';else if(!state.activeLayoutId){state.viewport=clone(modelView.viewport);state.workspace=modelView.workspace;state.camera3d=clone(modelView.camera3d);}};
@@ -3440,7 +3453,7 @@ export function createEditor(initialState = {}, options) {
     getActiveEntities(){stampScopes();return state.entities.filter(activeOwned);},
     getActiveObjects(){return allObjects().filter(activeOwned);},
     getPaperObjects(layoutId=state.activeLayoutId){return allObjects().filter(object=>object.layoutId===layoutId);},
-    getSelectionObjects(){validateSelection();const objects=new Map(allObjects().map(object=>[object.id,object]));return state.selectionIds.map(id=>objects.get(id));},
+    getSelectionObjects(){if(!custodyAuthority)validateSelection();const objects=new Map(allObjects().map(object=>[object.id,object]));return state.selectionIds.map(id=>objects.get(id)).filter(Boolean);},
     getModelEntities(){stampScopes();return state.entities.filter(entity=>!entity.layoutId);},
     getPaperEntities(layoutId=state.activeLayoutId){stampScopes();return state.entities.filter(entity=>entity.layoutId===layoutId);},
     getActiveViewport(){return state.layouts.find(layout=>layout.id===state.activeLayoutId)?.viewports.find(view=>view.id===state.activeViewportId)??null;},
@@ -3520,17 +3533,22 @@ export function createEditor(initialState = {}, options) {
     setWorkspace(mode){if(!['2d','3d'].includes(mode))return result(false,'Workspace must be 2d or 3d.');if(state.activeSpace==='paper'&&mode==='3d')return result(false,'Paper geometry uses 2D sheet coordinates; choose a model viewport for 3D.');if(state.activeViewportId)return editor.updateViewport(state.activeLayoutId,state.activeViewportId,{workspace:mode});state.workspace=mode;return result(true,`${mode.toUpperCase()} workspace active.`);},
     set3DView(patch){try{if(!patch||typeof patch!=='object'||Array.isArray(patch)||Object.keys(patch).some(key=>!Object.hasOwn(DEFAULT_CAMERA3D,key)))throw new Error('Unsupported 3D view property.');const camera3d=normalizeCamera3D({...state.camera3d,...patch});if(state.activeViewportId)return editor.updateViewport(state.activeLayoutId,state.activeViewportId,{camera3d,modelCenter:camera3d.target},{navigation:true});state.camera3d=camera3d;return result(true,'3D view updated.');}catch(error){return result(false,error.message);}},
     getModelView(){return clone(state.activeLayoutId?modelView:{viewport:state.viewport,workspace:state.workspace,camera3d:state.camera3d});},
-    serialize() { const data=snapshot(),view=editor.getModelView();return JSON.stringify(documentEnvelope(data,view,state),null,2); },
+    serialize() { if(custodyAuthority)return custodyAuthority.text;const data=snapshot(),view=editor.getModelView();return JSON.stringify(documentEnvelope(data,view,state),null,2); },
     importJSON(source) {
-      if (state.command) return result(false, 'Finish or cancel the active command before importing.');
       return replaceDocument(()=>{
       try {
-        const imported = normalizeDocument(typeof source === 'string' ? JSON.parse(source) : source);
+        const boundary=source&&typeof source==='object'?captureImportBoundary():null;
+        const input=typeof source==='string'?JSON.parse(source):source;
+        const format=input&&typeof input==='object'?Object.getOwnPropertyDescriptor(input,'format'):null;
+        const hasCustody=input&&typeof input==='object'&&Object.getOwnPropertyDescriptor(input,'dxfCustody');
+        if(custodyAuthority||hasCustody||format&&Object.hasOwn(format,'value')&&format.value==='Linecraft/3')return importCustodyDocument(input,boundary);
+        if (state.command) return result(false, 'Finish or cancel the active command before importing.');
+        const imported = normalizeDocument(input);
         imported.entities.forEach(entity=>allocatedIds.add(entity.id));
         const before = snapshot(); Object.assign(state, imported);reserveSheetIds(); state.selectionIds = []; state.lastPoint = { x: 0, y: 0 };
         modelView={viewport:clone(imported.viewport),workspace:imported.workspace,camera3d:clone(imported.camera3d)};applyActiveView();
         const changed = record(before); return result(true, `Loaded ${state.entities.length} objects.`, changed);
-      } catch (error) { return result(false, `Import rejected: ${error.message}`); }
+      } catch (error) { return custodyAuthority?custodyRefusal('DXF_CUSTODY_INVALID'):state.command?result(false,'Finish or cancel the active command before importing.'):result(false, `Import rejected: ${error.message}`); }
       });
     },
     exportDXF() {
@@ -3548,14 +3566,14 @@ export function createEditor(initialState = {}, options) {
     get canRedo() { return !state.command && redoStack.length > 0; },
   };
   const publicationFields=[...Object.keys(document),'selectionIds','lastPoint','revision','message'];
-  const publicationReady=()=>{
+  const publicationReady=(handover=false)=>{
     const alias=Object.getOwnPropertyDescriptor(editor,'state');
-    if(!alias||!alias.enumerable||!Object.hasOwn(alias,'value')||alias.value!==state||!Object.isExtensible(state))return false;
+    if(!alias||!alias.enumerable||!Object.hasOwn(alias,'value')||alias.value!==exposedState||handover&&!alias.writable||!Object.isExtensible(state))return false;
     for(const key of publicationFields){const d=Object.getOwnPropertyDescriptor(state,key);if(!d||!d.enumerable||!Object.hasOwn(d,'value')||!d.writable)return false;}
     const revision=Object.getOwnPropertyDescriptor(state,'revision').value;
     return Number.isSafeInteger(revision)&&revision>=0&&Number.isSafeInteger(revision+1);
   };
-  const privateAnchors=()=>[modelView,undoStack,redoStack,allocatedIds,allocatedLayoutIds,allocatedSheetSetIds,allocatedViewportIds,objectOrder,nextObjectOrder,entityScopes,nextId,clipboard,transactionBefore,transactionIds,transformSources,extrusionSurfacePlans,copyBatches,editingSteps,pendingCut];
+  const privateAnchors=()=>[state,exposedState,custodyAuthority,modelView,undoStack,redoStack,allocatedIds,allocatedLayoutIds,allocatedSheetSetIds,allocatedViewportIds,objectOrder,nextObjectOrder,entityScopes,nextId,clipboard,transactionBefore,transactionIds,transformSources,extrusionSurfacePlans,copyBatches,editingSteps,pendingCut];
   // Every allocation and fallible derivation is completed before publication.
   const stagePublication=(native,nextUndo,nextRedo,message)=>{
     const data=restorableNativeDocument(native),nextModel={viewport:clone(data.viewport),workspace:data.workspace,camera3d:clone(data.camera3d)};
@@ -3566,10 +3584,15 @@ export function createEditor(initialState = {}, options) {
     data.sheetSets.forEach(set=>{sets.add(set.id);set.entries.forEach(entry=>layouts.add(entry.layoutId));});
     const objects=[...data.entities,...data.layouts.flatMap(layout=>layout.viewports.map(view=>viewportAsObject(view,layout.id,{entityIds:ids,settings:data.settings})))];
     for(const object of objects)if(!order.has(object.id))order.set(object.id,nextOrder++);
-    return {fields:{...data,selectionIds:[],lastPoint:{x:0,y:0},revision:state.revision+1,message},modelView:nextModel,ids,layouts,sets,viewports,order,nextOrder,scopes:new Map(),undo:nextUndo,redo:nextRedo,epoch:{},response:{ok:true,message,changed:true}};
+    const nextCustody=native.format==='Linecraft/3'?{native:clone(native),text:JSON.stringify(native,null,2)}:null;
+    const fields={...data,selectionIds:[],lastPoint:{x:0,y:0},revision:state.revision+1,message};
+    const handover=!!(custodyAuthority||nextCustody),root=handover?Object.assign(copyCustodyData(state,true),fields):null;
+    const exposure=root?(nextCustody?custodyFacade(root):root):null;
+    return {fields,root,exposure,custody:nextCustody,handover,modelView:nextModel,ids,layouts,sets,viewports,order,nextOrder,scopes:new Map(),undo:nextUndo,redo:nextRedo,epoch:{},response:{ok:true,message,changed:true}};
   };
   const publishDocument=plan=>{
-    Object.assign(state,plan.fields);modelView=plan.modelView;
+    if(plan.handover){state=plan.root;exposedState=plan.exposure;editor.state=exposedState;}else Object.assign(state,plan.fields);
+    custodyAuthority=plan.custody;modelView=plan.modelView;
     allocatedIds=plan.ids;allocatedLayoutIds=plan.layouts;allocatedSheetSetIds=plan.sets;allocatedViewportIds=plan.viewports;
     objectOrder=plan.order;nextObjectOrder=plan.nextOrder;entityScopes=plan.scopes;undoStack=plan.undo;redoStack=plan.redo;mutationEpoch=plan.epoch;stagedReplacement=null;
     editorLayoutReservations.set(editor,allocatedLayoutIds);editorSheetSetReservations.set(editor,allocatedSheetSetIds);
@@ -3585,7 +3608,62 @@ export function createEditor(initialState = {}, options) {
       const entry=(direction==='undo'?undoStack:redoStack).at(-1),native=copyCustodyData(entry[direction==='undo'?'before':'after']);
       const nextUndo=direction==='undo'?undoStack.slice(0,-1):[...undoStack,entry],nextRedo=direction==='undo'?[...redoStack,entry]:redoStack.slice(0,-1);
       const plan=stagePublication(native,nextUndo,nextRedo,direction==='undo'?'Undo completed.':'Redo completed.');
-      if(!publicationReady()||!stable())return custodyRefusal('DXF_CUSTODY_INVALID');
+      if(!publicationReady(plan.handover)||!stable())return custodyRefusal('DXF_CUSTODY_INVALID');
+      return publishDocument(plan);
+    }catch{return custodyRefusal('DXF_CUSTODY_INVALID');}
+  };
+  // Root descriptor routing can itself invoke a proxy callback. Capture its boundary
+  // before inspecting the candidate; this is a bounded reflective observation.
+  const captureImportBoundary=()=>{
+    if(ordinaryOperationDepth>1||preparing||committing||replacementsInProgress>1||transactionBefore!==null||pendingCut!==null||transactionIds.length||transformSources.length||extrusionSurfacePlans.length||copyBatches.length||editingSteps.length)return {refusal:'DXF_CUSTODY_BUSY'};
+    try{
+      if(!publicationReady(true))return {refusal:'DXF_CUSTODY_INVALID'};
+      for(const key of ['command','commandPhase']){const d=Object.getOwnPropertyDescriptor(state,key);if(!d||!d.enumerable||!Object.hasOwn(d,'value'))return {refusal:'DXF_CUSTODY_INVALID'};if(d.value!==null)return {refusal:'DXF_CUSTODY_BUSY'};}
+      const generation=documentGeneration.value,anchors=privateAnchors();
+      try{return {generation,anchors,guard:captureDocumentGuard([editor,state,undoStack,redoStack,modelView])};}
+      catch{return {generation,anchors,invalid:true};}
+    }catch{return {invalid:true};}
+  };
+  // Only existing-editor import can enter custody. Construction and reservation stay ordinary.
+  const importCustodyDocument=(input,boundary)=>{
+    if(boundary?.refusal)return custodyRefusal(boundary.refusal);
+    if(boundary?.invalid)return custodyRefusal('DXF_CUSTODY_INVALID');
+    const generation=boundary?boundary.generation:documentGeneration.value,anchors=boundary?boundary.anchors:privateAnchors();
+    const stable=()=>generation===documentGeneration.value&&privateAnchors().every((value,i)=>value===anchors[i]);
+    try{
+      if(boundary&&(!stable()||!matchesDocumentGuard(boundary.guard)||!stable()))return staleDocumentReservation();
+      if(ordinaryOperationDepth>1||preparing||committing||replacementsInProgress>1||transactionBefore!==null||pendingCut!==null||transactionIds.length||transformSources.length||extrusionSurfacePlans.length||copyBatches.length||editingSteps.length)return custodyRefusal('DXF_CUSTODY_BUSY');
+      if(!publicationReady(true))return custodyRefusal('DXF_CUSTODY_INVALID');
+      for(const key of ['command','commandPhase']){
+        const d=Object.getOwnPropertyDescriptor(state,key);
+        if(!d||!d.enumerable||!Object.hasOwn(d,'value'))return custodyRefusal('DXF_CUSTODY_INVALID');
+        if(d.value!==null)return custodyRefusal('DXF_CUSTODY_BUSY');
+      }
+      const guard=boundary?boundary.guard:captureDocumentGuard([editor,state,undoStack,redoStack,modelView]);
+      if(!stable())return staleDocumentReservation();
+      const current=copyCustodyData(state,true),view=copyCustodyData(current.activeLayoutId?modelView:{viewport:current.viewport,workspace:current.workspace,camera3d:current.camera3d},true);
+      for(const entity of current.entities)if(entityScopes.has(entity.id)){const layoutId=entityScopes.get(entity.id);if(layoutId)entity.layoutId=layoutId;else delete entity.layoutId;}
+      const beforeNative=custodyAuthority?clone(custodyAuthority.native):documentEnvelope(documentSnapshot(current),view,current);
+      const history=copyCustodyData([undoStack,redoStack],true);
+      const copied=copyCustodyData(input);let candidate,text;
+      if(copied?.format==='Linecraft/3'||copied&&Object.hasOwn(copied,'dxfCustody')){
+        try{({native:candidate,text}=validateDXFNativeEnvelope(copied,{maxNativeBytes:custodyLimits.maxNativeBytes}));if(sameNativeData(candidate,copied)){candidate=copied;text=JSON.stringify(candidate,null,2);}}
+        catch(error){if(!stable()||!matchesDocumentGuard(guard))return staleDocumentReservation();return custodyRefusal(error.code==='DXF_CUSTODY_NATIVE_LIMIT'?'DXF_CUSTODY_NATIVE_LIMIT':'DXF_CUSTODY_INVALID');}
+      }else{
+        if(!copied||typeof copied!=='object'||Array.isArray(copied)||Object.keys(copied).some(key=>!custodyNativeFields.has(key)))return custodyRefusal('DXF_CUSTODY_INVALID');
+        const normalized=normalizeDocument(copied);candidate=documentEnvelope(documentSnapshot(normalized),{viewport:normalized.viewport,workspace:normalized.workspace,camera3d:normalized.camera3d},normalized);text=JSON.stringify(candidate,null,2);
+      }
+      if(!stable()||!matchesDocumentGuard(guard)||!stable())return staleDocumentReservation();
+      if(new TextEncoder().encode(text).length>custodyLimits.maxNativeBytes)return custodyRefusal('DXF_CUSTODY_NATIVE_LIMIT');
+      if(history[0].length+history[1].length+1>custodyLimits.maxHistoryEntries)return custodyRefusal('DXF_CUSTODY_HISTORY_LIMIT');
+      let bytes=2*(JSON.stringify(beforeNative).length+JSON.stringify(candidate).length);
+      for(const entries of history)for(const entry of entries){bytes+=2*(JSON.stringify(entry.before).length+JSON.stringify(entry.after).length);if(bytes>custodyLimits.maxHistoryBytes)return custodyRefusal('DXF_CUSTODY_HISTORY_LIMIT');}
+      if(bytes>custodyLimits.maxHistoryBytes)return custodyRefusal('DXF_CUSTODY_HISTORY_LIMIT');
+      restorableNativeDocument(beforeNative);
+      const entry={before:clone(beforeNative),after:clone(candidate),bytes:2*(JSON.stringify(beforeNative).length+JSON.stringify(candidate).length),documentReplacement:true};
+      const plan=stagePublication(candidate,[...undoStack,entry],[],`Loaded ${candidate.entities.length} objects.`);
+      if(!publicationReady(true))return custodyRefusal('DXF_CUSTODY_INVALID');
+      if(!stable()||!matchesDocumentGuard(guard)||!stable())return staleDocumentReservation();
       return publishDocument(plan);
     }catch{return custodyRefusal('DXF_CUSTODY_INVALID');}
   };
@@ -3593,6 +3671,7 @@ export function createEditor(initialState = {}, options) {
   const prepareReplacement=(native,commitAuthority=false)=>{
       if(committing||commitAuthority&&ordinaryOperationDepth||preparing||preparationTicket||replacementsInProgress||transactionBefore!==null||pendingCut!==null||transactionIds.length||transformSources.length||extrusionSurfacePlans.length||copyBatches.length||editingSteps.length)return custodyRefusal('DXF_CUSTODY_BUSY');
       if(documentGeneration.value>=Number.MAX_SAFE_INTEGER)return exhaustedDocumentGeneration();
+      if(custodyAuthority)return custodyRefusal('DXF_CUSTODY_INVALID');
       preparing=true;const startingEpoch=mutationEpoch;
       try{
         const alias=Object.getOwnPropertyDescriptor(editor,'state');
@@ -3657,14 +3736,22 @@ export function createEditor(initialState = {}, options) {
       preparationTicket=null;preparationKind=null;stagedReplacement=null;return {ok:true,changed:false};
     }
   });
+  const custodyUnsafeMethods=new Set(["setTrimProjectionView","trimPick","trimFence","applyRevision","applyArchitecture","addRoomSection","detachArchitectureSelection","execute","submitPoint","setStretchWindow","submitObject","submitText","updateDrawingSettings","updateDraftingSettings","updateTextStyle","updateDimensionStyle","setTextProperties","setDimensionProperties","setLeaderProperties","setImageProperties","updateRasterSettings","updateImageResource","setAdvancedProperties","getDXFImageAssets","setClipboard","copySelection","cutSelection","finishClipboardCut","deleteSelected","moveGrip","setCircleRadius","setSelectionProperties","addLayer","updateLayer","renameLayer","deleteLayer","setCurrentLayer","createSheetSet","updateSheetSet","deleteSheetSet","addLayout","updateLayout","deleteLayout","addViewport","updateViewport","deleteViewport","freezeViewportLayer","submitFace","setUCS","setUCSFromFace","moveMeshVertices","exportDXF"]);
+  const custodyReadMethods=new Set(["getTrimState","getScriptingLayerCapabilities","getScriptingLayoutCapabilities","getScriptingViewportCapabilities","getScriptingSheetSetCapabilities","getScriptingAnnotationStyleCapabilities","getArchitectureOwner","getArchitectureReport","getClipboard","getActiveEntities","getActiveObjects","getPaperObjects","getSelectionObjects","getModelEntities","getPaperEntities","getActiveViewport","getDrawingSettings","listSheetSets","inspectSheetSet","resolveSheetSet","getConstructionPlane","getModelView","serialize","getExportWarnings"]);
+  const retainedCustody=()=>[...undoStack,...redoStack].some(entry=>entry.documentReplacement&&(entry.before.format==='Linecraft/3'||entry.after.format==='Linecraft/3'));
   // Guard original entries before exposure, including retained method references.
   for(const name of Reflect.ownKeys(editor)){
     const descriptor=Object.getOwnPropertyDescriptor(editor,name);
     if(typeof descriptor.value==='function'){
       const original=descriptor.value;
       const wrapped={[name](...args){
+        if(custodyAuthority&&(custodyUnsafeMethods.has(name)||state.activeViewportId&&['setWorkspace','set3DView','fitView'].includes(name))||!custodyAuthority&&(name==='updateDraftingSettings'||name==='updateViewport'&&state.command)&&retainedCustody()){
+          if(name==='exportDXF'||name==='getDXFImageAssets'){const error=new Error(custodyReadOnly().message);error.name='DXFCustodyError';error.code='DXF_CUSTODY_READ_ONLY';throw error;}
+          return custodyReadOnly();
+        }
+        if(custodyAuthority&&['previewCommand','previewScalar','previewObject'].includes(name))return [];
         ordinaryOperationDepth++;if(documentMutationMethods.has(name))invalidateReplacement();
-        try{return original.apply(this,args);}finally{ordinaryOperationDepth--;}
+        try{const response=original.apply(this,args);return custodyAuthority&&custodyReadMethods.has(name)?detached(response):response;}finally{ordinaryOperationDepth--;}
       }}[name];
       Object.defineProperties(wrapped,{name:Object.getOwnPropertyDescriptor(original,'name'),length:Object.getOwnPropertyDescriptor(original,'length')});
       Object.defineProperty(editor,name,{...descriptor,value:wrapped});
