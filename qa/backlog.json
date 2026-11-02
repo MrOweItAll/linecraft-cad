@@ -5678,6 +5678,23 @@
       "maximumRepairApproaches": 2,
       "next": "Review the smallest custody-envelope extension oracle against ordinary staged authority before attachment.",
       "limits": "No renderer/main adoption, Linecraft/3, source attachment or native qualification."
+    },
+    {
+      "id": "LC-DXF-NATIVE-ENVELOPE-VALIDATOR",
+      "parent": "LC-DXF-NATIVE-CUSTODY-CONTRACT",
+      "priority": 1,
+      "status": "Implemented source-only beta36; exact selected-source gate required",
+      "version": "1.36.1-beta.36",
+      "problem": "Full custody envelopes require a pure acyclic validation boundary before any editor or renderer/main adoption.",
+      "reference": "docs/DXF-NATIVE-ENVELOPE.md",
+      "tests": [
+        "tests/dxf-native-envelope.test.mjs"
+      ],
+      "validation": "Original141=7pass134fail; strengthened150=7pass143prerequisites; reviewed152=8pass144; final153=9pass144missing export; first runtime153/153. Independent own-field4=0pass4reached failures then4/4; final157 cases bound by selected-source gate.",
+      "repairApproachesUsed": 1,
+      "maximumRepairApproaches": 2,
+      "next": "Review exact existing-editor custody operation policy and state-alias guard oracle before any attachment.",
+      "limits": "Pure validation only; no editor /3 admission, source attachment, recovery/adoption or native qualification."
     }
   ],
   "recommendationTriage": {

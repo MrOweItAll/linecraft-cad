@@ -1,0 +1,35 @@
+{
+  "nativeCeiling": 26214400,
+  "historyCeiling": 67108864,
+  "historyEntryCeiling": 300,
+  "baseNativePrettyUTF8": 3958,
+  "baseNativeCompactUTF16": 2424,
+  "ordinaryPrettyUTF8": 2642,
+  "ordinaryCompactUTF16": 1733,
+  "sourceUTF8": 47,
+  "sourceUTF16": 44,
+  "capturePrettyUTF8": 952,
+  "sourceJSONStringUTF8": 62,
+  "sourceJSONStringUTF16": 59,
+  "exactNativeIDLength": 26210444,
+  "exactNativeCompactUTF16": 26212866,
+  "historyBoundary": {
+    "beforeIDLength": 16777216,
+    "afterIDLength": 16773063,
+    "beforeCompactUTF16": 16778947,
+    "afterCompactUTF16": 16775485,
+    "beforePrettyUTF8": 16779856,
+    "afterPrettyUTF8": 16777019,
+    "chargeBytes": 67108864,
+    "oneCharacterOverChargeBytes": 67108866
+  },
+  "combined": {
+    "idLength": 20971520,
+    "commentQuotes": 3145728,
+    "sourceUTF8": 3145739,
+    "capturePrettyUTF8": 6291915,
+    "projectionPrettyUTF8": 20974160,
+    "nativePrettyUTF8": 27266315,
+    "nativeCompactUTF16": 27265127
+  }
+}

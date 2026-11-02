@@ -15,12 +15,12 @@ It does not establish installed/upgrade or broader native qualification. Earlier
 automated checkpoint descriptions below do not include this later native session.
 
 ```
-npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.35.json
-npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.35.json
-npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.35.json
+npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.36.json
+npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.36.json
+npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.36.json
 ```
 
-The current beta35 source candidate adds staged ordinary replacement authority. Its
+The current beta36 source candidate adds pure native custody envelope validation. Its
 application/build/install commands require separate authorization.
 
 The authorized beta18 full candidate passed 82/82 once, and its one per-user
@@ -1807,3 +1807,34 @@ accidental unchanged preexecution baseline repeat remain disclosed and preserved
 See DXF-EDITOR-COMMIT.md. One coherent approach used, one remains. Only core runtime
 changes; renderer/main adoption, Linecraft/3, source attachment and full graph
 admission remain disabled. Installed beta18 and consumed approvals are unchanged.
+
+
+## Beta36: pure native custody envelope validation
+
+The explicit core validateDXFNativeEnvelope validates detached Linecraft/3 native
+data and returns normalized native/text plus preserved-only, unverified, blocked
+status. It verifies exact essential capsule/metadata/source-version agreement,
+fresh capture spans, bounded own-data shapes and the complete normalized escaped
+UTF8 native25MiB limit. Existing ordinary normalization/defaults and full native
+views/architecture are reused; derived caches remain excluded. Unknown valid
+ACxxxx is preserved. A mismatched semantic projection remains explicitly unverified.
+
+Original141=7pass134fail; strengthened150=7pass143prerequisites; reviewed152
+=8pass144; final153=9pass144missing-export. First runtime153/153 passed. Frozen
+negative-zero, deep-detachment and error-payload controls strengthen the boundary.
+All baseline failures and preexecution fixture/checkpoint mistakes are retained.
+Only core runtime changes;60runtime/12resources remain. One coherent approach used,
+one remains. See DXF-NATIVE-ENVELOPE.md. Ordinary editor /3 admission, custody
+attachment, main/renderer adoption and full graph admission remain disabled.
+No app/native/build/install/client/converter qualification; installed beta18 unchanged.
+
+
+Independent own-field refinement: the initial validator read required root fields
+without an explicit own-presence test. A controlled inherited-property oracle froze
+four reached failures: missing own format could be accepted, missing capsule or
+metadata invoked inherited getters, and the valid own-field control encountered an
+inherited getter-only property during output assignment. The new boundary checks
+all three required own fields before reading them and constructs output authority
+with own object-literal fields. All four targeted cases now pass; original failures
+and cleanup-protected prototype fixtures remain preserved. The final gate binds
+157 envelope cases. No ordinary normalization or editor route was changed.

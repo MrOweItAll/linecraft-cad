@@ -18,6 +18,8 @@ auxiliaries.push('tests/fixtures/release-receipt-identity.json','tools/prepare-b
 auxiliaries.push('tools/observe-script-directory.ps1','tools/script-directory-observation.cjs','tests/fixtures/script-directory-observation.json','tests/script-directory-observer.test.ps1');
 const {loadManifest,verifySourcePaths,verifyArchiveNames}=require('../tools/source-manifest.cjs');
 const {manifest,manifestFile,candidate}=loadManifest(manifestOption);
+if(candidate)suites.push('tests/dxf-native-envelope.test.mjs','tests/dxf-envelope-own-fields.test.mjs');
+if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.35.json','docs/DXF-NATIVE-ENVELOPE.md','tests/fixtures/native-envelope/custody.json','tests/fixtures/native-envelope/declared-native.json','tests/fixtures/native-envelope/default-native.json','tests/fixtures/native-envelope/expected-budgets.json','tests/fixtures/native-envelope/rich-native.json');
 if(candidate)suites.push('tests/dxf-editor-commit.test.mjs','tests/dxf-commit-lifecycle.test.mjs','tests/dxf-commit-refinements.test.mjs');
 if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.34.json','docs/DXF-EDITOR-COMMIT.md','tests/fixtures/editor-commit/commit-operation-matrix.json','tests/fixtures/editor-commit/architectural-wall.json','tests/fixtures/editor-commit/full-native-views.json','tests/fixtures/editor-commit/editor-function-metadata.json');
 if(candidate)suites.push('tests/dxf-editor-preparation.test.mjs','tests/dxf-preparation-boundaries.test.mjs');

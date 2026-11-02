@@ -14,6 +14,7 @@ import {buildRoomSection} from './architecture/sections.mjs';
 import {physicalScale} from './architecture/units-adapter.mjs';
 import {TRIM_TARGET_TYPES,trimEntityGeometry,trimFenceHits,trimProjection,trimTargetDistance} from './trim-geometry.mjs';
 import {perpendicularSnapCandidates} from './object-snaps.mjs';
+import {validateDXFSourceCapture} from './dxf-source.mjs';
 export {roofBoundaryFromWalls} from './architecture/plan-topology.mjs';
 export {fromWorld as architectureWorldToLocal,toWorld as architectureLocalToWorld} from './architecture/units-adapter.mjs';
 const ARCHITECTURE_PREFIX='@architecture/';
@@ -1311,6 +1312,48 @@ function captureCustodyLimits(options){
   }catch{
     const error=new Error('Invalid fixed document preparation limits.');error.name='DXFCustodyError';error.code='DXF_CUSTODY_LIMITS';throw error;
   }
+}
+/** Pure full-envelope validation; no editor admission or custody attachment. */
+export function validateDXFNativeEnvelope(native,options){
+  const fail=code=>{
+    const messages={DXF_CUSTODY_INVALID:'Native DXF custody envelope is invalid.',DXF_CUSTODY_LIMITS:'Native DXF custody envelope limits are invalid.',DXF_CUSTODY_NATIVE_LIMIT:'Native DXF custody envelope exceeds its byte limit.'};
+    const error=new Error(messages[code]);error.name='DXFCustodyError';error.code=code;throw error;
+  };
+  let maxNativeBytes=custodyCeilings.maxNativeBytes,captureLimits;
+  try{
+    if(options!==undefined){
+      const data=copyCustodyData(options);
+      if(!data||typeof data!=='object'||Array.isArray(data)||Object.keys(data).some(key=>!['captureLimits','maxNativeBytes'].includes(key)))invalidCustodyData();
+      if(Object.hasOwn(data,'maxNativeBytes')){
+        if(!Number.isSafeInteger(data.maxNativeBytes)||data.maxNativeBytes<1||data.maxNativeBytes>custodyCeilings.maxNativeBytes)invalidCustodyData();
+        maxNativeBytes=data.maxNativeBytes;
+      }
+      if(Object.hasOwn(data,'captureLimits')){
+        captureLimits=data.captureLimits;
+        const ceilings={maxBytes:4194304,maxPairs:65536,maxSections:4096};
+        if(!captureLimits||typeof captureLimits!=='object'||Array.isArray(captureLimits))invalidCustodyData();
+        for(const key of Object.keys(captureLimits))if(!Object.hasOwn(ceilings,key)||!Number.isSafeInteger(captureLimits[key])||captureLimits[key]<1||captureLimits[key]>ceilings[key])invalidCustodyData();
+      }
+    }
+  }catch{fail('DXF_CUSTODY_LIMITS');}
+  let document,text,inputVersion;
+  try{
+    // Preserve numeric identity (including -0) until fresh capture comparison.
+    const input=copyCustodyData(typeof native==='string'?JSON.parse(native):native);
+    if(!input||typeof input!=='object'||Array.isArray(input)||!['format','dxfMetadata','dxfCustody'].every(key=>Object.hasOwn(input,key))||input.format!=='Linecraft/3'||Object.keys(input).some(key=>key!=='dxfCustody'&&!custodyNativeFields.has(key)))invalidCustodyData();
+    const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
+    const metadata=input.dxfMetadata,custody=input.dxfCustody;
+    if(!exact(metadata,['schemaVersion','inputVersion'])||metadata.schemaVersion!==1||!exact(custody,['format','mode','inputVersion','capture'])||custody.format!=='LinecraftDXFNativeCustody/1'||custody.mode!=='preserved-only')invalidCustodyData();
+    const fresh=validateDXFSourceCapture(custody.capture,captureLimits);inputVersion=fresh.inputVersion;
+    if(metadata.inputVersion!==inputVersion||custody.inputVersion!==inputVersion)invalidCustodyData();
+    const projection={...input,format:input.architecture==null?'Linecraft/1':'Linecraft/2'};delete projection.dxfCustody;
+    const normalized=normalizeDocument(projection);
+    document=documentEnvelope(documentSnapshot(normalized),{viewport:normalized.viewport,workspace:normalized.workspace,camera3d:normalized.camera3d},normalized);
+    document={...document,format:'Linecraft/3',dxfCustody:{format:'LinecraftDXFNativeCustody/1',mode:'preserved-only',inputVersion,capture:fresh.capture}};
+    text=JSON.stringify(document,null,2);
+  }catch{fail('DXF_CUSTODY_INVALID');}
+  if(new TextEncoder().encode(text).length>maxNativeBytes)fail('DXF_CUSTODY_NATIVE_LIMIT');
+  return{native:document,text,status:{mode:'preserved-only',inputVersion,projectionEquivalence:'unverified',graphAdmission:'blocked'}};
 }
 export function prepareEditorDocumentReplacement(editor,native){
   const owner=editorDocumentPreparations.get(editor);

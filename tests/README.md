@@ -542,3 +542,12 @@ and `dxf-commit-refinements.test.mjs` (9), sharing immutable preparation literal
 and new `fixtures/editor-commit` inputs. Tests cover actual ordinary reserve/commit,
 full native history, all94 members, callback conflicts and descriptor preservation.
 No Linecraft/3, attachment, native or renderer/main qualification follows.
+
+
+Beta36 adds `dxf-native-envelope.test.mjs` (153 cases) and independent synthetic
+`fixtures/native-envelope` literals. The pure core validator exercises exact essential
+authority, recursive descriptors, complete normalized UTF8 budgets, full native
+projection, detached results and unverified status. Editor /3 admission stays disabled.
+
+The additional `dxf-envelope-own-fields.test.mjs` pins four inherited-essential
+field regressions with exact descriptor restoration in finally blocks.
