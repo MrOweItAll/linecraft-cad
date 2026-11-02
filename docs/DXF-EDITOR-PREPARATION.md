@@ -1,5 +1,10 @@
 # Ordinary existing-editor preparation and release
 
+Current scope: beta38 extends only release-only `prepareEditorDocumentReplacement`
+to complete Linecraft/3 candidate validation on ordinary current editors; see
+[release-only custody preflight](DXF-RELEASE-PREFLIGHT.md). Constructor/import and
+commit reservations still refuse /3. The beta34 refusal account below is historical.
+
 This child implements only prepareEditorDocumentReplacement(editor,native) and
 releaseEditorDocumentReplacement(editor,ticket), as core module exports. The editor
 retains its exact 94 own members. No commit export or success stub is introduced.

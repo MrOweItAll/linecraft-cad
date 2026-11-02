@@ -566,3 +566,23 @@ Independent review adds three `dxf-preparation-option-names.test.mjs` cases for
 root/capture/custody own constructor, toString and __proto__ keys. All nine
 combinations must refuse with static LIMITS; ordinary Object prototype names
 never grant option authority. These augment the84-case composition suite.
+
+
+Beta38 selects `dxf-release-preflight.test.mjs` (85 cases) and fingerprints all
+eight `fixtures/release-preflight` inputs. Complete independent literals, genuine
+ordinary history/generation/IDs, exact native/history/entry budgets, release-only
+ticket lifecycles, detachment and negative /3 admission controls are source-only.
+The public suite changes only imports/fixture paths from the reviewed oracle;
+all assertions and immutable historical failures are preserved. See
+DXF-RELEASE-PREFLIGHT.md for private-quiescence and memory-evidence limits.
+
+An additional independent `dxf-release-preflight-format.test.mjs` control pins
+raw format-getter refusal without invocation before route classification. This
+is a regression guard for the new branch, not a newly reproduced historical defect.
+
+The first required gate stopped at17/18stages: the existing153-case pure-envelope
+suite had151passes and two historical controls still requiring valid /3 prepare
+refusal. Those originals remain preserved. Only those two public controls now
+expect complete release-only preparation, failed commit and rightful release;
+constructor/import/reserve refusal and native/generation/member/history assertions
+remain. This is the authorized API evolution, with no further runtime repair.

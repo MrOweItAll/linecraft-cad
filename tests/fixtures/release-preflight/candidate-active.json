@@ -1,0 +1,262 @@
+{
+  "format": "Linecraft/3",
+  "entities": [
+    {
+      "id": "e2",
+      "type": "LINE",
+      "layer": "0",
+      "start": {
+        "x": 0,
+        "y": 0
+      },
+      "end": {
+        "x": 51,
+        "y": 0
+      }
+    }
+  ],
+  "layers": [
+    {
+      "name": "0",
+      "color": "#e5e7eb",
+      "visible": true,
+      "locked": false,
+      "lineweight": 0.25,
+      "modelVisible": true,
+      "paperVisible": true,
+      "plot": true,
+      "linetype": "continuous"
+    }
+  ],
+  "currentLayer": "0",
+  "textStyles": [
+    {
+      "name": "Standard",
+      "fontFamily": "Arial",
+      "defaultHeight": 2.5,
+      "defaultRotation": 0,
+      "widthFactor": 1
+    }
+  ],
+  "dimStyles": [
+    {
+      "name": "Standard",
+      "textStyle": "Standard",
+      "textHeight": 2.5,
+      "arrowSize": 2.5,
+      "gap": 1,
+      "extensionOffset": 1,
+      "extensionOvershoot": 1.25,
+      "precision": 2,
+      "scale": 1,
+      "prefix": "",
+      "suffix": ""
+    }
+  ],
+  "currentTextStyle": "Standard",
+  "currentDimStyle": "Standard",
+  "settings": {
+    "units": "unitless",
+    "precision": 4,
+    "linearFormat": "decimal",
+    "fractionPrecision": 4,
+    "angularInputUnit": "degrees",
+    "angularFormat": "decimal-degrees",
+    "angularPrecision": 4,
+    "gridEnabled": true,
+    "snapEnabled": true,
+    "orthoEnabled": false,
+    "snapModes": [
+      "endpoint",
+      "midpoint",
+      "center",
+      "quadrant"
+    ],
+    "gridAdaptive": true,
+    "gridSpacing": 10,
+    "constructionElevation": 0,
+    "constructionPlane": "XY",
+    "trimExtendMode": "quick",
+    "trimProject": "ucs",
+    "trimEdgeExtend": false
+  },
+  "blocks": [],
+  "layouts": [
+    {
+      "id": "layout1",
+      "name": "Sheet",
+      "paper": {
+        "size": "A3",
+        "orientation": "landscape",
+        "widthMm": 420,
+        "heightMm": 297
+      },
+      "viewports": [
+        {
+          "id": "vp1",
+          "frame": {
+            "x": 10,
+            "y": 10,
+            "width": 100,
+            "height": 80
+          },
+          "modelCenter": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          },
+          "scaleDenominator": 100,
+          "locked": false,
+          "frozenLayers": [],
+          "workspace": "2d",
+          "camera3d": {
+            "target": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "orbitCenter": null,
+            "scale": 10,
+            "yaw": 0,
+            "pitch": 0,
+            "roll": 0,
+            "mode": "custom",
+            "renderMode": "wireframe",
+            "projection": "orthographic",
+            "distance": 200,
+            "fov": 45,
+            "autoTarget": true
+          },
+          "plotBorder": false,
+          "layer": "0"
+        }
+      ],
+      "entities": []
+    }
+  ],
+  "ucs": {
+    "origin": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+    },
+    "xAxis": {
+      "x": 1,
+      "y": 0,
+      "z": 0
+    },
+    "yAxis": {
+      "x": 0,
+      "y": 1,
+      "z": 0
+    },
+    "zAxis": {
+      "x": 0,
+      "y": 0,
+      "z": 1
+    }
+  },
+  "architecture": null,
+  "dxfMetadata": {
+    "schemaVersion": 1,
+    "inputVersion": null
+  },
+  "viewport": {
+    "center": {
+      "x": 123,
+      "y": -45
+    },
+    "scale": 2.5
+  },
+  "workspace": "3d",
+  "camera3d": {
+    "target": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+    },
+    "orbitCenter": null,
+    "scale": 10,
+    "yaw": 17,
+    "pitch": 30,
+    "roll": 0,
+    "mode": "custom",
+    "renderMode": "wireframe",
+    "projection": "orthographic",
+    "distance": 200,
+    "fov": 45,
+    "autoTarget": true
+  },
+  "activeSpace": "model",
+  "activeLayoutId": "layout1",
+  "activeViewportId": "vp1",
+  "paperViewport": {
+    "center": {
+      "x": 70,
+      "y": 90
+    },
+    "scale": 1.75
+  },
+  "dxfCustody": {
+    "format": "LinecraftDXFNativeCustody/1",
+    "mode": "preserved-only",
+    "inputVersion": null,
+    "capture": {
+      "format": "LinecraftDXFSourceCapture/1",
+      "source": "0\nSECTION\n2\nPRIVATE\n1\n\"\\\tø💡\n0\nENDSEC\n0\nEOF\n",
+      "bomLength": 0,
+      "pairs": [
+        {
+          "code": 0,
+          "line": 1,
+          "start": 0,
+          "valueStart": 2,
+          "valueEnd": 9,
+          "end": 10
+        },
+        {
+          "code": 2,
+          "line": 3,
+          "start": 10,
+          "valueStart": 12,
+          "valueEnd": 19,
+          "end": 20
+        },
+        {
+          "code": 1,
+          "line": 5,
+          "start": 20,
+          "valueStart": 22,
+          "valueEnd": 28,
+          "end": 29
+        },
+        {
+          "code": 0,
+          "line": 7,
+          "start": 29,
+          "valueStart": 31,
+          "valueEnd": 37,
+          "end": 38
+        },
+        {
+          "code": 0,
+          "line": 9,
+          "start": 38,
+          "valueStart": 40,
+          "valueEnd": 43,
+          "end": 44
+        }
+      ],
+      "sections": [
+        {
+          "name": "PRIVATE",
+          "startPair": 0,
+          "namePair": 1,
+          "endPair": 3
+        }
+      ],
+      "eofPair": 4,
+      "trailingStart": 44
+    }
+  }
+}

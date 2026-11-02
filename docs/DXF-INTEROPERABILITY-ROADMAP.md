@@ -326,3 +326,9 @@ exact decoded capture and ordinary projection from one source, combined native
 limits and detached output. This is a prerequisite composition API only. Full
 database/custody attachment, editor /3 admission, typed graph admission and native
 qualification remain blocked or unverified as documented above.
+
+
+Beta38 adds [release-only custody candidate preflight](DXF-RELEASE-PREFLIGHT.md)
+on genuine ordinary editors with complete native and actual retained-history
+limits. It grants no staged candidate, current-editor /3 admission, attachment,
+editing/export or graph authority. Ordinary reservation/commit behavior remains.

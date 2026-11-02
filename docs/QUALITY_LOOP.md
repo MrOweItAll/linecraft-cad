@@ -15,12 +15,12 @@ It does not establish installed/upgrade or broader native qualification. Earlier
 automated checkpoint descriptions below do not include this later native session.
 
 ```
-npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.37.json
-npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.37.json
-npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.37.json
+npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.38.json
+npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.38.json
+npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.38.json
 ```
 
-The current beta37 source candidate adds explicit detached DXF source preparation. Its
+The current beta38 source candidate adds release-only custody candidate preflight. Its
 application/build/install commands require separate authorization.
 
 The authorized beta18 full candidate passed 82/82 once, and its one per-user
@@ -1863,3 +1863,25 @@ Independent review adds three `dxf-preparation-option-names.test.mjs` cases for
 root/capture/custody own constructor, toString and __proto__ keys. All nine
 combinations must refuse with static LIMITS; ordinary Object prototype names
 never grant option authority. These augment the84-case composition suite.
+
+
+## Beta38: release-only custody candidate preflight
+
+Explicit prepareEditorDocumentReplacement can now validate a complete Linecraft/3
+candidate against a genuine ordinary editor, using the pure envelope validator
+after unchanged common guards. Complete capsule/native and actual Undo+Redo charges
+use existing captured limits. Detached full text and an empty release-only ticket
+grant no staged candidate or commit authority. Ordinary prepare/reserve/commit and
+valid /3 constructor/import/reserve refusals remain unchanged.
+
+The final85 baseline had15controls/70valid-preflight prerequisites; first runtime
+passed85/85. Original constructor-input fixture error and both later baselines are
+preserved. Exact budgets, original-state descriptor observers, crossed live slots,
+rightful release, detachment, actual history/generation/IDs and negative admission
+controls are covered. Source review must verify no staging and unchanged common
+quiescence guard; no private-memory or fresh full private-quiescence claim follows.
+See DXF-RELEASE-PREFLIGHT.md and the matching selected-source gate receipt.
+Only core runtime changes;60runtime/12resources remain. One coherent approach used,
+one remains. Parent custody runtime0/2 and full implementation remain gated. No
+current-editor /3 admission, attachment, native/client qualification or renewed
+checkpoint repair authority; installed beta18 unchanged.

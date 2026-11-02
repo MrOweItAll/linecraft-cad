@@ -1,0 +1,29 @@
+{
+  "nativeBytes": 7027,
+  "candidateCompactUTF16": 4010,
+  "candidateCompactUTF8": 4014,
+  "ordinaryNativeBytes": 2700,
+  "ordinaryCompactUTF16": 1791,
+  "plain": {
+    "currentCompactUTF16": 1733,
+    "snapshotCompactUTF16": 1346,
+    "undo": 5384,
+    "redo": 5384,
+    "candidate": 11486,
+    "total": 22254,
+    "withoutRedo": 16870,
+    "ordinaryCandidate": 7048,
+    "ordinaryTotal": 17816
+  },
+  "drafting": {
+    "currentCompactUTF16": 1734,
+    "snapshotCompactUTF16": 1347,
+    "undo": 5388,
+    "redo": 5388,
+    "candidate": 11488,
+    "total": 22264,
+    "withoutRedo": 16876,
+    "ordinaryCandidate": 7050,
+    "ordinaryTotal": 17826
+  }
+}

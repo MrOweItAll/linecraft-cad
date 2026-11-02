@@ -2,7 +2,7 @@
 
 Baseline commit: f37aba5ebe19f27088847cd8f983ecf5facf8eac, version1.36.0,
 origin https://github.com/MrOweItAll/linecraft-cad.git. Local ownership branch:
-codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current source candidate1.36.1-beta.37 (installed beta18). Exact local paths and
+codex/quality-loop-1.36.1. First candidate version1.36.1-beta.1; current source candidate1.36.1-beta.38 (installed beta18). Exact local paths and
 checkpoint/installer hashes are in the private session report, outside this tree.
 
 The opening baseline observations and dated sections below retain their historical
@@ -1889,3 +1889,25 @@ Independent review adds three `dxf-preparation-option-names.test.mjs` cases for
 root/capture/custody own constructor, toString and __proto__ keys. All nine
 combinations must refuse with static LIMITS; ordinary Object prototype names
 never grant option authority. These augment the84-case composition suite.
+
+
+## Beta38: release-only custody candidate preflight
+
+Explicit prepareEditorDocumentReplacement can now validate a complete Linecraft/3
+candidate against a genuine ordinary editor, using the pure envelope validator
+after unchanged common guards. Complete capsule/native and actual Undo+Redo charges
+use existing captured limits. Detached full text and an empty release-only ticket
+grant no staged candidate or commit authority. Ordinary prepare/reserve/commit and
+valid /3 constructor/import/reserve refusals remain unchanged.
+
+The final85 baseline had15controls/70valid-preflight prerequisites; first runtime
+passed85/85. Original constructor-input fixture error and both later baselines are
+preserved. Exact budgets, original-state descriptor observers, crossed live slots,
+rightful release, detachment, actual history/generation/IDs and negative admission
+controls are covered. Source review must verify no staging and unchanged common
+quiescence guard; no private-memory or fresh full private-quiescence claim follows.
+See DXF-RELEASE-PREFLIGHT.md and the matching selected-source gate receipt.
+Only core runtime changes;60runtime/12resources remain. One coherent approach used,
+one remains. Parent custody runtime0/2 and full implementation remain gated. No
+current-editor /3 admission, attachment, native/client qualification or renewed
+checkpoint repair authority; installed beta18 unchanged.

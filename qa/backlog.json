@@ -5713,6 +5713,24 @@
       "maximumRepairApproaches": 2,
       "next": "Review remaining genuine-editor custody operation policy, history and recovery prerequisites before any integrated attachment.",
       "limits": "Explicit preparation only; no current-editor /3 admission, source attachment, renderer/main adoption, checkpoint repair or native qualification."
+    },
+    {
+      "id": "LC-DXF-CUSTODY-RELEASE-ONLY-PREFLIGHT",
+      "parent": "LC-DXF-NATIVE-CUSTODY-CONTRACT",
+      "priority": 1,
+      "status": "Implemented source-only beta38; exact selected-source gate required",
+      "version": "1.36.1-beta.38",
+      "problem": "Complete custody candidates need release-only full-native and actual-history preflight on genuine ordinary editors without commit authority.",
+      "reference": "docs/DXF-RELEASE-PREFLIGHT.md",
+      "tests": [
+        "tests/dxf-release-preflight.test.mjs",
+        "tests/dxf-release-preflight-format.test.mjs"
+      ],
+      "validation": "Original85=14controls70prerequisites1fixture; corrected/strengthened85=15controls70prerequisites. First runtime85/85. Exact source gate required. One independent format-getter control covers classification ordering; not a new defect baseline.",
+      "repairApproachesUsed": 1,
+      "maximumRepairApproaches": 2,
+      "next": "Independently scope remaining genuine custody policy/history/adoption/recovery dependencies before integrated attachment.",
+      "limits": "Release-only validation on ordinary current editor; no staged candidate, /3 admission, attachment, renderer/main or checkpoint repair. Parent custody runtime0/2 unchanged."
     }
   ],
   "recommendationTriage": {

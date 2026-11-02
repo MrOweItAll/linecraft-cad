@@ -1,0 +1,295 @@
+{
+  "format": "Linecraft/3",
+  "entities": [
+    {
+      "id": "e1",
+      "type": "LINE",
+      "layer": "0",
+      "start": {
+        "x": 0,
+        "y": 0
+      },
+      "end": {
+        "x": 1,
+        "y": 0
+      }
+    },
+    {
+      "id": "e2",
+      "type": "LINE",
+      "layer": "0",
+      "start": {
+        "x": 2,
+        "y": 3
+      },
+      "end": {
+        "x": 4,
+        "y": 5
+      }
+    }
+  ],
+  "layers": [
+    {
+      "name": "0",
+      "color": "#ffffff",
+      "visible": true,
+      "locked": false,
+      "lineweight": 0.25,
+      "modelVisible": true,
+      "paperVisible": true,
+      "plot": true,
+      "linetype": "continuous"
+    }
+  ],
+  "currentLayer": "0",
+  "textStyles": [
+    {
+      "name": "Standard",
+      "fontFamily": "Arial",
+      "defaultHeight": 2.5,
+      "defaultRotation": 0,
+      "widthFactor": 1
+    }
+  ],
+  "dimStyles": [
+    {
+      "name": "Standard",
+      "textStyle": "Standard",
+      "textHeight": 2.5,
+      "arrowSize": 2.5,
+      "gap": 1,
+      "extensionOffset": 1,
+      "extensionOvershoot": 1.25,
+      "precision": 2,
+      "scale": 1,
+      "prefix": "",
+      "suffix": ""
+    }
+  ],
+  "currentTextStyle": "Standard",
+  "currentDimStyle": "Standard",
+  "settings": {
+    "units": "unitless",
+    "precision": 4,
+    "linearFormat": "decimal",
+    "fractionPrecision": 4,
+    "angularInputUnit": "degrees",
+    "angularFormat": "decimal-degrees",
+    "angularPrecision": 4,
+    "gridEnabled": true,
+    "snapEnabled": true,
+    "orthoEnabled": false,
+    "snapModes": [
+      "endpoint",
+      "midpoint",
+      "center",
+      "quadrant"
+    ],
+    "gridAdaptive": true,
+    "gridSpacing": 10,
+    "constructionElevation": 0,
+    "constructionPlane": "XY",
+    "trimExtendMode": "quick",
+    "trimProject": "ucs",
+    "trimEdgeExtend": false
+  },
+  "blocks": [],
+  "layouts": [],
+  "ucs": {
+    "origin": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+    },
+    "xAxis": {
+      "x": 1,
+      "y": 0,
+      "z": 0
+    },
+    "yAxis": {
+      "x": 0,
+      "y": 1,
+      "z": 0
+    },
+    "zAxis": {
+      "x": 0,
+      "y": 0,
+      "z": 1
+    }
+  },
+  "architecture": null,
+  "dxfMetadata": {
+    "schemaVersion": 1,
+    "inputVersion": null
+  },
+  "viewport": {
+    "center": {
+      "x": 0,
+      "y": 0
+    },
+    "scale": 10
+  },
+  "workspace": "2d",
+  "camera3d": {
+    "target": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+    },
+    "orbitCenter": null,
+    "scale": 10,
+    "yaw": 45,
+    "pitch": 35.264389682754654,
+    "roll": 0,
+    "mode": "iso",
+    "renderMode": "shaded",
+    "projection": "orthographic",
+    "distance": 200,
+    "fov": 45,
+    "autoTarget": true
+  },
+  "activeSpace": "model",
+  "activeLayoutId": null,
+  "activeViewportId": null,
+  "paperViewport": {
+    "center": {
+      "x": 210,
+      "y": 148.5
+    },
+    "scale": 2
+  },
+  "dxfCustody": {
+    "format": "LinecraftDXFNativeCustody/1",
+    "mode": "preserved-only",
+    "inputVersion": null,
+    "capture": {
+      "format": "LinecraftDXFSourceCapture/1",
+      "source": "0\nSECTION\n2\nENTITIES\n0\nLINE\n10\n0\n20\n0\n11\n1\n21\n0\n0\nLINE\n10\n2\n20\n3\n11\n4\n21\n5\n0\nENDSEC\n0\nEOF\n",
+      "bomLength": 0,
+      "pairs": [
+        {
+          "code": 0,
+          "line": 1,
+          "start": 0,
+          "valueStart": 2,
+          "valueEnd": 9,
+          "end": 10
+        },
+        {
+          "code": 2,
+          "line": 3,
+          "start": 10,
+          "valueStart": 12,
+          "valueEnd": 20,
+          "end": 21
+        },
+        {
+          "code": 0,
+          "line": 5,
+          "start": 21,
+          "valueStart": 23,
+          "valueEnd": 27,
+          "end": 28
+        },
+        {
+          "code": 10,
+          "line": 7,
+          "start": 28,
+          "valueStart": 31,
+          "valueEnd": 32,
+          "end": 33
+        },
+        {
+          "code": 20,
+          "line": 9,
+          "start": 33,
+          "valueStart": 36,
+          "valueEnd": 37,
+          "end": 38
+        },
+        {
+          "code": 11,
+          "line": 11,
+          "start": 38,
+          "valueStart": 41,
+          "valueEnd": 42,
+          "end": 43
+        },
+        {
+          "code": 21,
+          "line": 13,
+          "start": 43,
+          "valueStart": 46,
+          "valueEnd": 47,
+          "end": 48
+        },
+        {
+          "code": 0,
+          "line": 15,
+          "start": 48,
+          "valueStart": 50,
+          "valueEnd": 54,
+          "end": 55
+        },
+        {
+          "code": 10,
+          "line": 17,
+          "start": 55,
+          "valueStart": 58,
+          "valueEnd": 59,
+          "end": 60
+        },
+        {
+          "code": 20,
+          "line": 19,
+          "start": 60,
+          "valueStart": 63,
+          "valueEnd": 64,
+          "end": 65
+        },
+        {
+          "code": 11,
+          "line": 21,
+          "start": 65,
+          "valueStart": 68,
+          "valueEnd": 69,
+          "end": 70
+        },
+        {
+          "code": 21,
+          "line": 23,
+          "start": 70,
+          "valueStart": 73,
+          "valueEnd": 74,
+          "end": 75
+        },
+        {
+          "code": 0,
+          "line": 25,
+          "start": 75,
+          "valueStart": 77,
+          "valueEnd": 83,
+          "end": 84
+        },
+        {
+          "code": 0,
+          "line": 27,
+          "start": 84,
+          "valueStart": 86,
+          "valueEnd": 89,
+          "end": 90
+        }
+      ],
+      "sections": [
+        {
+          "name": "ENTITIES",
+          "startPair": 0,
+          "namePair": 1,
+          "endPair": 12
+        }
+      ],
+      "eofPair": 13,
+      "trailingStart": 90
+    }
+  }
+}
