@@ -546,7 +546,11 @@ function registerIPC() {
 
   ipcMain.handle('linecraft:export-dxf', (event, text,assetPayload) => {
     if (!trusted(event)) return failure('Untrusted file request.');
+    const declaresCustody=()=>{try{const current=JSON.parse(documentState.text);return current&&typeof current==='object'&&(Object.hasOwn(current,'dxfCustody')||(Object.hasOwn(current,'format')&&current.format==='Linecraft/3'));}catch{return false;}};
+    const readOnly=()=>({ok:false,code:'DXF_CUSTODY_READ_ONLY',error:'This drawing preserves original DXF source in read-only mode.'});
+    if(declaresCustody())return readOnly();
     return fileOperation(async () => {
+      if(declaresCustody())return readOnly();
       checkText(text);
       const resources=require('./drawing-resources.cjs'),assets=resources.validateDXFImageAssets(assetPayload,Buffer.byteLength(text,'utf8'));
       const defaultPath = drawingPath ? path.join(path.dirname(drawingPath), `${path.parse(drawingPath).name}.dxf`) : 'Untitled.dxf';
@@ -554,7 +558,9 @@ function registerIPC() {
         title: 'Export DXF', defaultPath, filters: [{ name: 'DXF drawing', extensions: ['dxf'] }],
       });
       if (chosen.canceled || !chosen.filePath) return canceled();
+      if(declaresCustody())return readOnly();
       const destination=withExtension(chosen.filePath,'dxf'),sidecars=assets.length?await resources.writeDXFImageAssets(path.dirname(destination),assets):{files:[],createdPaths:[]};
+      if(declaresCustody()){await resources.rollbackDXFImageAssets(sidecars);return readOnly();}
       let writtenPath;try{writtenPath=await atomicWrite(destination,text);}catch(error){await resources.rollbackDXFImageAssets(sidecars);throw error;}
       return { ok: true, name: path.basename(writtenPath),...(assets.length?{imageAssets:sidecars.files}:{} ) };
     });

@@ -2017,6 +2017,7 @@ async function exportDrawing() {
   download(text,`${safeName()}.dxf`,'application/dxf');toast('DXF exported to your downloads.');return true;
 }
 async function runAction(action) {
+  if(action==='export-dxf'&&editor.getDXFCustodyStatus?.()?.mode==='preserved-only'){const message='This drawing preserves original DXF source in read-only mode.';addLog(message,'error');toast(message);return false;}
   closeCanvasMenu(false);hideToolHelp();
   flushViewportNavigation();
   if(documentActionBusy){if(action==='dev-reload')pendingDevelopmentReload=true;return false;}

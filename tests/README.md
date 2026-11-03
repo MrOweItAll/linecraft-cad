@@ -592,3 +592,6 @@ Beta42 `dxf-custody-reservation.test.mjs` adds8 publication, callback and native
 
 
 `dxf-checkpoint-pair.test.mjs` runs42 actual renderer-function/genuine-editor cases:30 paired recovery controls with explicitly amended complete-native custody expectations and12 saved-view, Save/discard and diagnostic controls. Ordinary expected strings remain unchanged. No Electron or installed profile is used.
+
+
+Beta44: `tests/dxf-export-guard.test.mjs` covers15 source-level renderer/main DXF refusal and ordinary controls, including real resource sidecar rollback over an inert filesystem. See docs/DXF-EXPORT-GUARDS.md for scope and limits.

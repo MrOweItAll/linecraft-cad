@@ -1652,5 +1652,12 @@
     "scope": "Complete saved native custody fingerprint and stage-before-publish checkpoint pair; actual renderer functions qualified in isolation.",
     "implementationReady": false,
     "sourceAttachmentEnabled": false
+  },
+  "exportGuardPacket": {
+    "version": "1.36.1-beta.44",
+    "record": "docs/DXF-EXPORT-GUARDS.md",
+    "scope": "Actual renderer ordinary-DXF export entry and defensive main declared-state refusal with post-await rechecks. Accepted binding, broader output routes and coherent desktop qualification remain unfinished.",
+    "implementationReady": false,
+    "sourceAttachmentEnabled": false
   }
 }

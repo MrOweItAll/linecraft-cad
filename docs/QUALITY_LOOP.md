@@ -15,15 +15,15 @@ It does not establish installed/upgrade or broader native qualification. Earlier
 automated checkpoint descriptions below do not include this later native session.
 
 ```
-npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.43.json
-npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.43.json
-npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.43.json
+npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.44.json
+npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.44.json
+npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.44.json
 ```
 
-The current beta43 source candidate completes custody native dirty/save identity
-and stages both checkpoint members before recovery publication. Desktop acquisition,
-transactional adoption, early output guards and separately named original-source
-recovery remain the next integration work. Current user authority and run limits are recorded privately;
+The current beta44 source candidate refuses ordinary DXF export for declared custody
+at renderer action entry and at main output boundaries. Beta43 complete native identity
+and paired checkpoint publication remain in place. Desktop acquisition, transactional
+adoption, broader output guards and separately named original-source recovery remain next. Current user authority and run limits are recorded privately;
 source checks do not establish desktop, installed or daily-use qualification.
 
 The authorized beta18 full candidate passed 82/82 once, and its one per-user

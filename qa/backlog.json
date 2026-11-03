@@ -5825,6 +5825,27 @@
       "budgetReset": false,
       "next": "Implement desktop acquisition/adoption and early output/original-source recovery paths, then finite integrated verification.",
       "limits": "Actual extracted renderer functions only; no native app, installed, full custody or daily-use qualification."
+    },
+    {
+      "id": "LC-DXF-UNSAFE-EXPORT-GUARDS",
+      "status": "implemented-source-only",
+      "version": "1.36.1-beta.44",
+      "scope": "Early renderer action and defensive main declared-custody DXF refusal; post-await rechecks and owned-sidecar rollback.",
+      "record": "docs/DXF-EXPORT-GUARDS.md",
+      "tests": [
+        "tests/dxf-export-guard.test.mjs"
+      ],
+      "frozenSelected": {
+        "tests": 3,
+        "pass": 3
+      },
+      "focusedPublic": {
+        "tests": 57,
+        "pass": 57
+      },
+      "implementationReady": false,
+      "attachmentEnabled": false,
+      "remaining": "Accepted binding, transactional desktop acquisition/adoption, broader output routes and original-source recovery."
     }
   ],
   "recommendationTriage": {
