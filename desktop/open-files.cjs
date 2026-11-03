@@ -30,13 +30,14 @@ function parseNativeLaunchArguments(argv,{packaged=true,entry,cwd,pathModule=pat
  }
  return{requests};
 }
-async function readNativeDrawing(filename,{fs=nativeFS,maxBytes=LIMITS.drawingBytes}={}){
+async function readNativeDrawing(filename,{fs=nativeFS,maxBytes=LIMITS.drawingBytes,stable=false,preserveBOM=false}={}){
  let handle;
  try{
   handle=await fs.open(filename,'r');const status=await handle.stat();if(!status.isFile())throw Error('Select a regular native drawing file.');if(status.size>maxBytes)throw Error('Drawing exceeds the 25 MiB size limit.');
   const chunks=[];let total=0,position=0;
   while(true){const buffer=Buffer.allocUnsafe(Math.min(65536,maxBytes-total+1)),{bytesRead}=await handle.read(buffer,0,buffer.length,position);if(!bytesRead)break;total+=bytesRead;if(total>maxBytes)throw Error('Drawing grew beyond the 25 MiB size limit.');chunks.push(buffer.subarray(0,bytesRead));position+=bytesRead;}
-  return new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,total));
+  if(stable){const after=await handle.stat();if(!after.isFile()||total!==status.size||['size','mtimeMs','ctimeMs','dev','ino'].some(key=>after[key]!==status[key]))throw Error('Selected drawing changed during reading.');}
+  return new TextDecoder('utf-8',{fatal:true,ignoreBOM:preserveBOM}).decode(Buffer.concat(chunks,total));
  }catch(error){if(error.code)throw Error(`Requested drawing could not be read (${String(error.code).replace(/[^A-Z0-9_]/g,'')}).`);throw error;}
  finally{if(handle)await handle.close();}
 }

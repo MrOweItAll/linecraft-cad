@@ -5899,6 +5899,25 @@
       "implementationReady": false,
       "attachmentEnabled": false,
       "remaining": "Transactional desktop acquisition, binding-aware native Save/reopen and association publication, trusted uncertain-delivery reconciliation, separately named original recovery, broader unsafe-output guards and desktop qualification."
+    },
+    {
+      "id": "LC-DXF-DESKTOP-TRANSACTIONAL-ACQUISITION",
+      "status": "implemented-source-only",
+      "version": "1.36.1-beta.47",
+      "scope": "Dormant transactional desktop native/DXF acquisition through bounded stable reads, main staged authority, actual existing-editor reservation/commit and association acknowledgment with stale/lost-reply quarantine.",
+      "record": "docs/DXF-DESKTOP-ACQUISITION.md",
+      "tests": [
+        "tests/dxf-desktop-acquisition.test.mjs"
+      ],
+      "focusedPublic": {
+        "tests": 135,
+        "pass": 135,
+        "newAcquisitionCases": 49,
+        "affectedRendererAndMainCases": 86
+      },
+      "implementationReady": false,
+      "attachmentEnabled": false,
+      "remaining": "Production preload and Open/launch wiring, bound native Save/discard/reopen, separately named original-source recovery, uncertain-delivery recovery, remaining unsafe-output guards and coherent desktop qualification."
     }
   ],
   "recommendationTriage": {

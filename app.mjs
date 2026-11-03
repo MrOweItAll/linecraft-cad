@@ -418,6 +418,72 @@ async function admitDXFNativeCustody(native) {
     if(owns()){documentAdoptionPending=false;documentBindingPending=false;}
   }
 }
+function validAcquisitionTicket(value) {
+  return typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+async function acquireDesktopDocument() {
+  if(custodyAdmissionBusy())return documentBindingRefusal('DXF_CUSTODY_BUSY');
+  if(!desktop||typeof desktop.acquireDocument!=='function'||documentBindingFailure)return documentBindingRefusal();
+  const before=bindingSnapshot();
+  if(!await canDiscard())return {ok:false,canceled:true};
+  if(custodyAdmissionBusy()||!bindingSnapshotMatches(before))return documentBindingRefusal('DXF_CUSTODY_BUSY');
+  const epoch=++documentBindingEpoch,sequence=++documentBindingSequence,expected=documentTransportBinding,previousBinding=documentBinding;
+  const owns=()=>documentBindingEpoch===epoch&&documentBindingSequence===sequence;
+  let ticket=null,reservation=null,consumed=false,committed=false,known=true;
+  documentAdoptionPending=true;documentBindingPending=true;documentBinding=null;
+  const refusal=()=>({...documentBindingRefusal(),changed:committed});
+  async function request(payload){known=false;const value=await desktop.acquireDocument(payload);known=true;return value;}
+  async function cancelStage(){
+    if(!ticket||!owns())return false;
+    const reply=await request({version:1,action:'cancel',ticket,binding:documentTransportBinding?structuredClone(documentTransportBinding):null});
+    if(!owns()||!rendererExactRecord(reply,['ok','changed'])||reply.ok!==true||reply.changed!==false){if(owns())documentBindingFailure='unacknowledged';return false;}
+    ticket=null;return true;
+  }
+  try{
+    setDocumentBusy(true);
+    const staged=await request({version:1,action:'prepare',expectedBinding:expected?structuredClone(expected):null});
+    if(!owns())return refusal();
+    if(rendererExactRecord(staged,['ok','canceled'])&&staged.ok===false&&staged.canceled===true){if(bindingSnapshotMatches(before))documentBinding=previousBinding;else documentBindingFailure='local-conflict';return {ok:false,canceled:true};}
+    if(!rendererExactRecord(staged,['ok','ticket','text','name','imported'])||staged.ok!==true||!validAcquisitionTicket(staged.ticket)||typeof staged.text!=='string'||typeof staged.name!=='string'||!staged.name.length||staged.name.length>255||typeof staged.imported!=='boolean'){
+      documentBindingFailure='unacknowledged';return refusal();
+    }
+    ticket=staged.ticket;
+    if(!bindingSnapshotMatches(before)){documentBindingFailure='local-conflict';await cancelStage();return refusal();}
+    // Our own leases are excluded; every other quiescence condition is checked again.
+    const busy=document.querySelector('dialog[open]')||annotationFontRefresh||closingApplication||state().command||ordinaryGripStage||drag||cubeDrag||orbitMode||panTool||viewportNavigationDraft||viewportNavigationTimer!==null||viewportFrameRequest!==null||clipboardWritePromise||clipboardReadPending||clipboardCutPending||scriptingPending||structuralBridge.busy||plotSubmitting||canvasMenu||input.value.trim()||(textEditing()&&document.activeElement!==input);
+    if(busy){await cancelStage();if(owns()&&!documentBindingFailure)documentBinding=previousBinding;return documentBindingRefusal('DXF_CUSTODY_BUSY');}
+    const prepared=reserveEditorDocumentReplacement(before.editor,staged.text);
+    if(!prepared.ok){await cancelStage();if(owns()&&!documentBindingFailure)documentBinding=previousBinding;return prepared;}
+    reservation=prepared.reservation;
+    if(prepared.text!==staged.text){documentBindingFailure='unacknowledged';await cancelStage();return refusal();}
+    const baseline=contentFingerprint(JSON.parse(prepared.text));
+    const adopted=await request({version:1,action:'adopt',ticket,expectedBinding:expected?structuredClone(expected):null,text:prepared.text});
+    if(!owns())return refusal();
+    const binding=acceptedReplyBinding(adopted,expected);
+    if(!binding){documentBindingFailure='unacknowledged';await cancelStage();return refusal();}
+    documentTransportBinding=binding;
+    if(editor!==before.editor){documentBindingFailure='local-conflict';await cancelStage();return refusal();}
+    const result=commitEditorDocumentReplacement(before.editor,reservation);consumed=true;
+    if(!result.ok){documentBindingFailure='local-conflict';await cancelStage();return result;}
+    committed=true;const accepted=bindingSnapshot();
+    if(accepted.text!==prepared.text){documentBindingFailure='local-conflict';await cancelStage();return refusal();}
+    const finished=await request({version:1,action:'finish',ticket,binding:structuredClone(binding)});
+    if(!owns())return refusal();
+    const keys=['ok','binding','name','imported',...(developmentMode?['developmentBinding']:[])];
+    if(!rendererExactRecord(finished,keys)||finished.ok!==true||!rendererExactRecord(finished.binding,['format','generation','token'])||!['format','generation','token'].every(key=>finished.binding[key]===binding[key])||(developmentMode&&(staged.imported?finished.developmentBinding!==null:!validAcquisitionTicket(finished.developmentBinding)))||finished.name!==staged.name||finished.imported!==staged.imported){documentBindingFailure='unacknowledged';return refusal();}
+    ticket=null;
+    if(editor!==accepted.editor){documentBindingFailure='association-conflict';return refusal();}
+    documentName=displayName(staged.name);importedAwaitingSave=staged.imported;
+    if(!staged.imported)savedFingerprint=baseline;
+    if(developmentMode)consumeDevelopmentBinding(finished);
+    if(!bindingSnapshotMatches(accepted)){documentBindingFailure='local-conflict';return refusal();}
+    exposeDocumentBinding(binding,accepted);sendBoundDocumentMetadata();return result;
+  }catch{if(owns()){documentBinding=null;documentBindingFailure=known?'unacknowledged':'unknown-delivery';}return refusal();}
+  finally{
+    if(reservation&&!consumed)releaseEditorDocumentReplacement(before.editor,reservation);
+    if(owns()){documentAdoptionPending=false;documentBindingPending=false;setDocumentBusy(false);try{update();}catch{}}
+  }
+}
 function displayName(name) {return String(name||'Untitled drawing').replace(/\.linecraft\.json$/i,'').replace(/\.json$/i,'');}
 savedFingerprint=documentFingerprint();
 const developmentState={restored:false,restoreError:null,historyReset:false,activeCommandCanceled:false};

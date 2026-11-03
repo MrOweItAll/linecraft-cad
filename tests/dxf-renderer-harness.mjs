@@ -25,30 +25,33 @@ const preload=fs.readFileSync(path.join(root,'desktop/preload.cjs'),'utf8');
 export const appSource=fs.readFileSync(path.join(root,'app.mjs'),'utf8');
 const nativeRequire=createRequire(path.join(root,'desktop/main.cjs'));
 const resources=nativeRequire('./drawing-resources.cjs');
-export function mainHarness(){
+export function mainHarness({fsAdapter=null,importer=null,packaged=true,userData=null}={}){
  const handlers=new Map(),listeners=new Map(),effects=[],calls={core:0,uuids:0};
- let loadHook=null,chooserHook=null,writeHook=null;
- const context=vm.createContext({Buffer,TextDecoder,Blob,URL,console:{warn(){}},path,pathToFileURL,fileURLToPath,MAX_TEXT_BYTES:25*1024*1024,APP_ROOT:root,INDEX_URL:'file:///synthetic/index.html',ACTIONS:new Set(),GEOMETRY_CLIPBOARD_MIME:'synthetic',TEXT_EDIT_METHODS:new Map(),process:{argv:[],pid:0},app:{isPackaged:true},
+ let loadHook=null,chooserHook=null,writeHook=null,openHook=null;
+ const context=vm.createContext({Buffer,TextDecoder,Blob,URL,console:{warn(){}},path,pathToFileURL,fileURLToPath,MAX_TEXT_BYTES:25*1024*1024,APP_ROOT:root,INDEX_URL:'file:///synthetic/index.html',ACTIONS:new Set(),GEOMETRY_CLIPBOARD_MIME:'synthetic',TEXT_EDIT_METHODS:new Map(),process:{argv:[],pid:0},app:{isPackaged:packaged,getPath:()=>userData},
   randomUUID:()=>{calls.uuids++;return randomUUID();},
   createNativeOpenQueue:()=>({}),
-  require:name=>{assert.equal(name,'./drawing-resources.cjs','Unexpected source dependency must be reviewed, not mocked permissively');return resources;},
-  fs:new Proxy({}, {get:(_t,k)=>()=>{throw Error(`Forbidden filesystem effect: ${String(k)}`);}}),
+  require:name=>{assert.ok(['./drawing-resources.cjs','./open-files.cjs'].includes(name),'Unexpected source dependency must be reviewed, not mocked permissively');return name==='./drawing-resources.cjs'?resources:nativeRequire(name);},
+  fs:fsAdapter??new Proxy({}, {get:(_t,k)=>()=>{throw Error(`Forbidden filesystem effect: ${String(k)}`);}}),
   ipcMain:{handle:(name,fn)=>{assert.ok(!handlers.has(name));handlers.set(name,fn);},on:(name,fn)=>listeners.set(name,fn)},
-  dialog:{showSaveDialog:async(_w,options)=>{effects.push(['chooser',plain(options)]);return chooserHook?await chooserHook():{canceled:false,filePath:'C:\\synthetic\\recovered.dxf'};}},
-  __loadCore:async()=>{calls.core++;if(loadHook)await loadHook();return core;},
+  dialog:{showOpenDialog:async(_w,options)=>{effects.push(['open-chooser',plain(options)]);return openHook?await openHook():{canceled:true,filePaths:[]};},showSaveDialog:async(_w,options)=>{effects.push(['chooser',plain(options)]);return chooserHook?await chooserHook():{canceled:false,filePath:'C:\\synthetic\\recovered.dxf'};}},
+  __loadImporter:async()=>{assert.ok(importer);return importer;},
+  // The source slice runs in a VM; production main and imported core share this realm.
+  // Normalize only constructor inputs at that artificial boundary, preserving actual core behavior.
+  __loadCore:async()=>{calls.core++;if(loadHook)await loadHook();return {...core,createEditor:(native,...options)=>core.createEditor(native===undefined?undefined:clone(native),...options)};},
   __write:async(destination,text)=>{effects.push(['write',destination,text]);return writeHook?await writeHook(destination,text):destination;},
   __title:title=>effects.push(['title',title]),
  });
  const a=main.indexOf('let mainWindow = null;'),b=main.indexOf('function configureSecurity()',a);assert.ok(a>=0&&b>a);
  vm.runInContext(main.slice(a,b),context,{timeout:1000});
- vm.runInContext(`loadCore=__loadCore;atomicWrite=__write;mainWindow={isDestroyed:()=>false,setTitle:__title,webContents:{mainFrame:{url:INDEX_URL},send(){}}};drawingPath='C:\\\\synthetic\\\\synthetic-current.linecraft';importSaveName='synthetic-import.linecraft';developmentBinding='synthetic-development';registerIPC();`,context);
+ vm.runInContext(`loadCore=__loadCore;loadDrawingImporter=__loadImporter;atomicWrite=__write;mainWindow={isDestroyed:()=>false,setTitle:__title,webContents:{mainFrame:{url:INDEX_URL},send(){}}};drawingPath='C:\\\\synthetic\\\\synthetic-current.linecraft';importSaveName='synthetic-import.linecraft';developmentBinding='synthetic-development';registerIPC();`,context);
  const event=()=>vm.runInContext('({sender:mainWindow.webContents,senderFrame:mainWindow.webContents.mainFrame})',context);
  const materialize=value=>{context.__json=JSON.stringify(value);return vm.runInContext('JSON.parse(__json)',context);};
  const invoke=(name,...args)=>prerequisite(handlers.get(name),name)(event(),...args.map(x=>x===undefined?undefined:materialize(x)));
  return{context,handlers,listeners,effects,calls,event,materialize,invoke,
   state:()=>plain(vm.runInContext('({documentState,drawingPath,importSaveName,developmentBinding,rendererLoadEpoch,discardAuthorization})',context)),
   injectNative:text=>{context.__text=text;vm.runInContext('documentState={dirty:true,name:"synthetic-current",text:__text}',context);},
-  setLoadHook:fn=>loadHook=fn,setChooserHook:fn=>chooserHook=fn,setWriteHook:fn=>writeHook=fn,
+  setOpenHook:fn=>openHook=fn,setLoadHook:fn=>loadHook=fn,setChooserHook:fn=>chooserHook=fn,setWriteHook:fn=>writeHook=fn,
   newEpoch:()=>vm.runInContext('rendererLoadEpoch++',context),
   newFrame:()=>vm.runInContext('mainWindow.webContents.mainFrame={url:INDEX_URL}',context),
   sendState:value=>prerequisite(listeners.get('linecraft:document-state'),'document-state')(event(),materialize(value)),

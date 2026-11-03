@@ -26,6 +26,8 @@ if(candidate)suites.push('tests/dxf-checkpoint-pair.test.mjs');
 if(candidate)suites.push('tests/dxf-export-guard.test.mjs');
 if(candidate)suites.push('tests/dxf-main-authority.test.mjs');
 if(candidate)suites.push('tests/dxf-renderer-admission.test.mjs','tests/dxf-renderer-synchronization.test.mjs');
+if(candidate)suites.push('tests/dxf-desktop-acquisition.test.mjs');
+if(candidate)auxiliaries.push('docs/DXF-DESKTOP-ACQUISITION.md','qa/CANDIDATE-SOURCE-1.36.1-beta.46.json');
 if(candidate)auxiliaries.push('tests/dxf-renderer-harness.mjs','tests/fixtures/dxf-admission-quiescence.json','docs/DXF-RENDERER-ADOPTION.md','qa/CANDIDATE-SOURCE-1.36.1-beta.45.json');
 if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.44.json','docs/DXF-MAIN-AUTHORITY.md');
 if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.43.json','docs/DXF-EXPORT-GUARDS.md');
