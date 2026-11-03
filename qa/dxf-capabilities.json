@@ -1731,5 +1731,23 @@
     "implementationReady": false,
     "attachmentEnabled": false,
     "remaining": "Production preload and Open/launch wiring, bound native Save/discard/reopen, separately named original-source recovery, uncertain-delivery recovery, remaining unsafe-output guards and coherent desktop qualification."
+  },
+  "boundSaveDiscardPacket": {
+    "id": "LC-DXF-BOUND-NATIVE-SAVE-DISCARD",
+    "status": "implemented-source-only",
+    "version": "1.36.1-beta.48",
+    "scope": "Dormant bound native Save and dirty-discard using immutable accepted main text, guarded atomic rename, explicit renderer action-lease ownership, captured full-native baseline and stale/lost-reply quarantine.",
+    "record": "docs/DXF-BOUND-SAVE-DISCARD.md",
+    "tests": [
+      "tests/dxf-bound-save-discard.test.mjs"
+    ],
+    "focusedPublic": {
+      "tests": 281,
+      "pass": 281,
+      "newBoundSaveDiscardCases": 55
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Separately named original-source recovery, remaining output guards, coherent production preload/Open/launch/reset/close integration, uncertain-delivery recovery and desktop qualification."
   }
 }

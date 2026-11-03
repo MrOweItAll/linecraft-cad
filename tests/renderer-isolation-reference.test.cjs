@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),{pathToFileURL}=require('node:url'),{createHash}=require('node:crypto');
 const root=path.resolve(__dirname,'..'),source=fs.readFileSync(path.join(root,'app.mjs'),'utf8'),sha=x=>createHash('sha256').update(x).digest('hex');
 function extract(start,end){assert.equal(source.split(start).length-1,1);assert.equal(source.split(end).length-1,1);const a=source.indexOf(start),b=source.indexOf(end,a);assert.ok(a>=0&&b>a);return source.slice(a,b);}
-const chunks={helpers:extract('function canonicalContent(value) {','\nsavedFingerprint=documentFingerprint();'),operations:extract('function safeName() {','function showImportReport(info){'),open:extract('async function openDrawing() {','function fileOpenDeferralReason(){')};
+const chunks={helpers:extract('function canonicalContent(value) {','\nsavedFingerprint=documentFingerprint();'),operations:extract('function safeName() {','function showImportReport(info){'),open:extract('async function openDrawing(actionLease=null) {','function fileOpenDeferralReason(actionLease=null){')};
 const kinds=['clean','dirty','imported'],incoming={format:'Linecraft/1',entities:[{id:'incoming',type:'CIRCLE',layer:'0',center:{x:20,y:40},radius:8}],viewport:{center:{x:100,y:200},scale:10}},incomingText=JSON.stringify(incoming),saveOK={ok:true,name:'Saved.linecraft.json'},records=[],expectedNames=[];
 const plain=x=>JSON.parse(JSON.stringify(x)),ok=r=>assert.equal(r.ok,true,r.message),radius=e=>JSON.parse(e.serialize()).entities.find(x=>x.id==='marker')?.radius;
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};};

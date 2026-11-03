@@ -8,7 +8,7 @@ const plain=value=>JSON.parse(JSON.stringify(value));
 function extract(start,end){assert.equal(source.split(start).length-1,1);assert.equal(source.split(end).length-1,1);const a=source.indexOf(start),b=source.indexOf(end,a);assert.ok(a>=0&&b>a);return source.slice(a,b);}
 async function renderer(h,{retainedStorage=null,kind='draft'}={}){
   source??=await fs.readFile(path.join(root,'app.mjs'),'utf8');core??=await import(pathToFileURL(path.join(root,'core.mjs')).href);
-  chunks??={helpers:extract('function canonicalContent(value) {','\nsavedFingerprint=documentFingerprint();'),recovery:extract('const developmentState={restored:false','function scheduleDevelopmentCheckpoint() {'),save:extract('function safeName() {','async function canDiscard() {')};
+  chunks??={helpers:extract('function canonicalContent(value) {','\nsavedFingerprint=documentFingerprint();'),recovery:extract('const developmentState={restored:false','function scheduleDevelopmentCheckpoint() {'),save:extract('function safeName() {','async function canDiscard(actionLease=null) {')};
   const initial=core.createEditor(kind==='A'?JSON.parse(A):{entities:[{id:'old',type:'LINE',layer:'0',start:{x:1,y:2},end:{x:11,y:2}},{id:'marker',type:'CIRCLE',layer:'0',center:{x:100,y:100},radius:4}]});
   const baseline=initial.serialize();
   if(kind!=='A'){assert.equal(initial.setCircleRadius('marker',5).ok,true);assert.equal(initial.setCircleRadius('marker',6).ok,true);assert.equal(initial.undo().ok,true);assert.equal(initial.select(['old']).ok,true);}

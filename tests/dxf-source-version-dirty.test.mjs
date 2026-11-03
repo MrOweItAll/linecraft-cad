@@ -8,7 +8,7 @@ import {createEditor} from '../core.mjs';
 // No renderer fingerprint implementation is duplicated in this harness.
 const source=fs.readFileSync(new URL('../app.mjs',import.meta.url),'utf8');
 function extract(start,end){const a=source.indexOf(start),b=source.indexOf(end,a);assert.ok(a>=0&&b>a);assert.equal(source.indexOf(start,a+1),-1);return source.slice(a,b);}
-const functions=extract('function canonicalContent(value) {','savedFingerprint=documentFingerprint();')+'\n'+extract('async function save(saveAs=false) {','function replaceDrawing(');
+const functions=extract('function canonicalContent(value) {','savedFingerprint=documentFingerprint();')+'\n'+extract('async function save(saveAs=false,actionLease=null) {','function replaceDrawing(');
 const metadata=inputVersion=>({schemaVersion:1,inputVersion});
 const document=e=>JSON.parse(e.serialize());
 const ok=r=>assert.equal(r.ok,true,r.message??r.error);

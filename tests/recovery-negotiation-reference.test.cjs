@@ -82,7 +82,7 @@ async function load() {
   chunks = {
     fingerprint:slice('function canonicalContent(value) {','\nsavedFingerprint=documentFingerprint();'),
     recovery:slice('const developmentState={restored:false','function reloadDevelopmentDrawing() {'),
-    lifecycle:slice('function safeName() {','function fileOpenDeferralReason(){'),
+    lifecycle:slice('function safeName() {','function fileOpenDeferralReason(actionLease=null){'),
     queued:slice('async function openRequestedDrawing(request){','async function pumpFileOpen(){'),
   };
 }

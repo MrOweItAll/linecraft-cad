@@ -28,7 +28,7 @@ let gridEnabled = true, snapEnabled = true, orthoEnabled = false, panTool = fals
 let documentName = 'Untitled drawing';
 const desktop = window.linecraftDesktop || null;
 const developmentMode = Boolean(desktop&&window.linecraftDevelopment===true);
-let savedFingerprint = null, documentActionBusy = false, pendingDevelopmentReload = false, closingApplication = false;
+let savedFingerprint = null, documentActionBusy = false, documentActionLease = null, pendingDevelopmentReload = false, closingApplication = false;
 // Dormant until a binding-aware acquisition/output bridge is attached.
 let documentBinding=null,documentTransportBinding=null,documentBindingAcceptedEditor=null,documentBindingAcceptedGeneration=null,documentBindingAcceptedText=null;
 let documentBindingEpoch=0,documentBindingSequence=0,documentBindingPromise=null,documentBindingFailure=null,documentBindingPending=false,documentAdoptionPending=false;
@@ -358,10 +358,10 @@ async function synchronizeDocumentBinding(automatic=false) {
     if(documentBindingFailure!=='local-conflict'||automatic)return documentBindingRefusal();
     documentBindingFailure=null; // Explicit reconciliation can use a known accepted cursor.
   }
-  const epoch=documentBindingEpoch,sequence=++documentBindingSequence;
   let snapshot;
   try{snapshot=bindingSnapshot();}catch{documentBinding=null;documentBindingFailure='snapshot';return documentBindingRefusal();}
   if(documentBinding&&documentBindingAcceptedEditor===snapshot.editor&&documentBindingAcceptedGeneration===snapshot.generation&&documentBindingAcceptedText===snapshot.text){sendBoundDocumentMetadata();return {ok:true,changed:false};}
+  const epoch=documentBindingEpoch,sequence=++documentBindingSequence;
   documentBinding=null;documentBindingPending=true;
   const operation=Promise.resolve().then(async()=>{
     const owns=()=>documentBindingEpoch===epoch&&documentBindingSequence===sequence&&documentBindingPromise===operation;
@@ -384,8 +384,8 @@ async function synchronizeDocumentBinding(automatic=false) {
   });
   documentBindingPromise=operation;return operation;
 }
-function custodyAdmissionBusy() {
-  return fileOpenDeferralReason()||viewportNavigationTimer!==null||viewportFrameRequest!==null||clipboardReadPending||clipboardCutPending||scriptingPending||documentAdoptionPending||documentBindingPending;
+function custodyAdmissionBusy(actionLease=null) {
+  return fileOpenDeferralReason(actionLease)||viewportNavigationTimer!==null||viewportFrameRequest!==null||clipboardReadPending||clipboardCutPending||scriptingPending||documentAdoptionPending||documentBindingPending;
 }
 async function admitDXFNativeCustody(native) {
   if(custodyAdmissionBusy())return documentBindingRefusal('DXF_CUSTODY_BUSY');
@@ -483,6 +483,52 @@ async function acquireDesktopDocument() {
     if(reservation&&!consumed)releaseEditorDocumentReplacement(before.editor,reservation);
     if(owns()){documentAdoptionPending=false;documentBindingPending=false;setDocumentBusy(false);try{update();}catch{}}
   }
+}
+function currentBoundOperation(actionLease=null) {
+  if((actionLease!==null&&actionLease!==documentActionLease)||!desktop?.adoptDocument||!documentBinding||documentBindingFailure||custodyAdmissionBusy(actionLease))return null;
+  const before=bindingSnapshot();
+  if(documentBindingAcceptedEditor!==before.editor||documentBindingAcceptedGeneration!==before.generation||documentBindingAcceptedText!==before.text)return null;
+  return {before,binding:documentBinding};
+}
+function matchingOperationBinding(value,binding) {
+  return rendererExactRecord(value,['format','generation','token'])&&['format','generation','token'].every(key=>value[key]===binding[key]);
+}
+async function saveBoundDesktopDocument(saveAs,actionLease=null) {
+  const current=currentBoundOperation(actionLease);if(!current||typeof desktop.saveBoundDocument!=='function')return false;
+  const {before,binding}=current,baseline=contentFingerprint(JSON.parse(before.text));
+  const epoch=documentBindingEpoch,sequence=++documentBindingSequence,owns=()=>documentBindingEpoch===epoch&&documentBindingSequence===sequence&&(!actionLease||documentActionLease===actionLease);
+  const outerBusy=documentActionBusy;let known=false;documentAdoptionPending=true;documentBindingPending=true;documentBinding=null;
+  const retain=()=>{if(editor!==before.editor)documentBindingFailure='association-conflict';else if(!bindingSnapshotMatches(before))documentBindingFailure='local-conflict';else exposeDocumentBinding(binding,before);};
+  try{
+    setDocumentBusy(true);
+    const reply=await desktop.saveBoundDocument({version:1,binding:structuredClone(binding),saveAs});known=true;
+    if(!owns())return false;
+    if(rendererExactRecord(reply,['ok','canceled'])&&reply.ok===false&&reply.canceled===true){retain();return false;}
+    if(rendererExactRecord(reply,['ok','code','writeState','error'])&&reply.ok===false&&reply.code==='DOCUMENT_SAVE_NOT_WRITTEN'&&reply.writeState==='not-written'&&typeof reply.error==='string'){retain();addLog(reply.error,'error');return false;}
+    const keys=['ok','binding','name',...(developmentMode?['developmentBinding']:[])];
+    if(!rendererExactRecord(reply,keys)||reply.ok!==true||!matchingOperationBinding(reply.binding,binding)||typeof reply.name!=='string'||!reply.name.length||reply.name.length>255||(developmentMode&&!validAcquisitionTicket(reply.developmentBinding))){documentBindingFailure='unacknowledged';return false;}
+    if(editor!==before.editor){documentBindingFailure='association-conflict';return false;}
+    documentName=displayName(reply.name);savedFingerprint=baseline;importedAwaitingSave=false;
+    if(developmentMode)consumeDevelopmentBinding(reply);
+    if(!bindingSnapshotMatches(before)){documentBindingFailure='local-conflict';return false;}
+    exposeDocumentBinding(binding,before);sendBoundDocumentMetadata();toast('Drawing saved.');return true;
+  }catch{if(owns())documentBindingFailure=known?'unacknowledged':'unknown-delivery';return false;}
+  finally{if(owns()){documentAdoptionPending=false;documentBindingPending=false;setDocumentBusy(outerBusy);try{update();}catch{}}}
+}
+async function boundDiscardDecision(actionLease=null) {
+  const current=currentBoundOperation(actionLease);if(!current||typeof desktop.confirmBoundDiscard!=='function')return 'cancel';
+  const {before,binding}=current,epoch=documentBindingEpoch,sequence=++documentBindingSequence,owns=()=>documentBindingEpoch===epoch&&documentBindingSequence===sequence&&(!actionLease||documentActionLease===actionLease);
+  const outerBusy=documentActionBusy;let known=false;documentAdoptionPending=true;documentBindingPending=true;documentBinding=null;
+  try{
+    setDocumentBusy(true);
+    const reply=await desktop.confirmBoundDiscard({version:1,binding:structuredClone(binding)});known=true;
+    if(!owns())return 'cancel';
+    if(!rendererExactRecord(reply,['ok','choice','binding'])||reply.ok!==true||!['save','discard','cancel'].includes(reply.choice)||!matchingOperationBinding(reply.binding,binding)){documentBindingFailure='unacknowledged';return 'cancel';}
+    if(editor!==before.editor){documentBindingFailure='association-conflict';return 'cancel';}
+    if(!bindingSnapshotMatches(before)){documentBindingFailure='local-conflict';return 'cancel';}
+    exposeDocumentBinding(binding,before);return reply.choice;
+  }catch{if(owns())documentBindingFailure=known?'unacknowledged':'unknown-delivery';return 'cancel';}
+  finally{if(owns()){documentAdoptionPending=false;documentBindingPending=false;setDocumentBusy(outerBusy);try{update();}catch{}}}
 }
 function displayName(name) {return String(name||'Untitled drawing').replace(/\.linecraft\.json$/i,'').replace(/\.json$/i,'');}
 savedFingerprint=documentFingerprint();
@@ -2039,7 +2085,17 @@ function download(content, name, mime) {
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 function safeName() { return documentName.replace(/\.(json|linecraft)$/i, '').replace(/[<>:"/\\|?*]/g, '_') || 'Drawing'; }
-async function save(saveAs=false) {
+async function save(saveAs=false,actionLease=null) {
+  if(desktop?.adoptDocument){
+    const current=currentBoundOperation(actionLease);if(!current)return false;
+    const epoch=documentBindingEpoch,sequence=documentBindingSequence+1;
+    const saved=await saveBoundDesktopDocument(saveAs,actionLease);
+    if(documentBindingEpoch!==epoch||documentBindingSequence!==sequence)return false;
+    if(saved&&(!bindingSnapshotMatches(current.before)||documentBindingFailure||!documentBinding)){
+      documentBinding=null;documentBindingFailure??=editor===current.before.editor?'local-conflict':'association-conflict';return false;
+    }
+    return saved;
+  }
   if(documentBindingPending||documentAdoptionPending||documentBindingFailure||(desktop?.adoptDocument&&(!documentBinding||!bindingSnapshotMatches({editor:documentBindingAcceptedEditor,generation:documentBindingAcceptedGeneration,text:documentBindingAcceptedText}))))return false;
   const nativeSaveAs=developmentMode&&!saveAs?!await negotiateDevelopmentRecovery():saveAs;
   const text=serializedDrawing(), fingerprint=documentFingerprint();
@@ -2054,13 +2110,23 @@ async function save(saveAs=false) {
   download(text,`${safeName()}.linecraft.json`,'application/json');
   savedFingerprint=fingerprint;importedAwaitingSave=false;update();toast('Drawing saved to your downloads.');return true;
 }
-async function canDiscard() {
+async function canDiscard(actionLease=null) {
+  const bound=desktop?.adoptDocument?currentBoundOperation(actionLease):null;
+  if(desktop?.adoptDocument&&!bound)return false;
   if(!isDirty())return true;
   if(!desktop)return window.confirm('Discard changes to the current drawing? Save it first if you want to keep it.');
-  const choice=await desktop.confirmDiscard(documentName);
+  const epoch=bound?documentBindingEpoch:null,sequence=bound?documentBindingSequence+1:null;
+  const choice=desktop.adoptDocument?await boundDiscardDecision(actionLease):await desktop.confirmDiscard(documentName);
+  if(bound&&(documentBindingEpoch!==epoch||documentBindingSequence!==sequence))return false;
+  if(bound&&(!bindingSnapshotMatches(bound.before)||!documentBinding||!matchingOperationBinding(documentBinding,bound.binding)||documentBindingFailure)){
+    documentBinding=null;documentBindingFailure??=editor===bound.before.editor?'local-conflict':'association-conflict';return false;
+  }
   if(choice==='discard')return true;
   if(choice!=='save')return false;
-  if(!await save())return false;
+  const saveEpoch=bound?documentBindingEpoch:null,saveSequence=bound?documentBindingSequence+1:null;
+  if(!await save(false,actionLease))return false;
+  if(bound&&(documentBindingEpoch!==saveEpoch||documentBindingSequence!==saveSequence))return false;
+  if(bound&&(editor!==bound.before.editor||!currentBoundOperation(actionLease))){documentBinding=null;documentBindingFailure??=editor===bound.before.editor?'local-conflict':'association-conflict';return false;}
   // An edit made while the save was in flight must not be silently discarded.
   if(isDirty()){addLog('The drawing changed while saving. Save the new changes before continuing.','error');return false;}
   return true;
@@ -2091,16 +2157,16 @@ function showImportReport(info){
   if(skipped.length||warnings.length)$('import-dialog').showModal();else toast('Drawing imported. Save it as a Linecraft file.');
 }
 function setDocumentBusy(busy){documentActionBusy=busy;$('application').classList.toggle('application-busy',busy);for(const element of document.querySelectorAll('.workspace,.command-panel,.statusbar,.document-bar,.layout-tabbar'))element.inert=busy;$('settings-button').disabled=busy;}
-async function newDrawing() {
-  if(!await canDiscard())return false;
+async function newDrawing(actionLease=null) {
+  if(!await canDiscard(actionLease))return false;
   if(desktop){const result=await desktop.resetDocumentPath();if(!result?.ok){addLog(result?.error||'The drawing could not be reset.','error');toast(result?.error||'The drawing could not be reset.');return false;}if(developmentMode)consumeDevelopmentBinding(result);}
   replaceDrawing(createEditor(),'Untitled drawing');
   $('command-log').replaceChildren();addLog('New drawing. Enter a command, or open Commands to explore drawing and editing tools.');return true;
 }
-async function openDrawing() {
+async function openDrawing(actionLease=null) {
   if(annotationFontRefresh)await annotationFontRefresh;
   if(!desktop){$('file-input').click();return true;}
-  if(!await canDiscard())return false;
+  if(!await canDiscard(actionLease))return false;
   const result=await desktop.openDrawing();
   if(result?.canceled)return false;
   if(!result?.ok){addLog(result?.error||'The drawing could not be opened.','error');toast(result?.error||'The drawing could not be opened.');return false;}
@@ -2110,10 +2176,10 @@ async function openDrawing() {
   replaceDrawing(fresh,result.name,{imported:result.imported===true});
   addLog(`Opened ${result.name}.`);if(result.importInfo)showImportReport(result.importInfo);return true;
 }
-function fileOpenDeferralReason(){
+function fileOpenDeferralReason(actionLease=null){
   if(closingApplication)return 'closing';
   if(annotationFontRefresh)return 'font-metrics';
-  if(documentActionBusy||structuralBridge.busy||plotSubmitting||clipboardWritePromise)return 'document-operation';
+  if((documentActionBusy&&(!actionLease||actionLease!==documentActionLease))||structuralBridge.busy||plotSubmitting||clipboardWritePromise)return 'document-operation';
   if(document.querySelector('dialog[open]'))return 'dialog';
   if(state().command)return 'command';
   if(ordinaryGripStage||drag||cubeDrag||orbitMode||panTool)return 'gesture';
@@ -2208,7 +2274,8 @@ async function runAction(action) {
   if(action==='plot'||action==='publish')return showPlot(action);
   const documentAction=['new','open','save','save-as','export-dxf','close','dev-reload'].includes(action);
   if(documentAction&&documentActionBusy){if(action==='dev-reload')pendingDevelopmentReload=true;return false;}
-  if(documentAction)setDocumentBusy(true);
+  const actionLease=documentAction?Object.freeze({}):null;
+  if(documentAction){documentActionLease=actionLease;setDocumentBusy(true);}
   try {
     if(['copy','cut','paste','copy-base'].includes(action)){
       if(selectedSubobject&&!textEditing()&&action!=='paste'){toast('Choose Whole object before copying or cutting a mesh.');return false;}
@@ -2218,19 +2285,19 @@ async function runAction(action) {
       }
       return await runCommand({copy:'COPYCLIP',cut:'CUTCLIP',paste:'PASTECLIP','copy-base':'COPYBASE'}[action]);
     }
-    if(action==='new')return await newDrawing();
-    if(action==='open')return await openDrawing();
-    if(action==='save'||action==='save-as')return await save(action==='save-as');
+    if(action==='new')return await newDrawing(actionLease);
+    if(action==='open')return await openDrawing(actionLease);
+    if(action==='save'||action==='save-as')return await save(action==='save-as',actionLease);
     if(action==='export-dxf')return await exportDrawing();
     if(action==='undo'){selectedSubobject=null;return resultLog(editor.undo());}
     if(action==='redo'){selectedSubobject=null;return resultLog(editor.redo());}
     if(action==='fit'){fit();syncDesktop();return true;}
     if(action==='about'){showHelp();return true;}
     if(action==='dev-reload')return reloadDevelopmentDrawing();
-    if(action==='close'&&desktop){if(!await canDiscard())return false;if(developmentMode){const result=await desktop.resetDocumentPath();if(!result?.ok){addLog(result?.error||'The drawing could not be reset.','error');toast(result?.error||'The drawing could not be reset.');return false;}consumeDevelopmentBinding(result);}clearDevelopmentCheckpoint();closingApplication=true;await desktop.allowClose();return true;}
+    if(action==='close'&&desktop){if(!await canDiscard(actionLease))return false;if(developmentMode){const result=await desktop.resetDocumentPath();if(!result?.ok){addLog(result?.error||'The drawing could not be reset.','error');toast(result?.error||'The drawing could not be reset.');return false;}consumeDevelopmentBinding(result);}clearDevelopmentCheckpoint();closingApplication=true;await desktop.allowClose();return true;}
     return false;
   }catch(error){addLog(error.message||String(error),'error');toast(error.message||'The action could not be completed.');return false;}
-  finally{if(documentAction){setDocumentBusy(false);if(pendingDevelopmentReload&&!closingApplication){pendingDevelopmentReload=false;setTimeout(()=>runAction('dev-reload'),0);}}}
+  finally{if(documentAction&&documentActionLease===actionLease){documentActionLease=null;setDocumentBusy(false);if(pendingDevelopmentReload&&!closingApplication){pendingDevelopmentReload=false;setTimeout(()=>runAction('dev-reload'),0);}}}
 }
 
 function resized() {

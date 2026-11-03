@@ -172,7 +172,7 @@ test('FULL NATIVE live custody inspection remains clean against private saved na
  ok(e.setPaperView({center:{x:37,y:49},scale:2}));assert.deepEqual(e.state.paperViewport,{center:{x:37,y:49},scale:2});e.setViewSize(1400,900);
  assert.equal(e.serialize(),before);assert.equal(h.c.isDirty(),false);assert.deepEqual(JSON.parse(h.c.documentFingerprint()),D);
 });
-const saveCode=extracted('async function save(saveAs=false) {','function replaceDrawing(');
+const saveCode=extracted('async function save(saveAs=false,actionLease=null) {','function replaceDrawing(');
 function saveHarness(){
  const h=harness({editor:genuine(D),developmentMode:false});h.c.savedFingerprint=h.c.contentFingerprint(D);h.calls=[];h.logs=[];
  h.c.desktop={async saveDrawing(text,saveAs){h.calls.push({text,saveAs});return{ok:true,name:'Saved fixture'};},async confirmDiscard(){return 'save';}};

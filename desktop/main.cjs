@@ -336,7 +336,8 @@ async function fileOperation(operation, documentAdoption = false) {
 }
 
 /** Write a new sibling, flush it, then rename it into place. Never delete the destination. */
-async function atomicWrite(destination, text) {
+async function atomicWrite(destination, text, beforeRename = null) {
+  if (beforeRename!==null && typeof beforeRename!=='function') throw Error('Invalid write guard.');
   if (!path.isAbsolute(destination)) throw new Error('Choose an absolute file path.');
   const absolute = path.resolve(destination);
   const temporary = path.join(path.dirname(absolute), `.${path.basename(absolute)}.${process.pid}.${randomUUID()}.tmp`);
@@ -351,6 +352,7 @@ async function atomicWrite(destination, text) {
     // Retry only the atomic rename; retain the fsynced sibling and prior target.
     const delays = process.platform === 'win32' ? [25,50,100,200,400] : [];
     for (let attempt = 0; ; attempt++) {
+      if (beforeRename) beforeRename(); // Synchronous check immediately before every dispatch, including retries.
       try { await fs.rename(temporary, absolute); break; }
       catch (error) {
         if (!['EPERM','EACCES','EBUSY'].includes(error.code) || attempt >= delays.length) throw error;
@@ -511,7 +513,82 @@ async function acquireDocument(event,payload) {
   }catch{return acquisitionFailure();}
 }
 
+function boundSaveFailure(code='DOCUMENT_SAVE_INVALID',writeState='not-written') {
+  return {ok:false,code,writeState,error:writeState==='not-written'?'The drawing was not saved. Keep it open and try again after checking its current state.':'The save may have reached disk. Keep this drawing open; its saved state could not be acknowledged.'};
+}
+function boundDocumentEntry(event,binding) {
+  if(!trusted(event)||!validDocumentBinding(binding)||!acceptedDocument||!sameDocumentBinding(acceptedDocument.binding,binding)||!currentRenderer(acceptedDocument.owner))return null;
+  const entry={accepted:acceptedDocument,owner:acceptedDocument.owner,state:documentState,association:documentAssociation(),developmentBinding};
+  entry.current=()=>trusted(event)&&currentRenderer(entry.owner)&&acceptedDocument===entry.accepted&&documentState===entry.state&&sameDocumentAssociation(entry.association)&&developmentBinding===entry.developmentBinding;
+  return entry;
+}
+function boundNativeDestination(filename) {
+  if(typeof filename!=='string'||!path.isAbsolute(filename)||/[\x00-\x1f\x7f]/.test(filename))throw Error('Invalid native save target.');
+  // Windows streams and device namespaces are not ordinary native drawing targets.
+  if(filename.replace(/^[a-z]:/i,'').includes(':')||/^[\\/]{2}[?.][\\/]/.test(filename))throw Error('Invalid native save target.');
+  const extension=path.extname(filename).toLowerCase();
+  if(extension&&!['.linecraft','.json'].includes(extension))throw Error('Choose a native drawing target.');
+  return path.resolve(extension?filename:`${filename}.linecraft`);
+}
+async function saveBoundDocument(event,payload) {
+  if(!trusted(event))return boundSaveFailure();
+  try{
+    if(!exactDocumentRecord(payload,['version','binding','saveAs'])||payload.version!==1||typeof payload.saveAs!=='boolean')return boundSaveFailure();
+    const entry=boundDocumentEntry(event,payload.binding);if(!entry)return boundSaveFailure('DOCUMENT_GENERATION_STALE');
+    if(fileOperationBusy||clipboardOperationBusy||documentAdoptionPending||pendingDocumentAcquisition)return boundSaveFailure('DXF_CUSTODY_BUSY');
+    return await fileOperation(async()=>{
+      let attempted=false,written=false;
+      const failure=()=>boundSaveFailure(!entry.current()?'DOCUMENT_GENERATION_STALE':attempted?'DOCUMENT_SAVE_UNCERTAIN':'DOCUMENT_SAVE_NOT_WRITTEN',written?'written':attempted?'uncertain':'not-written');
+      try{
+        let destination=!app.isPackaged&&!recoveryVerified?null:entry.association.drawingPath;
+        if(!destination||payload.saveAs){
+          const chosen=await dialog.showSaveDialog(mainWindow,{title:payload.saveAs?'Save Linecraft drawing as':'Save Linecraft drawing',defaultPath:entry.association.drawingPath??entry.association.importSaveName??'Untitled.linecraft',filters:[{name:'Linecraft drawing',extensions:['linecraft']}]});
+          if(!entry.current())return failure();
+          if(chosen.canceled||!chosen.filePath)return canceled();
+          destination=chosen.filePath;
+        }
+        destination=boundNativeDestination(destination);
+        // All identity allocation precedes temporary-file creation and replacement.
+        const binding=app.isPackaged?null:randomUUID(),nonce=app.isPackaged?null:randomUUID();
+        if(!entry.current())return failure();
+        const writtenPath=await atomicWrite(destination,entry.accepted.text,()=>{
+          if(!entry.current())throw Error('Document ownership changed before replacement.');
+          attempted=true;
+        });written=true;
+        if(!entry.current())return failure();
+        drawingPath=writtenPath;importSaveName=null;discardAuthorization=null;
+        if(!app.isPackaged){developmentBinding=binding;recoveryNonce=nonce;recoveryConfirmation=null;recoveryVerified=true;}
+        documentState={dirty:false,name:safeName(path.basename(writtenPath)),text:entry.accepted.text};
+        const published=documentState;try{updateTitle();}catch{}
+        await persistDevelopmentPath();
+        if(!trusted(event)||!currentRenderer(entry.owner)||acceptedDocument!==entry.accepted||documentState!==published)return boundSaveFailure('DOCUMENT_GENERATION_STALE','written');
+        return {ok:true,binding:{...entry.accepted.binding},name:published.name,...developmentReply(binding)};
+      }catch{return failure();}
+    },true);
+  }catch{return boundSaveFailure();}
+}
+async function confirmBoundDiscard(event,payload) {
+  const invalid=()=>({ok:false,code:'DOCUMENT_DISCARD_INVALID',error:'The current drawing could not be confirmed. Keep it open.'});
+  if(!trusted(event))return invalid();
+  try{
+    if(!exactDocumentRecord(payload,['version','binding'])||payload.version!==1)return invalid();
+    const entry=boundDocumentEntry(event,payload.binding);if(!entry||fileOperationBusy||clipboardOperationBusy||documentAdoptionPending||pendingDocumentAcquisition)return invalid();
+    return await fileOperation(async()=>{
+      discardAuthorization=null;
+      try{
+        const answer=await dialog.showMessageBox(mainWindow,{type:'question',title:'Unsaved drawing',message:`Save changes to ${safeName(entry.state.name)}?`,detail:'Your drawing has unsaved changes.',buttons:['Save','Discard','Cancel'],defaultId:0,cancelId:2,noLink:true});
+        if(!entry.current())return invalid();
+        const choice=['save','discard','cancel'][answer.response]??'cancel';
+        if(choice==='discard')discardAuthorization=entry.association;
+        return {ok:true,choice,binding:{...entry.accepted.binding}};
+      }catch{return invalid();}
+    },true);
+  }catch{return invalid();}
+}
+
 function registerIPC() {
+  ipcMain.handle('linecraft:document-save',saveBoundDocument);
+  ipcMain.handle('linecraft:document-confirm-discard',confirmBoundDiscard);
   ipcMain.handle('linecraft:document-adopt',(event,payload)=>adoptDocument(event,payload));
   ipcMain.handle('linecraft:document-acquire',acquireDocument);
   if(!app.isPackaged)ipcMain.handle('linecraft:development-recovery',(event,payload)=>{

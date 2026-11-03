@@ -144,7 +144,7 @@ async function renderer({phase=null,holdPeek=false,saveOutcome='cancel'}={}){
   if(!chunks){appSource=await fs.readFile(path.join(root,'app.mjs'),'utf8');core=await import(pathToFileURL(path.join(root,'core.mjs')).href);
     const slice=(start,end)=>{const a=appSource.indexOf(start),b=appSource.indexOf(end,a);assert.ok(a>=0&&b>a);return appSource.slice(a,b);};
     chunks={helpers:slice('function canonicalContent(value) {','\nsavedFingerprint=documentFingerprint();'),recovery:slice('const developmentState={restored:false','function reloadDevelopmentDrawing() {'),
-      lifecycle:slice('function safeName() {','function fileOpenDeferralReason(){'),queue:slice('function fileOpenDeferralReason(){','async function exportDrawing() {'),action:slice('async function runAction(action) {','function resized() {')};
+      lifecycle:slice('function safeName() {','function fileOpenDeferralReason(actionLease=null){'),queue:slice('function fileOpenDeferralReason(actionLease=null){','async function exportDrawing() {'),action:slice('async function runAction(action) {','function resized() {')};
   }
   const initial=core.createEditor(JSON.parse(A)),events=[],timers=clock(),saveHeld=deferred(),protocolHeld=deferred(),peekHeld=deferred();
   let api,queuePending=true,firstPeek=true;
@@ -167,7 +167,7 @@ async function renderer({phase=null,holdPeek=false,saveOutcome='cancel'}={}){
     developmentRecovery:async request=>{events.push({kind:'protocol',request:plain(request)});if(request.action===phase)return protocolHeld.promise;return request.action==='challenge'?{ok:true,challenge:rendererChallenge}:{ok:true,matched:true};},
   };
   const setup=`let editor=initialEditor,documentName='A.linecraft',savedFingerprint='',importedAwaitingSave=false,
-    gridEnabled=true,snapEnabled=true,orthoEnabled=false,closingApplication=false,documentActionBusy=false,
+    gridEnabled=true,snapEnabled=true,orthoEnabled=false,closingApplication=false,documentActionBusy=false,documentActionLease=null,
     ordinaryGripStage=null,ordinaryGripConsumedUp=null,pendingDevelopmentReload=false,
     fileOpenChecking=false,fileOpenNotified=false,fileOpenTimer=null,fileOpenDeferredId=null,
     fileOpenState={ready:false,pending:null,status:'idle',deferredReason:null,lastResult:null},
