@@ -5868,7 +5868,37 @@
       },
       "implementationReady": false,
       "attachmentEnabled": false,
-      "remaining": "Existing-editor renderer reservations, synchronization and trusted reconciliation, transactional acquisition, bound outputs and original-source recovery."
+      "remaining": "Renderer source handshake added in beta46; production attachment, transactional acquisition, bound output/original recovery and qualification remain incomplete.",
+      "finalCompatibilityChecks": {
+        "tests": 47,
+        "pass": 47,
+        "mainAuthorityCases": 33,
+        "legacyIdentityCases": 14
+      }
+    },
+    {
+      "id": "LC-DXF-RENDERER-ACKNOWLEDGED-ADOPTION",
+      "status": "implemented-source-only",
+      "version": "1.36.1-beta.46",
+      "scope": "Dormant coalesced renderer acknowledgment, real existing-editor reserve/main-adopt/synchronous-commit, quarantine and actual pending clipboard/script tracking.",
+      "record": "docs/DXF-RENDERER-ADOPTION.md",
+      "tests": [
+        "tests/dxf-renderer-admission.test.mjs",
+        "tests/dxf-renderer-synchronization.test.mjs"
+      ],
+      "frozenSelected": {
+        "tests": 47,
+        "pass": 47
+      },
+      "focusedPublic": {
+        "tests": 95,
+        "pass": 95,
+        "newRendererAndCoupledCases": 53,
+        "retainedCheckpointPair": 42
+      },
+      "implementationReady": false,
+      "attachmentEnabled": false,
+      "remaining": "Transactional desktop acquisition, binding-aware native Save/reopen and association publication, trusted uncertain-delivery reconciliation, separately named original recovery, broader unsafe-output guards and desktop qualification."
     }
   ],
   "recommendationTriage": {

@@ -20,7 +20,7 @@ async function renderer(h,{retainedStorage=null,kind='draft'}={}){
     const developmentMode=true,closingApplication=false,state=()=>editor.state;`;
   const finish=`({save,persistDevelopmentCheckpoint,syncDesktop,editor:()=>editor,
     snapshot:()=>({text:serializedDrawing(),name:documentName,fingerprint:documentFingerprint(),savedFingerprint,imported:importedAwaitingSave,dirty:isDirty(),selection:[...state().selectionIds],canUndo:editor.canUndo,canRedo:editor.canRedo,development:{...developmentState}})})`;
-  const sandbox={JSON,structuredClone,setTimeout,clearTimeout,initialEditor:initial,desktop,createEditor:core.createEditor,localStorage:storage(local),sessionStorage:storage(session),console:{warn:(...args)=>logs.push(args)},update:()=>api.syncDesktop(),toast:()=>{},addLog:(...args)=>logs.push(args),download:()=>{throw Error('No browser download.');}};
+  const sandbox={documentBindingPending:false,documentAdoptionPending:false,documentBindingFailure:null,JSON,structuredClone,setTimeout,clearTimeout,initialEditor:initial,desktop,createEditor:core.createEditor,localStorage:storage(local),sessionStorage:storage(session),console:{warn:(...args)=>logs.push(args)},update:()=>api.syncDesktop(),toast:()=>{},addLog:(...args)=>logs.push(args),download:()=>{throw Error('No browser download.');}};
   api=vm.runInNewContext(setup+chunks.helpers+'\nsavedFingerprint=contentFingerprint(JSON.parse(initialBaseline));\n'+chunks.recovery+chunks.save+finish,{...sandbox,initialBaseline:baseline},{filename:'paired-recovery-source.vm.js',timeout:1000});
   // Actual startup's synchronization projection; no DOM painting or preload transport.
   api.syncDesktop();return {api,initial,local,logs,nativeReply:()=>lastNativeReply,snapshot:()=>plain(api.snapshot())};

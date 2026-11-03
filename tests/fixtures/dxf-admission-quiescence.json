@@ -1,0 +1,20 @@
+[
+  {"name":"engine command","field":"command","value":"LINE"},
+  {"name":"ordinary grip","field":"ordinaryGripStage","value":{"id":"synthetic-grip"}},
+  {"name":"roof/subobject drag","field":"drag","value":{"mode":"roof-component-grip"}},
+  {"name":"cube drag","field":"cubeDrag","value":{"active":true}},
+  {"name":"orbit transaction","field":"orbitMode","value":"orbit"},
+  {"name":"pan transaction","field":"panTool","value":true},
+  {"name":"viewport navigation draft","field":"viewportNavigationDraft","value":{"active":true}},
+  {"name":"independent viewport timer","field":"viewportNavigationTimer","value":17},
+  {"name":"pending viewport frame","field":"viewportFrameRequest","value":18},
+  {"name":"geometry clipboard write","field":"clipboardWritePromise","value":{"pending":true}},
+  {"name":"geometry clipboard read","field":"clipboardReadPending","value":1},
+  {"name":"geometry clipboard cut","field":"clipboardCutPending","value":true},
+  {"name":"queued scripting or digest","field":"scriptingPending","value":1},
+  {"name":"resource or competing document action","field":"documentActionBusy","value":true},
+  {"name":"structural work","field":"structuralBridge.busy","value":true},
+  {"name":"plot work","field":"plotSubmitting","value":true},
+  {"name":"document adoption","field":"documentAdoptionPending","value":true},
+  {"name":"main binding synchronization","field":"documentBindingPending","value":true}
+]

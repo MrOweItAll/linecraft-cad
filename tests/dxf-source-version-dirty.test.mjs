@@ -15,7 +15,7 @@ const ok=r=>assert.equal(r.ok,true,r.message??r.error);
 function harness(version='AC1018'){
   const editor=createEditor({dxfMetadata:metadata(version)}),calls=[],logs=[];
   const desktop={async saveDrawing(text,saveAs){calls.push({text,saveAs});return{ok:true,name:'Synthetic saved.linecraft.json'};},async confirmDiscard(){return'cancel';}};
-  const context=vm.createContext({editor,desktop,documentName:'Synthetic original',developmentMode:false,importedAwaitingSave:false,savedFingerprint:'',update(){},toast(){},addLog(message){logs.push(message);}});
+  const context=vm.createContext({documentBindingPending:false,documentAdoptionPending:false,documentBindingFailure:null,editor,desktop,documentName:'Synthetic original',developmentMode:false,importedAwaitingSave:false,savedFingerprint:'',update(){},toast(){},addLog(message){logs.push(message);}});
   vm.runInContext(functions+'\nsavedFingerprint=documentFingerprint();',context);
   return {editor,desktop,context,calls,logs,run:code=>vm.runInContext(code,context),replace(version){const next=document(editor);if(version===undefined)delete next.dxfMetadata;else next.dxfMetadata=version===null?null:metadata(version);ok(editor.importJSON(next));}};
 }

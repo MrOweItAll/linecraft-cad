@@ -164,7 +164,7 @@ async function fixture(options={}) {
       canUndo:editor.canUndo,canRedo:editor.canRedo,selection:[...state().selectionIds],
       development:{...developmentState}})})`;
   class FixtureDate extends Date { static now() { return clock.now(); } }
-  const context={JSON,Date:FixtureDate,initialEditor:initial,initialSaved:expectedSaved,
+  const context={documentBindingPending:false,documentAdoptionPending:false,documentBindingFailure:null,JSON,Date:FixtureDate,initialEditor:initial,initialSaved:expectedSaved,
     initialImported:options.imported===true,createEditor:core.createEditor,desktop,
     localStorage:storage(local),sessionStorage:storage(session),console:{warn:(...args)=>warnings.push(args)},
     setTimeout:(...args)=>clock.setTimeout(...args),clearTimeout:id=>clock.clearTimeout(id),

@@ -178,7 +178,7 @@ async function renderer({phase=null,holdPeek=false,saveOutcome='cancel'}={}){
     annotationEditor=null,settingsDraft=null,annotationFontRefresh=null;
     const state=()=>editor.state,developmentMode=enableRecovery;`;
   const unexpected=()=>{throw Error('Unexercised UI/plot/clipboard/3D route');};
-  const context={JSON,structuredClone,initialEditor:initial,createEditor:core.createEditor,enableRecovery:Boolean(phase),desktop,document,input,$:node,width:1000,height:700,
+  const context={documentBindingPending:false,documentAdoptionPending:false,documentBindingFailure:null,JSON,structuredClone,initialEditor:initial,createEditor:core.createEditor,enableRecovery:Boolean(phase),desktop,document,input,$:node,width:1000,height:700,
     localStorage:storage,sessionStorage:{getItem:()=>null,removeItem:()=>{}},console:{warn:()=>{}},
     setTimeout:(fn,delay)=>timers.set(fn,delay),clearTimeout:id=>timers.clear(id),
     update:()=>{api.syncDesktop();api.persistDevelopmentCheckpoint(false);},toast:()=>{},addLog:()=>{},

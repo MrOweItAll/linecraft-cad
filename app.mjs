@@ -14,7 +14,7 @@ import {listStructuralRoofRegions,createStructuralRoofExport,validateStructuralR
 import {createStructuralRoofAssignmentExport,validateStructuralRoofAssignmentExport,validateStructuralRoofAssignmentResult} from './architecture/structural-assignments.mjs';
 import {createStructuralRoofBoundaryExport,validateStructuralRoofBoundaryExport,validateStructuralRoofBoundaryResult,inspectStructuralTributaryBoundaries,getStructuralTributaryFaceMaximum} from './architecture/structural-boundaries.mjs';
 import {previewRoofGroup,createArchitectureAlternativeSearch,architectureInputHash,buildArchitectureAlternativeReport} from './architecture/editor-adapter.mjs';
-const {createEditor,worldToScreen,screenToWorld,zoomAt,pan,zoomExtents,hitTest,entitiesInBox,findSnap}=geometry;
+const {getEditorDocumentGeneration,reserveEditorDocumentReplacement,commitEditorDocumentReplacement,releaseEditorDocumentReplacement,createEditor,worldToScreen,screenToWorld,zoomAt,pan,zoomExtents,hitTest,entitiesInBox,findSnap}=geometry;
 
 const $ = id => document.getElementById(id);
 const canvas = $('drawing-canvas');
@@ -29,6 +29,10 @@ let documentName = 'Untitled drawing';
 const desktop = window.linecraftDesktop || null;
 const developmentMode = Boolean(desktop&&window.linecraftDevelopment===true);
 let savedFingerprint = null, documentActionBusy = false, pendingDevelopmentReload = false, closingApplication = false;
+// Dormant until a binding-aware acquisition/output bridge is attached.
+let documentBinding=null,documentTransportBinding=null,documentBindingAcceptedEditor=null,documentBindingAcceptedGeneration=null,documentBindingAcceptedText=null;
+let documentBindingEpoch=0,documentBindingSequence=0,documentBindingPromise=null,documentBindingFailure=null,documentBindingPending=false,documentAdoptionPending=false;
+let clipboardReadPending=0,scriptingPending=0;
 const fileOpenState={ready:false,status:'idle',pending:null,deferredReason:null,lastResult:null};
 let fileOpenTimer=null,fileOpenChecking=false,fileOpenNotified=false,fileOpenDeferredId=null;
 let importedAwaitingSave=false;
@@ -309,8 +313,111 @@ function isDirty() {return importedAwaitingSave||documentFingerprint() !== saved
 function serializedDrawing() {
   const value=editor.serialize();return typeof value==='string'?value:JSON.stringify(value,null,2);
 }
-function documentInfo() {return {dirty:isDirty(),name:documentName,text:serializedDrawing()};}
-function syncDesktop() {if(desktop)desktop.setDocumentState(documentInfo());}
+function documentInfo() {
+  const info={dirty:isDirty(),name:documentName,text:serializedDrawing()};
+  if(desktop?.adoptDocument&&documentBinding&&documentBindingAcceptedEditor===editor&&documentBindingAcceptedGeneration===getEditorDocumentGeneration(editor)&&documentBindingAcceptedText===info.text)info.binding={...documentBinding};
+  return info;
+}
+function syncDesktop() {
+  if(!desktop)return;
+  if(typeof desktop.adoptDocument==='function'){void synchronizeDocumentBinding(true);return;}
+  desktop.setDocumentState(documentInfo());
+}
+function documentBindingRefusal(code='DOCUMENT_GENERATION_STALE') {
+  return {ok:false,changed:false,code,message:code==='DXF_CUSTODY_BUSY'?'Finish the current document operation before continuing.':'The document could not be acknowledged. Keep the current drawing open.'};
+}
+function rendererExactRecord(value,keys) {
+  if(!value||typeof value!=='object'||Array.isArray(value)||![Object.prototype,null].includes(Object.getPrototypeOf(value)))return false;
+  const own=Reflect.ownKeys(value);
+  return own.length===keys.length&&own.every(key=>typeof key==='string'&&keys.includes(key)&&Object.getOwnPropertyDescriptor(value,key)?.enumerable&&Object.hasOwn(Object.getOwnPropertyDescriptor(value,key),'value'));
+}
+function acceptedReplyBinding(reply,expected) {
+  if(!rendererExactRecord(reply,['ok','binding'])||reply.ok!==true)return null;
+  const b=reply.binding;
+  if(!rendererExactRecord(b,['format','generation','token'])||b.format!=='LinecraftDocumentBinding/1'||!Number.isSafeInteger(b.generation)||b.generation<=0||typeof b.token!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(b.token))return null;
+  if(expected&&(b.generation<=expected.generation||b.token===expected.token))return null;
+  return Object.freeze(structuredClone(b));
+}
+function bindingSnapshot() {
+  return {editor,generation:getEditorDocumentGeneration(editor),text:serializedDrawing()};
+}
+function bindingSnapshotMatches(snapshot) {
+  return editor===snapshot.editor&&getEditorDocumentGeneration(editor)===snapshot.generation&&serializedDrawing()===snapshot.text;
+}
+function exposeDocumentBinding(binding,snapshot) {
+  documentBindingAcceptedEditor=snapshot.editor;documentBindingAcceptedGeneration=snapshot.generation;documentBindingAcceptedText=snapshot.text;documentBinding=binding;
+}
+function sendBoundDocumentMetadata() {
+  try{desktop.setDocumentState(documentInfo());}catch{} // Display failure cannot revoke accepted authority.
+}
+async function synchronizeDocumentBinding(automatic=false) {
+  if(!desktop||typeof desktop.adoptDocument!=='function')return documentBindingRefusal();
+  if(documentAdoptionPending)return documentBindingRefusal('DXF_CUSTODY_BUSY');
+  if(documentBindingPromise)return documentBindingPromise;
+  if(documentBindingFailure){
+    if(documentBindingFailure!=='local-conflict'||automatic)return documentBindingRefusal();
+    documentBindingFailure=null; // Explicit reconciliation can use a known accepted cursor.
+  }
+  const epoch=documentBindingEpoch,sequence=++documentBindingSequence;
+  let snapshot;
+  try{snapshot=bindingSnapshot();}catch{documentBinding=null;documentBindingFailure='snapshot';return documentBindingRefusal();}
+  if(documentBinding&&documentBindingAcceptedEditor===snapshot.editor&&documentBindingAcceptedGeneration===snapshot.generation&&documentBindingAcceptedText===snapshot.text){sendBoundDocumentMetadata();return {ok:true,changed:false};}
+  documentBinding=null;documentBindingPending=true;
+  const operation=Promise.resolve().then(async()=>{
+    const owns=()=>documentBindingEpoch===epoch&&documentBindingSequence===sequence&&documentBindingPromise===operation;
+    try{
+      while(owns()){
+        snapshot=bindingSnapshot();const expected=documentTransportBinding;
+        let reply;
+        try{reply=await desktop.adoptDocument({version:1,expectedBinding:expected?structuredClone(expected):null,text:snapshot.text});}
+        catch{if(owns())documentBindingFailure='unknown-delivery';return documentBindingRefusal();}
+        if(!owns())return documentBindingRefusal();
+        const binding=acceptedReplyBinding(reply,expected);
+        if(!binding){documentBindingFailure='unacknowledged';return documentBindingRefusal();}
+        documentTransportBinding=binding;
+        if(!bindingSnapshotMatches(snapshot))continue;
+        exposeDocumentBinding(binding,snapshot);sendBoundDocumentMetadata();return {ok:true,changed:false};
+      }
+      return documentBindingRefusal();
+    }catch{if(owns()){documentBinding=null;documentBindingFailure='unacknowledged';}return documentBindingRefusal();}
+    finally{if(owns()){documentBindingPending=false;documentBindingPromise=null;}}
+  });
+  documentBindingPromise=operation;return operation;
+}
+function custodyAdmissionBusy() {
+  return fileOpenDeferralReason()||viewportNavigationTimer!==null||viewportFrameRequest!==null||clipboardReadPending||clipboardCutPending||scriptingPending||documentAdoptionPending||documentBindingPending;
+}
+async function admitDXFNativeCustody(native) {
+  if(custodyAdmissionBusy())return documentBindingRefusal('DXF_CUSTODY_BUSY');
+  if(!desktop||typeof desktop.adoptDocument!=='function'||documentBindingFailure)return documentBindingRefusal();
+  const owner=editor,prepared=reserveEditorDocumentReplacement(owner,native);
+  if(!prepared.ok)return prepared;
+  const epoch=documentBindingEpoch,sequence=++documentBindingSequence,expected=documentTransportBinding;
+  const owns=()=>documentBindingEpoch===epoch&&documentBindingSequence===sequence;
+  let consumed=false;
+  documentAdoptionPending=true;documentBindingPending=true;documentBinding=null;
+  try{
+    let reply;
+    try{reply=await desktop.adoptDocument({version:1,expectedBinding:expected?structuredClone(expected):null,text:prepared.text});}
+    catch{if(owns())documentBindingFailure='unknown-delivery';return documentBindingRefusal();}
+    if(!owns())return documentBindingRefusal();
+    const binding=acceptedReplyBinding(reply,expected);
+    if(!binding){documentBindingFailure='unacknowledged';return documentBindingRefusal();}
+    documentTransportBinding=binding;
+    if(owner!==editor){documentBindingFailure='local-conflict';return documentBindingRefusal();}
+    const committed=commitEditorDocumentReplacement(owner,prepared.reservation);consumed=true;
+    if(!committed.ok){documentBindingFailure='local-conflict';return committed;}
+    const snapshot=bindingSnapshot();
+    if(snapshot.text!==prepared.text){documentBindingFailure='local-conflict';return documentBindingRefusal();}
+    exposeDocumentBinding(binding,snapshot);sendBoundDocumentMetadata();
+    try{update();}catch{} // UI refresh cannot turn a synchronous accepted commit into a refusal.
+    return committed;
+  }catch{if(owns()){documentBinding=null;documentBindingFailure='unacknowledged';}return documentBindingRefusal();}
+  finally{
+    if(!consumed)releaseEditorDocumentReplacement(owner,prepared.reservation);
+    if(owns()){documentAdoptionPending=false;documentBindingPending=false;}
+  }
+}
 function displayName(name) {return String(name||'Untitled drawing').replace(/\.linecraft\.json$/i,'').replace(/\.json$/i,'');}
 savedFingerprint=documentFingerprint();
 const developmentState={restored:false,restoreError:null,historyReset:false,activeCommandCanceled:false};
@@ -777,6 +884,7 @@ function trackClipboard(command,result) {
   }
 }
 async function preparePaste() {
+  clipboardReadPending++;
   const owner=editor;
   try{
     if(clipboardWritePromise){const written=await clipboardWritePromise;if(!written?.ok){addLog(written?.error||'Paste canceled because the clipboard write failed.','error');return {ok:false};}}
@@ -788,6 +896,7 @@ async function preparePaste() {
     if(editor.getClipboard()?.entities?.some(entity=>['MESH','POLY3D'].includes(entity.type)))editor.setWorkspace('3d');
     return resultLog(editor.execute('PASTECLIP'));
   }catch(error){addLog(error.message||'Paste failed.','error');return {ok:false};}
+  finally{clipboardReadPending--;}
 }
 function architectureOwner(entity){return entity&&editor.getArchitectureOwner?editor.getArchitectureOwner(entity.id):null;}
 function architectureSource(){return state().architecture||{wallNodes:[],walls:[],rooms:[],openings:[],roofGroups:[]};}
@@ -1865,6 +1974,7 @@ function download(content, name, mime) {
 }
 function safeName() { return documentName.replace(/\.(json|linecraft)$/i, '').replace(/[<>:"/\\|?*]/g, '_') || 'Drawing'; }
 async function save(saveAs=false) {
+  if(documentBindingPending||documentAdoptionPending||documentBindingFailure||(desktop?.adoptDocument&&(!documentBinding||!bindingSnapshotMatches({editor:documentBindingAcceptedEditor,generation:documentBindingAcceptedGeneration,text:documentBindingAcceptedText}))))return false;
   const nativeSaveAs=developmentMode&&!saveAs?!await negotiateDevelopmentRecovery():saveAs;
   const text=serializedDrawing(), fingerprint=documentFingerprint();
   if(desktop){
@@ -3258,7 +3368,8 @@ document.addEventListener('keydown',event=>{
 });
 window.addEventListener('beforeunload',event=>{if(!desktop&&isDirty()){event.preventDefault();event.returnValue='';}});
 new ResizeObserver(resized).observe(canvas);
-const scripting=createScriptingAPI({getEditor:()=>editor,getName:()=>documentName,canEdit:()=>!documentActionBusy&&!ordinaryGripStage&&!drag&&!orbitMode&&!panTool&&!editorDialogOpen()&&!viewportNavigationDraft,onChange:response=>{addLog(response.message,'notice');update();}});
+const scriptingEngine=createScriptingAPI({getEditor:()=>editor,getName:()=>documentName,canEdit:()=>!documentActionBusy&&!ordinaryGripStage&&!drag&&!orbitMode&&!panTool&&!editorDialogOpen()&&!viewportNavigationDraft,onChange:response=>{addLog(response.message,'notice');update();}});
+const scripting=Object.freeze({request(value){scriptingPending++;try{return Promise.resolve(scriptingEngine.request(value)).finally(()=>{scriptingPending--;});}catch(error){scriptingPending--;throw error;}}});
 window.linecraft={scripting,getOrdinaryGripState:ordinaryGripState,getObjectSnapState:objectSnapState,getPointAcquisitionState:()=>{const value=objectSnapState();return{eligible:value.available,override:value.override,snap:snap?structuredClone(snap):null};},getStructuralBridgeState:structuralBridgeState,getContextMenuState:contextMenuState,getRoofInteractionState:roofInteractionState,getAlternativeStudy:()=>structuredClone(architectureAlternativeReport()),getRoofReviewState:()=>({highlight:structuredClone(architectureDrainageHighlight())}),get editor(){return editor;},execute:runCommand,fit,getSnapshot:()=>JSON.parse(JSON.stringify(state())),getDocumentState:documentInfo,getDevelopmentState:()=>({...developmentState}),getCommandReference:()=>JSON.parse(JSON.stringify([...commandCatalog,...unavailableCatalog])),getSpaceState:()=>({activeSpace:state().activeSpace,activeLayoutId:state().activeLayoutId,activeViewportId:state().activeViewportId,selectedViewportId:selectedViewport()?.id||null,paperViewport:structuredClone(paperView()),subobjectMode,selectedSubobject:selectedSubobject?structuredClone(selectedSubobject):null,plane:structuredClone(activePlane())}),getViewportNavigationState:()=>({pending:Boolean(viewportNavigationDraft),draft:viewportNavigationDraft?structuredClone(viewportNavigationDraft):null}),getModelEntities:()=>structuredClone(modelEntities()),getPaperEntities:id=>structuredClone(editor.getPaperEntities(id)),projectPaper:point=>paperToScreen(point),get3DState:()=>({camera:structuredClone(camera3D()),workspace:state().workspace,orbitMode,pivot:orbitPivot?{...orbitPivot}:null,constructionElevation:state().settings?.constructionElevation,documentActionBusy,importedAwaitingSave}),project:point=>toScreen(point),acquire:screen=>toWorld(screen),runAction,canvas};
 window.linecraft.getAnnotationFontState=()=>structuredClone(annotationFontState);
 window.linecraft.getCommandCompletionState=commandCompletionState;
