@@ -304,7 +304,7 @@ function documentFingerprint() {
   return contentFingerprint(editorDocument());
 }
 function editorDocument(source=editor){const value=source.serialize();return typeof value==='string'?JSON.parse(value):value;}
-function contentFingerprint(value){return JSON.stringify(canonicalContent({entities:value.entities,layers:value.layers,currentLayer:value.currentLayer,settings:value.settings,textStyles:value.textStyles,dimStyles:value.dimStyles,currentTextStyle:value.currentTextStyle,currentDimStyle:value.currentDimStyle,blocks:value.blocks||[],layouts:value.layouts||[],sheetSets:value.sheetSets||[],imageResources:value.imageResources||[],rasterSettings:value.rasterSettings,ucs:value.ucs,architecture:value.architecture||null,...(value.dxfMetadata==null?{}:{dxfMetadata:value.dxfMetadata})}));}
+function contentFingerprint(value){if(value.format==='Linecraft/3')return JSON.stringify(canonicalContent(value));return JSON.stringify(canonicalContent({entities:value.entities,layers:value.layers,currentLayer:value.currentLayer,settings:value.settings,textStyles:value.textStyles,dimStyles:value.dimStyles,currentTextStyle:value.currentTextStyle,currentDimStyle:value.currentDimStyle,blocks:value.blocks||[],layouts:value.layouts||[],sheetSets:value.sheetSets||[],imageResources:value.imageResources||[],rasterSettings:value.rasterSettings,ucs:value.ucs,architecture:value.architecture||null,...(value.dxfMetadata==null?{}:{dxfMetadata:value.dxfMetadata})}));}
 function isDirty() {return importedAwaitingSave||documentFingerprint() !== savedFingerprint;}
 function serializedDrawing() {
   const value=editor.serialize();return typeof value==='string'?value:JSON.stringify(value,null,2);
@@ -363,15 +363,19 @@ if(developmentMode){
       const recovered=JSON.parse(checkpoint.text),baseline=JSON.parse(checkpoint.savedFingerprint);
       const legacyDrafting={gridEnabled:checkpoint.gridEnabled!==false,snapEnabled:checkpoint.snapEnabled!==false,orthoEnabled:checkpoint.orthoEnabled===true};
       if(!recovered.settings)recovered.settings=legacyDrafting;if(!baseline.settings)baseline.settings=legacyDrafting;
-      editor=createEditor(recovered);documentName=checkpoint.name||'Untitled drawing';savedFingerprint=contentFingerprint(editorDocument(createEditor(baseline)));
-      importedAwaitingSave=checkpoint.importedAwaitingSave===true;
-      developmentBinding=checkpoint.version===2&&!importedAwaitingSave&&validDevelopmentBinding(checkpoint.developmentBinding)?checkpoint.developmentBinding:null;
-      gridEnabled=editor.state.settings?.gridEnabled??checkpoint.gridEnabled!==false;snapEnabled=editor.state.settings?.snapEnabled??checkpoint.snapEnabled!==false;orthoEnabled=editor.state.settings?.orthoEnabled??checkpoint.orthoEnabled===true;
-      developmentState.restored=true;developmentState.checkpointTime=checkpoint.time;
-      developmentState.historyReset=true;developmentState.activeCommandCanceled=checkpoint.activeCommandCanceled===true;
+      const restoredEditor=createEditor(recovered),restoredFingerprint=contentFingerprint(editorDocument(createEditor(baseline)));
+      const restoredName=checkpoint.name||'Untitled drawing',restoredImported=checkpoint.importedAwaitingSave===true;
+      const restoredBinding=checkpoint.version===2&&!restoredImported&&validDevelopmentBinding(checkpoint.developmentBinding)?checkpoint.developmentBinding:null;
+      const restoredGrid=restoredEditor.state.settings?.gridEnabled??checkpoint.gridEnabled!==false,restoredSnap=restoredEditor.state.settings?.snapEnabled??checkpoint.snapEnabled!==false,restoredOrtho=restoredEditor.state.settings?.orthoEnabled??checkpoint.orthoEnabled===true;
+      const restoredTime=checkpoint.time,restoredCommandCanceled=checkpoint.activeCommandCanceled===true;
+      // Validate the complete current/saved pair before publishing either member.
+      editor=restoredEditor;documentName=restoredName;savedFingerprint=restoredFingerprint;importedAwaitingSave=restoredImported;developmentBinding=restoredBinding;
+      gridEnabled=restoredGrid;snapEnabled=restoredSnap;orthoEnabled=restoredOrtho;
+      developmentState.restored=true;developmentState.checkpointTime=restoredTime;
+      developmentState.historyReset=true;developmentState.activeCommandCanceled=restoredCommandCanceled;
       sessionStorage.removeItem(developmentCheckpointKey);
     }
-  }catch(error){developmentState.restoreError=error.message;console.warn('Linecraft development checkpoint could not be restored:',error.message);}
+  }catch{developmentState.restoreError='Drawing checkpoint restoration failed.';console.warn('Linecraft development checkpoint could not be restored:',developmentState.restoreError);}
 }
 
 function persistDevelopmentCheckpoint(activeCommandCanceled=Boolean(state().command)) {

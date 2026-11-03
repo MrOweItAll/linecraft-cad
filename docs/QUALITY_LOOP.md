@@ -15,15 +15,15 @@ It does not establish installed/upgrade or broader native qualification. Earlier
 automated checkpoint descriptions below do not include this later native session.
 
 ```
-npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.42.json
-npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.42.json
-npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.42.json
+npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.43.json
+npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.43.json
+npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.43.json
 ```
 
-The current beta42 source candidate adds custody reservation and commit, following
-private readers and native construction. Desktop import, complete dirty/save identity,
-paired recovery and separately named original-source recovery remain the next
-integration work. Current user authority and run limits are recorded privately;
+The current beta43 source candidate completes custody native dirty/save identity
+and stages both checkpoint members before recovery publication. Desktop acquisition,
+transactional adoption, early output guards and separately named original-source
+recovery remain the next integration work. Current user authority and run limits are recorded privately;
 source checks do not establish desktop, installed or daily-use qualification.
 
 The authorized beta18 full candidate passed 82/82 once, and its one per-user
@@ -1914,3 +1914,8 @@ See [custody readers](DXF-CUSTODY-READERS.md) for the neutral API, selected43-ca
 ## Beta42 custody reservation
 
 [Custody reservation and commit](DXF-CUSTODY-RESERVATION.md) complete the core staged lifecycle, with selected frozen48/48 and focused public282/282 evidence. Desktop import/save/reopen and separately named original-source recovery remain the active integration target. Source attachment and integrated readiness remain disabled.
+
+
+## Beta43 desktop native identity
+
+[Complete custody identity and paired recovery](DXF-DESKTOP-IDENTITY.md) retain every saved native field and validate both checkpoint members before publication. Focused118/118 checks pass; four immutable historical fingerprint expectations remain explicitly superseded by the reviewed complete-native contract. Acquisition/adoption, early output guards and original-source recovery UI remain next. Attachment is disabled and integrated readiness false.

@@ -589,3 +589,6 @@ remain. This is the authorized API evolution, with no further runtime repair.
 
 
 Beta42 `dxf-custody-reservation.test.mjs` adds8 publication, callback and native-history controls. Frozen selected48-case evidence is retained privately; source-only results do not qualify desktop custody.
+
+
+`dxf-checkpoint-pair.test.mjs` runs42 actual renderer-function/genuine-editor cases:30 paired recovery controls with explicitly amended complete-native custody expectations and12 saved-view, Save/discard and diagnostic controls. Ordinary expected strings remain unchanged. No Electron or installed profile is used.

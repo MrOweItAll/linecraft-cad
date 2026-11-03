@@ -5804,6 +5804,27 @@
       "maximumExistingParentApproaches": 2,
       "next": "Complete desktop import/adoption, full native dirty/save identity, paired recovery and separately named original-source recovery.",
       "limits": "Core source lifecycle only; integrated readiness false and attachment disabled until desktop workflow qualifies."
+    },
+    {
+      "id": "LC-DXF-DESKTOP-NATIVE-IDENTITY",
+      "parent": "LC-REL-02",
+      "relatedParent": "LC-DXF-NATIVE-CUSTODY-CONTRACT",
+      "priority": 0,
+      "status": "Implemented app source-only beta43",
+      "version": "1.36.1-beta.43",
+      "problem": "Custody source/saved-view changes collided in dirty fingerprints; invalid saved checkpoints could publish current editor before the saved baseline validated.",
+      "reference": "docs/DXF-DESKTOP-IDENTITY.md",
+      "tests": [
+        "tests/dxf-checkpoint-pair.test.mjs"
+      ],
+      "validation": "Public42 and focused118/118 pass. Original frozen30 retains26pass4 historical exact fingerprint conflicts under explicitly reviewed full-native advancement; immutable originals preserved. Final source gate and committed identity recorded separately.",
+      "originalLC_REL02ApproachesUsed": 2,
+      "remainingOriginalApproaches": 0,
+      "additionalAuthorizedApproaches": 1,
+      "additionalApproachesUsed": 1,
+      "budgetReset": false,
+      "next": "Implement desktop acquisition/adoption and early output/original-source recovery paths, then finite integrated verification.",
+      "limits": "Actual extracted renderer functions only; no native app, installed, full custody or daily-use qualification."
     }
   ],
   "recommendationTriage": {

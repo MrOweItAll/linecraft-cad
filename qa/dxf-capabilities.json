@@ -1608,7 +1608,7 @@
   "nextReadyQueue": [
     {
       "id": "LC-DXF-DESKTOP-PRESERVED-WORKFLOW",
-      "scope": "Integrate desktop DXF acquisition/adoption, complete native dirty/save/reopen identity, paired recovery and separately named original-source recovery using completed core prerequisites. Attachment disabled until qualified."
+      "scope": "Integrate desktop DXF acquisition/adoption and early unsafe-output guards with separately named original-source recovery, then qualify coherent import/save/reopen workflow. Core and complete native identity prerequisites are implemented; attachment disabled until qualified."
     }
   ],
   "packet": {
@@ -1645,5 +1645,12 @@
     "implementationReady": false,
     "sourceAttachmentEnabled": false,
     "scope": "Source-only private custody core; desktop/native workflow and full architecture qualification unfinished."
+  },
+  "desktopIdentityPacket": {
+    "version": "1.36.1-beta.43",
+    "record": "docs/DXF-DESKTOP-IDENTITY.md",
+    "scope": "Complete saved native custody fingerprint and stage-before-publish checkpoint pair; actual renderer functions qualified in isolation.",
+    "implementationReady": false,
+    "sourceAttachmentEnabled": false
   }
 }
