@@ -24,6 +24,8 @@ if(candidate)suites.push('tests/dxf-custody-constructor.test.mjs');
 if(candidate)suites.push('tests/dxf-custody-reservation.test.mjs');
 if(candidate)suites.push('tests/dxf-checkpoint-pair.test.mjs');
 if(candidate)suites.push('tests/dxf-export-guard.test.mjs');
+if(candidate)suites.push('tests/dxf-main-authority.test.mjs');
+if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.44.json','docs/DXF-MAIN-AUTHORITY.md');
 if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.43.json','docs/DXF-EXPORT-GUARDS.md');
 if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.42.json','docs/DXF-DESKTOP-IDENTITY.md','tests/fixtures/dxf-checkpoint-pair/assertions.mjs','tests/fixtures/dxf-checkpoint-pair/literals.json','tests/fixtures/dxf-checkpoint-pair/expected-fingerprints.json');
 if(candidate)auxiliaries.push('qa/CANDIDATE-SOURCE-1.36.1-beta.41.json','docs/DXF-CUSTODY-RESERVATION.md');

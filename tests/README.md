@@ -595,3 +595,7 @@ Beta42 `dxf-custody-reservation.test.mjs` adds8 publication, callback and native
 
 
 Beta44: `tests/dxf-export-guard.test.mjs` covers15 source-level renderer/main DXF refusal and ordinary controls, including real resource sidecar rollback over an inert filesystem. See docs/DXF-EXPORT-GUARDS.md for scope and limits.
+
+## Beta45 main document authority
+
+Dormant main adoption and immutable accepted text/binding/owner are implemented with exact bound metadata, CAS/owner rechecks and fail-closed legacy effects. Public32 and export-guard15 focused checks pass; private frozen main18 passes. Renderer/preload attachment, recovery and desktop qualification remain pending. See [DXF-MAIN-AUTHORITY.md](../docs/DXF-MAIN-AUTHORITY.md).

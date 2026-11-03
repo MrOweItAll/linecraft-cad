@@ -50,6 +50,9 @@ function rotateRecovery(verified=false){if(app.isPackaged)return;recoveryNonce=r
 function installDevelopmentBinding(binding,owner){if(app.isPackaged)return;developmentBinding=binding;rotateRecovery(Boolean(binding&&owner&&currentRenderer(owner)));}
 function developmentReply(binding=developmentBinding){return app.isPackaged?{}:{developmentBinding:binding};}
 let documentState = { dirty: false, name: 'Untitled drawing', text: '' };
+// Main-issued authority is private, detached from renderer metadata, and never
+// reset by renderer reload. The renderer/preload adoption route remains unwired.
+let acceptedDocument = null, acceptedDocumentGeneration = 0, documentAdoptionPending = false;
 let corePromise = null;
 let developmentCoreVersion = null;
 let importerPromise = null;
@@ -232,6 +235,7 @@ async function normalizeClipboard(data) {
 }
 
 async function clipboardOperation(operation, errorMessage) {
+  if (acceptedDocument || documentAdoptionPending) return documentAuthorityUnavailable();
   if (clipboardOperationBusy) return failure('Another clipboard operation is already in progress.');
   clipboardOperationBusy = true;
   try { return await operation(); }
@@ -318,7 +322,8 @@ function fileFailure(error, operation, stage) {
   return {ok:false, error:`Could not ${operation} the drawing. ${nextStep}`, code, operation, nextStep, diagnostic};
 }
 
-async function fileOperation(operation) {
+async function fileOperation(operation, documentAdoption = false) {
+  if (acceptedDocument && !documentAdoption) return documentAuthorityUnavailable();
   if (fileOperationBusy) return failure('Another file operation is already in progress.');
   fileOperationBusy = true;
   try { return await operation(); }
@@ -358,9 +363,70 @@ async function atomicWrite(destination, text) {
 
 function withExtension(filename, extension) { return path.extname(filename) ? filename : `${filename}.${extension}`; }
 
+function documentAuthorityUnavailable() {
+  return {ok:false,code:'DOCUMENT_BINDING_REQUIRED',error:'This document requires an acknowledged desktop operation.'};
+}
+
+function exactDocumentRecord(value, keys) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || ![Object.prototype,null].includes(Object.getPrototypeOf(value))) return false;
+  const own=Reflect.ownKeys(value);
+  return own.length===keys.length && own.every(key=>{
+    if (typeof key!=='string' || !keys.includes(key)) return false;
+    const descriptor=Object.getOwnPropertyDescriptor(value,key);
+    return descriptor?.enumerable===true && Object.hasOwn(descriptor,'value');
+  });
+}
+
+function validDocumentBinding(value) {
+  return exactDocumentRecord(value,['format','generation','token']) && value.format==='LinecraftDocumentBinding/1' &&
+    Number.isSafeInteger(value.generation) && value.generation>0 && recoveryUUID(value.token);
+}
+
+function sameDocumentBinding(a,b) {
+  return a===null ? b===null : b!==null && a.format===b.format && a.generation===b.generation && a.token===b.token;
+}
+
+function declaresNativeCustody(text) {
+  try {const native=JSON.parse(text);return native && typeof native==='object' && (Object.hasOwn(native,'dxfCustody') || native.format==='Linecraft/3');}
+  catch {return false;}
+}
+
+async function adoptDocument(event,payload) {
+  const invalid=()=>({ok:false,code:'DOCUMENT_ADOPTION_INVALID',error:'The document adoption request is invalid.'});
+  const stale=()=>({ok:false,code:'DOCUMENT_GENERATION_STALE',error:'The document changed before adoption completed.'});
+  if (!trusted(event)) return invalid();
+  try {
+    if (!exactDocumentRecord(payload,['version','expectedBinding','text']) || payload.version!==1 || typeof payload.text!=='string' ||
+        (payload.expectedBinding!==null && !validDocumentBinding(payload.expectedBinding))) return invalid();
+    const text=checkText(payload.text), expected=payload.expectedBinding===null?null:Object.freeze({...payload.expectedBinding});
+    const owner=Object.freeze(rendererOwner(event)), previous=acceptedDocument, before=documentState, association=documentAssociation();
+    const stillCurrent=()=>trusted(event) && currentRenderer(owner) && acceptedDocument===previous && documentState===before &&
+      sameDocumentAssociation(association) && (!previous || currentRenderer(previous.owner)) && sameDocumentBinding(previous?.binding??null,expected);
+    if (!stillCurrent()) return stale();
+    if (fileOperationBusy || clipboardOperationBusy) return {ok:false,busy:true,code:'DOCUMENT_ADOPTION_BUSY',error:'Another desktop operation is already in progress.'};
+    if (acceptedDocumentGeneration>=Number.MAX_SAFE_INTEGER) return invalid();
+    documentAdoptionPending=true;
+    try {return await fileOperation(async()=>{
+      try {
+      await validateDrawing(text);
+      if (!stillCurrent()) return stale();
+      const binding=Object.freeze({format:'LinecraftDocumentBinding/1',generation:acceptedDocumentGeneration+1,token:randomUUID()});
+      const candidate=Object.freeze({text,binding,owner});
+      acceptedDocument=candidate;acceptedDocumentGeneration=binding.generation;
+      documentState={dirty:true,name:before.name,text};discardAuthorization=null;
+      // Title display cannot turn an already committed adoption into a refusal.
+      try {updateTitle();} catch {}
+      return {ok:true,binding:{...binding}};
+      } catch {return stillCurrent()?invalid():stale();}
+    },true);} finally {documentAdoptionPending=false;}
+  } catch {return invalid();}
+}
+
 function registerIPC() {
+  ipcMain.handle('linecraft:document-adopt',adoptDocument);
   if(!app.isPackaged)ipcMain.handle('linecraft:development-recovery',(event,payload)=>{
     if(!trusted(event))return failure('Untrusted recovery request.');
+    if(acceptedDocument || documentAdoptionPending)return documentAuthorityUnavailable();
     try{
     const record=payload&&typeof payload==='object'&&!Array.isArray(payload)&&[Object.prototype,null].includes(Object.getPrototypeOf(payload))&&Reflect.ownKeys(payload).every(key=>typeof key==='string'&&Object.getOwnPropertyDescriptor(payload,key).enumerable&&Object.hasOwn(Object.getOwnPropertyDescriptor(payload,key),'value'));
     if(!record||payload.version!==1)return failure('Invalid recovery request.');
@@ -375,6 +441,7 @@ function registerIPC() {
   });
   ipcMain.handle('linecraft:open-request',(event,payload)=>{
     if(!trusted(event))return failure('Untrusted native open request.');
+    if(acceptedDocument || documentAdoptionPending)return documentAuthorityUnavailable();
     try{
       const request=validateOpenRequestPayload(payload);
       if(request.action==='peek')return nativeOpenQueue.peek();
@@ -437,6 +504,7 @@ function registerIPC() {
 
   ipcMain.handle('linecraft:text-edit', (event, action) => {
     if (!trusted(event)) return failure('Untrusted text editing request.');
+    if (acceptedDocument || documentAdoptionPending) return documentAuthorityUnavailable();
     const method = typeof action === 'string' ? TEXT_EDIT_METHODS.get(action) : null;
     if (!method) return failure('Unknown text editing action.');
     try {mainWindow.webContents[method](); return {ok: true};}
@@ -568,6 +636,7 @@ function registerIPC() {
 
   ipcMain.handle('linecraft:confirm-discard', async (event, name) => {
     if (!trusted(event)) return 'cancel';
+    if (acceptedDocument || documentAdoptionPending) return 'cancel';
     const before=documentAssociation();discardAuthorization=null;
     try {
       const choice = await dialog.showMessageBox(mainWindow, {
@@ -577,6 +646,7 @@ function registerIPC() {
         buttons: ['Save', 'Discard', 'Cancel'], defaultId: 0, cancelId: 2, noLink: true,
       });
       const decision=['save', 'discard', 'cancel'][choice.response] ?? 'cancel';
+      if(acceptedDocument || documentAdoptionPending)return 'cancel';
       if(decision==='discard'&&sameDocumentAssociation(before))discardAuthorization=before;
       return decision;
     } catch { return 'cancel'; }
@@ -591,9 +661,17 @@ function registerIPC() {
   });
 
   ipcMain.on('linecraft:document-state', (event, value) => {
-    if (!trusted(event) || !value || typeof value.dirty !== 'boolean' || typeof value.name !== 'string' || typeof value.text !== 'string') return;
+    if (!trusted(event)) return;
     try {
+      const keys=acceptedDocument?['dirty','name','text','binding']:['dirty','name','text',...['developmentRecovery','developmentBinding'].filter(key=>Object.prototype.hasOwnProperty.call(value||{},key))];
+      // Legacy ordinary metadata stays compatible, but cannot introduce custody
+      // or replace any accepted native text. Authority never comes from metadata.
+      if (!exactDocumentRecord(value,keys) || typeof value.dirty!=='boolean' || typeof value.name!=='string' || typeof value.text!=='string') return;
       checkText(value.text);
+      if (acceptedDocument) {
+        if (!currentRenderer(acceptedDocument.owner) || !validDocumentBinding(value.binding) ||
+            !sameDocumentBinding(acceptedDocument.binding,value.binding) || value.text!==acceptedDocument.text) return;
+      } else if (declaresNativeCustody(value.text) || declaresNativeCustody(documentState.text)) return;
       documentState = { dirty: value.dirty, name: safeName(value.name), text: value.text };
       if(discardAuthorization&&!discardAuthorized())discardAuthorization=null;
       updateTitle();
@@ -602,6 +680,7 @@ function registerIPC() {
 
   ipcMain.on('linecraft:allow-close', event => {
     if (!trusted(event)) return;
+    if (acceptedDocument || documentAdoptionPending) return;
     allowWindowClose = true;
     mainWindow.close();
   });

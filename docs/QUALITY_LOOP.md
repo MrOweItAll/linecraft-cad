@@ -15,12 +15,17 @@ It does not establish installed/upgrade or broader native qualification. Earlier
 automated checkpoint descriptions below do not include this later native session.
 
 ```
-npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.44.json
-npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.44.json
-npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.44.json
+npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.45.json
+npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.45.json
+npm run qa:candidate -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-beta.45.json
 ```
 
-The current beta44 source candidate refuses ordinary DXF export for declared custody
+The current beta45 source candidate adds dormant validated main document adoption,
+private immutable binding/text/owner authority and exact-text metadata protection.
+Legacy effects fail closed after adoption, including during the adoption lease.
+No preload or renderer attachment is enabled; see [main authority](DXF-MAIN-AUTHORITY.md).
+
+The preceding beta44 source candidate refuses ordinary DXF export for declared custody
 at renderer action entry and at main output boundaries. Beta43 complete native identity
 and paired checkpoint publication remain in place. Desktop acquisition, transactional
 adoption, broader output guards and separately named original-source recovery remain next. Current user authority and run limits are recorded privately;

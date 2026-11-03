@@ -5846,6 +5846,29 @@
       "implementationReady": false,
       "attachmentEnabled": false,
       "remaining": "Accepted binding, transactional desktop acquisition/adoption, broader output routes and original-source recovery."
+    },
+    {
+      "id": "LC-DXF-MAIN-ACCEPTED-AUTHORITY",
+      "status": "implemented-source-only",
+      "version": "1.36.1-beta.45",
+      "scope": "Dormant validated main CAS adoption with immutable accepted text/binding/owner, strict metadata and pending/adopted legacy-effect refusal.",
+      "record": "docs/DXF-MAIN-AUTHORITY.md",
+      "tests": [
+        "tests/dxf-main-authority.test.mjs"
+      ],
+      "frozenSelected": {
+        "tests": 18,
+        "pass": 18
+      },
+      "focusedPublic": {
+        "tests": 47,
+        "pass": 47,
+        "mainAuthorityCases": 32,
+        "exportGuardCases": 15
+      },
+      "implementationReady": false,
+      "attachmentEnabled": false,
+      "remaining": "Existing-editor renderer reservations, synchronization and trusted reconciliation, transactional acquisition, bound outputs and original-source recovery."
     }
   ],
   "recommendationTriage": {
