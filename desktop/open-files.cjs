@@ -85,9 +85,10 @@ function createNativeOpenQueue({validateDrawing,onPending=()=>{},fs=nativeFS,pat
  function consumeClaim(value){if(!claimCurrent(value)||!claim.adopted)return false;queue.shift();claim=null;prepared=null;return true;}
  function dismissHead(id,terminal=false){const item=head(id);if(busy||claim||blockedHead===item||(terminal&&item.kind!=='error'&&!terminalErrors.has(item)))return false;queue.shift();if(blockedHead===item)blockedHead=null;prepared=null;return true;}
  function boundBlocked(){return Boolean(claim||(queue[0]&&blockedHead===queue[0]));}
+ function retryHead(id){const item=head(id);if(busy||claim)return false;if(blockedHead&&blockedHead!==item)return false;blockedHead=null;return true;}
  function announce(){try{notify();}catch{}}
  function rendererReset(){ready=false;epoch++;prepared=null;if(claim?.adopted)blockedHead=claim.item;claim=null;}
- return Object.freeze({enqueueRequests,prepare,commit,cancel,peek,rendererReset,claimHead,claimCurrent,markClaimAdopted,releaseClaim,failClaim,consumeClaim,dismissHead,boundBlocked,announce});
+ return Object.freeze({enqueueRequests,prepare,commit,cancel,peek,rendererReset,claimHead,claimCurrent,markClaimAdopted,releaseClaim,failClaim,consumeClaim,dismissHead,boundBlocked,retryHead,announce});
 }
 function validateOpenRequestPayload(payload){
  if(!record(payload)||Object.keys(payload).some(key=>!['action','id'].includes(key))||!['peek','prepare','commit','cancel'].includes(payload.action))throw Error('Unsupported native open request.');

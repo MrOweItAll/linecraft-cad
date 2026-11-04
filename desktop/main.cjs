@@ -457,13 +457,14 @@ async function acquireDocument(event,payload) {
   if(!trusted(event))return acquisitionFailure();
   try{
     const action=Object.getOwnPropertyDescriptor(payload??{},'action')?.value;
-    const schemas={'peek-request':['version','action','expectedBinding'],'dismiss-request':['version','action','id','expectedBinding','reason'],'prepare-request':['version','action','id','expectedBinding'],prepare:['version','action','expectedBinding'],'prepare-new':['version','action','expectedBinding'],adopt:['version','action','ticket','expectedBinding','text'],finish:['version','action','ticket','binding'],cancel:['version','action','ticket','binding']};
+    const schemas={'retry-request':['version','action','id','expectedBinding'],'peek-request':['version','action','expectedBinding'],'dismiss-request':['version','action','id','expectedBinding','reason'],'prepare-request':['version','action','id','expectedBinding'],prepare:['version','action','expectedBinding'],'prepare-new':['version','action','expectedBinding'],adopt:['version','action','ticket','expectedBinding','text'],finish:['version','action','ticket','binding'],cancel:['version','action','ticket','binding']};
     if(typeof action!=='string'||!Object.hasOwn(schemas,action)||!exactDocumentRecord(payload,schemas[action])||payload.version!==1)return acquisitionFailure();
-    if(action==='peek-request'||action==='dismiss-request'){
+    if(action==='peek-request'||action==='dismiss-request'||action==='retry-request'){
       const current=boundDocumentEntry(event,payload.expectedBinding);if(!current)return stale();
       if(action==='peek-request'){const reply=nativeOpenQueue.peek();return{...reply,blocked:Boolean(pendingDocumentAcquisition||nativeOpenQueue.boundBlocked())};}
-      if(typeof payload.id!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(payload.id)||!['cancel','terminal-error'].includes(payload.reason))return acquisitionFailure();
+      if(typeof payload.id!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(payload.id)||(action==='dismiss-request'&&!['cancel','terminal-error'].includes(payload.reason)))return acquisitionFailure();
       if(pendingDocumentAcquisition||fileOperationBusy||clipboardOperationBusy||documentAdoptionPending||!current.current())return stale();
+      if(action==='retry-request')return nativeOpenQueue.retryHead(payload.id)?{ok:true,id:payload.id}:acquisitionFailure();
       if(!nativeOpenQueue.dismissHead(payload.id,payload.reason==='terminal-error'))return acquisitionFailure();
       discardAuthorization=null;nativeOpenQueue.announce();return{ok:true,id:payload.id};
     }

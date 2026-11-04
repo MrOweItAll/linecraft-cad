@@ -6011,6 +6011,25 @@
       "implementationReady": false,
       "attachmentEnabled": false,
       "remaining": "Explicit retry/reconciliation for failed Save or unresolved adopted head; production preload/initial adoption/reload/output integration and actual desktop qualification."
+    },
+    {
+      "id": "LC-DXF-QUEUED-OPEN-RETRY",
+      "status": "implemented-source-only",
+      "version": "1.36.1-beta.53",
+      "scope": "Explicit safe retry control preserving queued head/current drawing; known same-editor reconciliation; unknown delivery remains quarantined.",
+      "record": "docs/DXF-QUEUED-OPEN-RETRY.md",
+      "tests": [
+        "tests/dxf-queued-open-retry.test.mjs"
+      ],
+      "focusedPublic": {
+        "tests": 20,
+        "pass": 20,
+        "affectedTests": 304,
+        "affectedPass": 304
+      },
+      "implementationReady": false,
+      "attachmentEnabled": false,
+      "remaining": "Unknown-delivery recovery, initial/reload adoption, production preload/output integration and actual desktop qualification."
     }
   ],
   "recommendationTriage": {

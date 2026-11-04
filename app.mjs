@@ -2278,6 +2278,38 @@ async function openRequestedDrawing(request){
 function validOpenRequestId(id) {
   return typeof id==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(id);
 }
+function queuedOpenRetryAllowed() {
+  if(!desktop?.adoptDocument||typeof desktop.acquireDocument!=='function'||fileOpenState.status!=='blocked'||!validOpenRequestId(fileOpenState.pending?.id)||fileOpenChecking||fileOpenOperation||documentActionLease||custodyAdmissionBusy()||closingApplication)return false;
+  if(documentBindingFailure==='local-conflict')return editor===documentBindingAcceptedEditor;
+  return !documentBindingFailure&&Boolean(currentBoundOperation());
+}
+function updateQueuedOpenControl() {
+  const control=document.getElementById?.('retry-open-request');if(!control)return;
+  control.hidden=!desktop?.adoptDocument||fileOpenState.status!=='blocked'||!fileOpenState.pending;
+  control.disabled=!queuedOpenRetryAllowed();
+  control.title=control.disabled?'Finish the current action or recover the drawing before retrying.':'Retry the pending drawing-open request';
+}
+async function retryQueuedOpen() {
+  if(!queuedOpenRetryAllowed())return false;
+  const request=fileOpenState.pending,id=request.id,before=bindingSnapshot(),epoch=documentBindingEpoch,lease=Object.freeze({});
+  const owns=()=>fileOpenOperation===lease&&documentActionLease===lease&&documentBindingEpoch===epoch;
+  fileOpenOperation=lease;documentActionLease=lease;fileOpenChecking=true;setDocumentBusy(true);let retry=false;
+  try{
+    if(documentBindingFailure==='local-conflict'){
+      const reconciled=await synchronizeDocumentBinding();
+      if(!owns()||!reconciled.ok||!bindingSnapshotMatches(before))return false;
+    }
+    const current=currentBoundOperation(lease);if(!owns()||!current||!bindingSnapshotMatches(before)||fileOpenState.pending!==request||request.id!==id)return false;
+    let reply;
+    try{reply=await desktop.acquireDocument({version:1,action:'retry-request',id,expectedBinding:structuredClone(current.binding)});}
+    catch{if(owns()){documentBinding=null;documentBindingFailure='unknown-delivery';}return false;}
+    if(!owns()||!bindingSnapshotMatches(before)||!documentBinding||!matchingOperationBinding(documentBinding,current.binding)||fileOpenState.pending!==request||request.id!==id)return false;
+    if(!rendererExactRecord(reply,['ok','id'])||reply.ok!==true||reply.id!==id){documentBinding=null;documentBindingFailure='unacknowledged';return false;}
+    fileOpenState.status='idle';fileOpenState.deferredReason=null;retry=true;return true;
+  }finally{
+    if(owns()){fileOpenOperation=null;documentActionLease=null;fileOpenChecking=false;setDocumentBusy(false);updateQueuedOpenControl();if(retry)scheduleFileOpen();}
+  }
+}
 async function dismissBoundOpenRequest(id,reason,actionLease) {
   const current=currentBoundOperation(actionLease),epoch=documentBindingEpoch;
   if(!current||!validOpenRequestId(id)||!['cancel','terminal-error'].includes(reason))return false;
@@ -2325,6 +2357,7 @@ async function pumpBoundFileOpen() {
   }finally{
     if(owns()){
       fileOpenOperation=null;documentActionLease=null;setDocumentBusy(false);fileOpenChecking=false;
+      updateQueuedOpenControl();
       if(fileOpenState.status!=='blocked'&&(retry||fileOpenNotified))scheduleFileOpen(250);
     }
   }
@@ -2367,6 +2400,7 @@ async function exportDrawing() {
   download(text,`${safeName()}.dxf`,'application/dxf');toast('DXF exported to your downloads.');return true;
 }
 async function runAction(action) {
+  if(action==='retry-queued-open')return retryQueuedOpen();
   if(desktop?.adoptDocument&&['new','open','close'].includes(action)&&!currentBoundOperation())return false;
   if(action==='export-dxf'&&editor.getDXFCustodyStatus?.()?.mode==='preserved-only'){const message='This drawing preserves original DXF source in read-only mode.';addLog(message,'error');toast(message);return false;}
   if(action==='recover-dxf-original'&&(!currentBoundOperation()||editor.getDXFCustodyStatus?.()?.mode!=='preserved-only'))return false;
@@ -2977,6 +3011,7 @@ function updateStatus() {
   if(ordinaryGripStage){$('command-prompt').textContent=currentPrompt();$('command-state').textContent='Grip stretch';input.placeholder='Destination X,Y / @offset · Escape cancels';$('canvas-note').textContent=ordinaryGripStage.error||'Grip preview only · release, then click a destination or enter coordinates · Escape cancels';}
 }
 function update() {
+  updateQueuedOpenControl();
   syncOrdinaryGripStage();
   observePointSubmissions();syncPointOverride();
   syncGripAcquisition();
@@ -3368,6 +3403,7 @@ $('save-document').addEventListener('click',()=>runAction('save'));
 $('export-dxf').addEventListener('click',()=>runAction('export-dxf'));
 $('new-document').addEventListener('click',()=>runAction('new'));
 $('open-document').addEventListener('click',()=>runAction('open'));
+$('retry-open-request').addEventListener('click',()=>runAction('retry-queued-open'));
 $('file-input').addEventListener('change',async event=>{
   const file=event.target.files[0];if(!file)return;
   if(!await canDiscard()){event.target.value='';return;}
