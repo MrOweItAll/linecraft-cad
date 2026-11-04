@@ -424,9 +424,9 @@ function validAcquisitionTicket(value) {
 async function acquireDesktopDocument(actionLease=null,kind='open') {
   if((actionLease!==null&&actionLease!==documentActionLease)||!['open','new'].includes(kind)||custodyAdmissionBusy(actionLease))return documentBindingRefusal('DXF_CUSTODY_BUSY');
   if(!desktop||typeof desktop.acquireDocument!=='function'||documentBindingFailure)return documentBindingRefusal();
-  const before=bindingSnapshot();
+  const before=bindingSnapshot(),beforeEpoch=documentBindingEpoch,beforeBinding=documentBinding,beforeTransport=documentTransportBinding;
   if(!await canDiscard(actionLease))return {ok:false,canceled:true};
-  if(custodyAdmissionBusy(actionLease)||!bindingSnapshotMatches(before))return documentBindingRefusal('DXF_CUSTODY_BUSY');
+  if(documentBindingEpoch!==beforeEpoch||documentBinding!==beforeBinding||documentTransportBinding!==beforeTransport||custodyAdmissionBusy(actionLease)||!bindingSnapshotMatches(before))return documentBindingRefusal('DXF_CUSTODY_BUSY');
   const epoch=++documentBindingEpoch,sequence=++documentBindingSequence,expected=documentTransportBinding,previousBinding=documentBinding;
   const owns=()=>documentBindingEpoch===epoch&&documentBindingSequence===sequence&&(!actionLease||documentActionLease===actionLease),outerBusy=documentActionBusy;
   let ticket=null,reservation=null,consumed=false,committed=false,known=true;
@@ -2208,6 +2208,7 @@ async function newDrawing(actionLease=null) {
   $('command-log').replaceChildren();addLog('New drawing. Enter a command, or open Commands to explore drawing and editing tools.');return true;
 }
 async function openDrawing(actionLease=null) {
+  if(desktop?.adoptDocument)return (await acquireDesktopDocument(actionLease)).ok===true;
   if(annotationFontRefresh)await annotationFontRefresh;
   if(!desktop){$('file-input').click();return true;}
   if(!await canDiscard(actionLease))return false;
@@ -2303,7 +2304,7 @@ async function exportDrawing() {
   download(text,`${safeName()}.dxf`,'application/dxf');toast('DXF exported to your downloads.');return true;
 }
 async function runAction(action) {
-  if(desktop?.adoptDocument&&['new','close'].includes(action)&&!currentBoundOperation())return false;
+  if(desktop?.adoptDocument&&['new','open','close'].includes(action)&&!currentBoundOperation())return false;
   if(action==='export-dxf'&&editor.getDXFCustodyStatus?.()?.mode==='preserved-only'){const message='This drawing preserves original DXF source in read-only mode.';addLog(message,'error');toast(message);return false;}
   if(action==='recover-dxf-original'&&(!currentBoundOperation()||editor.getDXFCustodyStatus?.()?.mode!=='preserved-only'))return false;
   closeCanvasMenu(false);hideToolHelp();

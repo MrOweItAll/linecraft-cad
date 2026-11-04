@@ -1786,5 +1786,24 @@
     "implementationReady": false,
     "attachmentEnabled": false,
     "remaining": "Unsafe-output guards, coherent production Open/preload/launch/reload, actual desktop close/restart/native qualification."
+  },
+  "boundOpenPacket": {
+    "id": "LC-DXF-BOUND-OPEN",
+    "status": "implemented-source-only",
+    "version": "1.36.1-beta.51",
+    "scope": "Bound ordinary Open dispatcher and main clean/discard acquisition protection; initial identity preserved through dirty decision.",
+    "record": "docs/DXF-BOUND-OPEN.md",
+    "tests": [
+      "tests/dxf-bound-open.test.mjs"
+    ],
+    "focusedPublic": {
+      "tests": 17,
+      "pass": 17,
+      "affectedTests": 244,
+      "affectedPass": 244
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Queued launch/Open, coherent production preload/reload/output integration and actual desktop qualification."
   }
 }

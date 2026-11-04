@@ -409,7 +409,7 @@ async function adoptDocument(event,payload,acquisition=null) {
     const owner=Object.freeze(rendererOwner(event)), previous=acceptedDocument, before=documentState, association=documentAssociation();
     const stillCurrent=()=>trusted(event) && currentRenderer(owner) && acceptedDocument===previous && documentState===before &&
       sameDocumentAssociation(association) && (!previous || currentRenderer(previous.owner)) && sameDocumentBinding(previous?.binding??null,expected) &&
-      (!acquisition?.candidate?.newDrawing || !documentState.dirty || discardAuthorized());
+      (!acquisition || !previous || !documentState.dirty || discardAuthorized());
     if (!stillCurrent()) return stale();
     if(pendingDocumentAcquisition&&pendingDocumentAcquisition!==acquisition)return stale();
     if (fileOperationBusy || clipboardOperationBusy) return {ok:false,busy:true,code:'DOCUMENT_ADOPTION_BUSY',error:'Another desktop operation is already in progress.'};
@@ -461,7 +461,7 @@ async function acquireDocument(event,payload) {
       if(payload.expectedBinding!==null&&!validDocumentBinding(payload.expectedBinding))return acquisitionFailure();
       if(pendingDocumentAcquisition||fileOperationBusy||clipboardOperationBusy||documentAdoptionPending)return acquisitionFailure('DXF_CUSTODY_BUSY');
       if(!sameDocumentBinding(acceptedDocument?.binding??null,payload.expectedBinding)||(acceptedDocument&&!currentRenderer(acceptedDocument.owner)))return stale();
-      if(newDrawing&&(!acceptedDocument||(documentState.dirty&&!discardAuthorized())))return acquisitionFailure();
+      if((newDrawing&&!acceptedDocument)||(acceptedDocument&&documentState.dirty&&!discardAuthorized()))return acquisitionFailure();
       const entry=Object.freeze({phase:'reading',owner:Object.freeze(rendererOwner(event)),previous:acceptedDocument,state:documentState,association:documentAssociation(),developmentBinding});
       pendingDocumentAcquisition=entry;
       return await fileOperation(async()=>{
@@ -496,7 +496,7 @@ async function acquireDocument(event,payload) {
     if(action==='adopt'){
       if(entry.phase!=='prepared'||!acquisitionCurrent(event,entry)||(payload.expectedBinding!==null&&!validDocumentBinding(payload.expectedBinding))||
          !sameDocumentBinding(entry.previous?.binding??null,payload.expectedBinding)||payload.text!==entry.candidate.text)return stale();
-      if(entry.candidate.newDrawing&&documentState.dirty&&!discardAuthorized())return acquisitionFailure();
+      if(entry.previous&&documentState.dirty&&!discardAuthorized())return acquisitionFailure();
       const fresh=entry.candidate.newDrawing?entry.candidate:await fileOperation(async()=>{
         try{return await readAcquisitionDrawing(entry.candidate.path);}catch{return null;}
       },true);
