@@ -32,6 +32,7 @@ let savedFingerprint = null, documentActionBusy = false, documentActionLease = n
 // Dormant until a binding-aware acquisition/output bridge is attached.
 let documentBinding=null,documentTransportBinding=null,documentBindingAcceptedEditor=null,documentBindingAcceptedGeneration=null,documentBindingAcceptedText=null;
 let documentBindingEpoch=0,documentBindingSequence=0,documentBindingPromise=null,documentBindingFailure=null,documentBindingPending=false,documentAdoptionPending=false;
+let documentBootstrapReady=!(desktop&&typeof desktop.adoptDocument==='function'),documentBootstrapPromise=null,documentBootstrapOperation=null,documentBootstrapFailure=null;
 let clipboardReadPending=0,scriptingPending=0;
 const fileOpenState={ready:false,status:'idle',pending:null,deferredReason:null,lastResult:null};
 let fileOpenTimer=null,fileOpenChecking=false,fileOpenNotified=false,fileOpenDeferredId=null,fileOpenOperation=null;
@@ -320,7 +321,7 @@ function documentInfo() {
 }
 function syncDesktop() {
   if(!desktop)return;
-  if(typeof desktop.adoptDocument==='function'){void synchronizeDocumentBinding(true);return;}
+  if(typeof desktop.adoptDocument==='function'){if(documentBootstrapReady)void synchronizeDocumentBinding(true);return;}
   desktop.setDocumentState(documentInfo());
 }
 function documentBindingRefusal(code='DOCUMENT_GENERATION_STALE') {
@@ -351,6 +352,8 @@ function sendBoundDocumentMetadata() {
   try{desktop.setDocumentState(documentInfo());}catch{} // Display failure cannot revoke accepted authority.
 }
 async function synchronizeDocumentBinding(automatic=false) {
+  const bootstrap=arguments[1]??null;
+  if(desktop?.adoptDocument&&!documentBootstrapReady&&(!bootstrap||bootstrap!==documentBootstrapOperation))return documentBindingRefusal('DXF_CUSTODY_BUSY');
   if(!desktop||typeof desktop.adoptDocument!=='function')return documentBindingRefusal();
   if(documentAdoptionPending)return documentBindingRefusal('DXF_CUSTODY_BUSY');
   if(documentBindingPromise)return documentBindingPromise;
@@ -364,9 +367,10 @@ async function synchronizeDocumentBinding(automatic=false) {
   const epoch=documentBindingEpoch,sequence=++documentBindingSequence;
   documentBinding=null;documentBindingPending=true;
   const operation=Promise.resolve().then(async()=>{
-    const owns=()=>documentBindingEpoch===epoch&&documentBindingSequence===sequence&&documentBindingPromise===operation;
+    const owns=()=>documentBindingEpoch===epoch&&documentBindingSequence===sequence&&documentBindingPromise===operation&&(!bootstrap||documentBootstrapOperation===bootstrap);
     try{
       while(owns()){
+        if(bootstrap&&(bootstrap!==documentBootstrapOperation||bootstrap.editor!==editor)){documentBindingFailure='local-conflict';return documentBindingRefusal();}
         snapshot=bindingSnapshot();const expected=documentTransportBinding;
         let reply;
         try{reply=await desktop.adoptDocument({version:1,expectedBinding:expected?structuredClone(expected):null,text:snapshot.text});}
@@ -375,6 +379,7 @@ async function synchronizeDocumentBinding(automatic=false) {
         const binding=acceptedReplyBinding(reply,expected);
         if(!binding){documentBindingFailure='unacknowledged';return documentBindingRefusal();}
         documentTransportBinding=binding;
+        if(bootstrap&&(bootstrap!==documentBootstrapOperation||bootstrap.editor!==editor)){documentBindingFailure='local-conflict';return documentBindingRefusal();}
         if(!bindingSnapshotMatches(snapshot))continue;
         exposeDocumentBinding(binding,snapshot);sendBoundDocumentMetadata();return {ok:true,changed:false};
       }
@@ -388,6 +393,7 @@ function custodyAdmissionBusy(actionLease=null) {
   return fileOpenDeferralReason(actionLease)||viewportNavigationTimer!==null||viewportFrameRequest!==null||clipboardReadPending||clipboardCutPending||scriptingPending||documentAdoptionPending||documentBindingPending;
 }
 async function admitDXFNativeCustody(native) {
+  if(desktop?.adoptDocument&&!documentBootstrapReady)return documentBindingRefusal('DXF_CUSTODY_BUSY');
   if(custodyAdmissionBusy())return documentBindingRefusal('DXF_CUSTODY_BUSY');
   if(!desktop||typeof desktop.adoptDocument!=='function'||documentBindingFailure)return documentBindingRefusal();
   const owner=editor,prepared=reserveEditorDocumentReplacement(owner,native);
@@ -418,11 +424,38 @@ async function admitDXFNativeCustody(native) {
     if(owns()){documentAdoptionPending=false;documentBindingPending=false;}
   }
 }
+function bootstrapBoundDesktopDocument() {
+  if(!desktop||typeof desktop.adoptDocument!=='function'||documentBootstrapReady)return Promise.resolve(true);
+  if(documentBootstrapPromise)return documentBootstrapPromise;
+  const operation=Object.freeze({editor,epoch:documentBindingEpoch,sequence:documentBindingSequence});
+  documentBootstrapOperation=operation;
+  const owns=()=>documentBootstrapOperation===operation&&editor===operation.editor&&documentBindingEpoch===operation.epoch;
+  const task=Promise.resolve().then(async()=>{
+    try{
+      if(!owns()||developmentState.restoreError){if(owns())documentBootstrapFailure='checkpoint';return false;}
+      if(documentBinding||documentTransportBinding||documentBindingPromise||documentBindingFailure||documentAdoptionPending||documentBindingPending){documentBootstrapFailure='authority';return false;}
+      if(developmentMode){
+        await negotiateDevelopmentRecovery();
+        if(!owns())return false;
+        const receipt=developmentNegotiationReceipt;
+        if(!receipt||receipt.epoch!==developmentNegotiationEpoch||receipt.binding!==developmentBinding){documentBootstrapFailure='recovery-unknown';return false;}
+      }
+      if(!owns()||documentBindingSequence!==operation.sequence||documentBinding||documentTransportBinding||documentBindingFailure)return false;
+      const adopted=await synchronizeDocumentBinding(false,operation);
+      if(!owns())return false;
+      if(!adopted.ok||documentBindingFailure||!documentBinding||documentBindingAcceptedEditor!==editor||documentBindingAcceptedGeneration!==getEditorDocumentGeneration(editor)||documentBindingAcceptedText!==serializedDrawing()){documentBootstrapFailure='adoption';return false;}
+      documentBootstrapReady=true;documentBootstrapFailure=null;try{update();}catch{}scheduleFileOpen();return true;
+    }catch{if(owns())documentBootstrapFailure='unknown';return false;}
+    finally{if(owns())documentBootstrapOperation=null;}
+  });
+  documentBootstrapPromise=task;return task;
+}
 let documentAcquisitionRecovery=null;
 function validAcquisitionTicket(value) {
   return typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
 async function acquireDesktopDocument(actionLease=null,kind='open',requestId=null) {
+  if(desktop?.adoptDocument&&!documentBootstrapReady)return documentBindingRefusal('DXF_CUSTODY_BUSY');
   if((actionLease!==null&&actionLease!==documentActionLease)||!['open','new','request'].includes(kind)||(kind==='request'&&!validOpenRequestId(requestId))||custodyAdmissionBusy(actionLease))return documentBindingRefusal('DXF_CUSTODY_BUSY');
   if(!desktop||typeof desktop.acquireDocument!=='function'||documentBindingFailure)return documentBindingRefusal();
   const before=bindingSnapshot(),beforeEpoch=documentBindingEpoch,beforeBinding=documentBinding,beforeTransport=documentTransportBinding;
@@ -535,6 +568,7 @@ async function resolveAcquiredDocument() {
   }
 }
 function currentBoundOperation(actionLease=null) {
+  if(desktop?.adoptDocument&&!documentBootstrapReady)return null;
   if((actionLease!==null&&actionLease!==documentActionLease)||!desktop?.adoptDocument||!documentBinding||documentBindingFailure||custodyAdmissionBusy(actionLease))return null;
   const before=bindingSnapshot();
   if(documentBindingAcceptedEditor!==before.editor||documentBindingAcceptedGeneration!==before.generation||documentBindingAcceptedText!==before.text)return null;
@@ -627,6 +661,7 @@ savedFingerprint=documentFingerprint();
 const developmentState={restored:false,restoreError:null,historyReset:false,activeCommandCanceled:false};
 let developmentBinding=null,developmentTargetVerified=false,developmentNegotiationEpoch=0;
 let developmentNegotiationPromise=null,developmentNegotiationCancel=null;
+let developmentNegotiationReceipt=null;
 const validDevelopmentBinding=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 function consumeDevelopmentBinding(reply){
   if(!developmentMode)return;
@@ -635,6 +670,7 @@ function consumeDevelopmentBinding(reply){
   developmentTargetVerified=developmentBinding!==null;
 }
 function negotiateDevelopmentRecovery(){
+  if(desktop?.adoptDocument&&!documentBootstrapReady&&!documentBootstrapOperation)return Promise.resolve(false);
   if(!developmentMode||developmentTargetVerified)return Promise.resolve(true);
   if(developmentNegotiationPromise)return developmentNegotiationPromise;
   let recover;
@@ -658,7 +694,7 @@ function negotiateDevelopmentRecovery(){
       if(!active||epoch!==developmentNegotiationEpoch)return;
       if(!exact(confirmation,'matched,ok')||confirmation.ok!==true||typeof confirmation.matched!=='boolean')return finish(false);
       const matched=binding!==null&&confirmation.matched===true;
-      developmentTargetVerified=matched;finish(matched);
+      developmentNegotiationReceipt=Object.freeze({epoch,binding,matched});developmentTargetVerified=matched;finish(matched);
     }catch{finish(false);}
   });
   return developmentNegotiationPromise;
@@ -935,6 +971,7 @@ async function refreshPlotPreview(){
   }catch(error){if(revision===plotPreviewRevision){plotPreviewSheets=[];$('plot-preview').replaceChildren();$('plot-summary').textContent='';$('plot-preview-navigation').hidden=true;$('plot-error').textContent=error.message||'Check the sheet settings.';if(plotSavedDrawings()&&desktop?.publishPDF)$('plot-submit').disabled=plotSubmitting;}}
 }
 async function showPlot(mode='plot'){
+  if(desktop?.adoptDocument&&!documentBootstrapReady)return false;
   discardRoofGripDraft();
   if(documentActionBusy||$('annotation-dialog').open||$('settings-dialog').open)return false;
   closePalettes();hideCompletion();if(state().command)editor.cancel();orbitMode=null;orbitPivot=null;plotMode=mode;
@@ -948,7 +985,8 @@ async function showPlot(mode='plot'){
 }
 function closePlot(){if(plotSubmitting)return;plotPreviewRevision++;$('plot-dialog').close();finishDialogReload();input.focus();}
 async function submitPlot(event){
-  event.preventDefault();if(plotSubmitting||documentActionBusy)return;
+  event.preventDefault();if(desktop?.adoptDocument&&!documentBootstrapReady)return false;
+  if(plotSubmitting||documentActionBusy)return;
   let options;try{options=plotModule.normalizePlotOptions(plotOptionsFromFields());}catch(error){$('plot-error').textContent=error.message;$('plot-submit').disabled=true;return;}
   const saved=plotSavedDrawings(),action=saved?desktop?.publishPDF:desktop?.plotPDF;if(!action){$('plot-error').textContent='PDF output requires the Linecraft desktop application.';return;}
   lastPlotOptions=options;plotSubmitting=true;setDocumentBusy(true);$('plot-submit').disabled=true;$('plot-error').textContent='';refreshPlotSheetSetStatus();
@@ -1063,6 +1101,7 @@ function maybeAnnotationEditor(){
   }
 }
 async function publishClipboard(data) {
+  if(desktop?.adoptDocument&&!documentBootstrapReady)return {ok:false,error:'Wait for drawing recovery to finish.'};
   if(!data)return {ok:false,error:'No geometry was copied.'};
   const snapshot=JSON.parse(JSON.stringify(data));localGeometryClipboard=snapshot;
   const previous=clipboardWritePromise;
@@ -1070,6 +1109,7 @@ async function publishClipboard(data) {
   clipboardWritePromise=operation;return await operation;
 }
 async function finishPreparedCut() {
+  if(desktop?.adoptDocument&&!documentBootstrapReady)return false;
   if(clipboardCutPending||state().commandPhase!=='clipboard-ready'||!editor.finishClipboardCut)return;
   clipboardCutPending=true;const owner=editor;
   try{
@@ -1081,6 +1121,7 @@ async function finishPreparedCut() {
   finally{clipboardCutPending=false;}
 }
 function trackClipboard(command,result) {
+  if(desktop?.adoptDocument&&!documentBootstrapReady)return undefined;
   if(result?.ok===false)return;
   if(state().commandPhase==='clipboard-ready'){void finishPreparedCut();return;}
   if(['COPYCLIP','COPYBASE'].includes(command)&&!state().command&&editor.getClipboard){
@@ -1088,6 +1129,7 @@ function trackClipboard(command,result) {
   }
 }
 async function preparePaste() {
+  if(desktop?.adoptDocument&&!documentBootstrapReady)return {ok:false,error:'Wait for drawing recovery to finish.'};
   clipboardReadPending++;
   const owner=editor;
   try{
@@ -1430,6 +1472,7 @@ function loadStructuralSource({preserveArea=false,owner=null}={}){
   renderStructuralBridge();
 }
 function showStructuralBridge(owner=null){
+  if(desktop?.adoptDocument&&!documentBootstrapReady)return false;
   if(documentActionBusy||structuralBridge.busy||state().command||ordinaryGripStage||drag||orbitMode||panTool||viewportNavigationDraft){toast('Finish or cancel the current drawing operation before opening Structural bridge.');return{ok:false,message:'Structural bridge requires an idle drawing.'};}
   if(modalIds.some(id=>!['architecture-dialog','structural-bridge-dialog'].includes(id)&&$(id).open)){toast('Close the current editor before opening Structural bridge.');return{ok:false,message:'Another editor is open.'};}
   closeCanvasMenu(false);hideToolHelp();structuralBridge.focus=document.activeElement;const selected=currentRoofComponent(),target=owner||(selected?{id:selected.roofGroupId,componentId:selected.componentId}:null);if(!structuralSourceCurrent()||!structuralBridge.catalog)loadStructuralSource({owner:target});else if(target&&(target.id!==$('structural-roof-group').value||(target.componentId||'')!==$('structural-component').value)){$('structural-roof-group').value=target.id;structuralSelectionChanged({components:true});$('structural-component').value=target.componentId||'';structuralSelectionChanged({faces:true});}else renderStructuralBridge();if(!$('structural-bridge-dialog').open)$('structural-bridge-dialog').showModal();$('structural-roof-group').focus();return{ok:true,message:'Read-only structural exchange opened.'};
@@ -1443,6 +1486,7 @@ function populateStructuralRequest(record){
   structuralBridge.exportRecord=record;structuralBridge.result=null;structuralBridge.status='exported';renderStructuralAssignments();
 }
 async function structuralExchange(kind){
+  if(desktop?.adoptDocument&&!documentBootstrapReady)return false;
   if(structuralBridge.busy)return;if(!structuralSourceCurrent()){markStructuralStale();return;}
   if(documentActionBusy||state().command||ordinaryGripStage||drag||orbitMode||panTool||viewportNavigationDraft){structuralBridge.status='error';structuralBridge.message='Finish the current drawing operation before exchanging structural data.';renderStructuralBridge();return;}
   const snapshot=structuralBridge.snapshot,sessionEditor=editor,previousResult=structuralBridge.result;
@@ -1967,6 +2011,7 @@ function submitTrimFence(screens,{extend=false,crossing=false}={}){
   syncTrimProjectionView();return editor.trimFence(points,{extend,crossing});
 }
 function runCommand(raw, {recall=true}={}) {
+  if(desktop?.adoptDocument&&!documentBootstrapReady)return {ok:false,message:'Wait for drawing recovery to finish.'};
   closeCanvasMenu(false);hideToolHelp();
   if(documentActionBusy)return {ok:false,message:'Wait for the drawing file operation to finish.'};
   if(ordinaryGripStage)return submitOrdinaryGripInput(raw);
@@ -2366,6 +2411,7 @@ async function dismissBoundOpenRequest(id,reason,actionLease) {
   return true;
 }
 async function pumpBoundFileOpen() {
+  if(desktop?.adoptDocument&&!documentBootstrapReady)return;
   if(fileOpenChecking||closingApplication||fileOpenState.status==='blocked')return;
   const initial=currentBoundOperation();
   if(!initial){fileOpenState.status=documentBindingFailure?'blocked':'deferred';fileOpenState.deferredReason='document-operation';if(!documentBindingFailure)scheduleFileOpen(250);return;}
@@ -2439,12 +2485,14 @@ async function pumpFileOpen(){
   }
 }
 async function exportDrawing() {
+  if(desktop?.adoptDocument&&!documentBootstrapReady)return false;
   const text=editor.exportDXF();
   for(const warning of editor.getExportWarnings?.()||[])addLog(`DXF output: ${warning}`,'notice');
   if(desktop){const images=editor.getDXFImageAssets?.()||[],result=images.length?await desktop.exportDXF(text,{images}):await desktop.exportDXF(text);if(result?.canceled)return false;if(!result?.ok){addLog(result?.error||'DXF export failed.','error');toast(result?.error||'DXF export failed.');return false;}toast(images.length?'DXF and image sidecars exported.':'DXF exported.');return true;}
   download(text,`${safeName()}.dxf`,'application/dxf');toast('DXF exported to your downloads.');return true;
 }
 async function runAction(action) {
+  if(desktop?.adoptDocument&&!documentBootstrapReady&&['new','open','close','save','save-as','export-dxf','recover-dxf-original','plot','publish','dev-reload','copy','cut','paste','copy-base'].includes(action))return false;
   if(action==='check-acquired-open')return resolveAcquiredDocument();
   if(action==='retry-queued-open')return retryQueuedOpen();
   if(desktop?.adoptDocument&&['new','open','close'].includes(action)&&!currentBoundOperation())return false;
@@ -2628,6 +2676,7 @@ function drawShapePrimitives(entity,primitive,{color,dash=[],opacity=1,grips=fal
 }
 const rasterImages=new Map();
 async function resolveDrawingImage(resourceId){
+  if(desktop?.adoptDocument&&!documentBootstrapReady)return false;
   if(documentActionBusy||state().command||!desktop?.chooseImageResource)return;
   const owner=editor,before=owner.serialize();syncDesktop();setDocumentBusy(true);
   try{const result=await desktop.chooseImageResource({resourceId});if(result?.canceled)return;if(!result?.ok)throw Error(result?.error||'The image could not be resolved.');if(editor!==owner||owner.serialize()!==before)throw Error('The drawing changed while choosing an image. Resolve it again against the current drawing.');const{id,name,...patch}=result.resource;if(id!==resourceId)throw Error('The selected image resource no longer matches.');resultLog(owner.updateImageResource(resourceId,patch));}
@@ -3708,4 +3757,5 @@ window.linecraft.getPlotState=()=>({open:$('plot-dialog').open,mode:plotMode,sou
 if(desktop){desktop.onAction(action=>runAction(action));if(desktop.onOpenRequest&&desktop.openRequest)desktop.onOpenRequest(()=>scheduleFileOpen());document.querySelector('.local-badge').lastChild.textContent=' Desktop workspace';}
 addLog('Linecraft CAD · New drawing ready.');
 addLog('Draw, modify and place geometry. Open Commands to search supported tools, options and examples.');
+if(desktop?.adoptDocument)void bootstrapBoundDesktopDocument();
 update();resized();input.focus();void refreshAnnotationFonts().finally(()=>scheduleFileOpen());

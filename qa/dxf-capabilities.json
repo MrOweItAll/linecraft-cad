@@ -1862,5 +1862,26 @@
     "implementationReady": false,
     "attachmentEnabled": false,
     "remaining": "Initial/reload authority, lost prepare/adopt resolution, production preload/outputs and actual desktop qualification."
+  },
+  "initialAdoptionPacket": {
+    "id": "LC-DXF-INITIAL-ADOPTION-BARRIER",
+    "status": "implemented-source-only",
+    "version": "1.36.1-beta.55",
+    "scope": "Owned initial-adoption barrier after validated checkpoint and known recovery confirmation; unknown/lost confirmation blocks adoption and file/output/clipboard service entry without clearing retained authority.",
+    "record": "docs/DXF-INITIAL-ADOPTION.md",
+    "tests": [
+      "tests/dxf-initial-adoption.test.mjs"
+    ],
+    "focusedPublic": {
+      "tests": 24,
+      "pass": 24,
+      "affectedTests": 423,
+      "affectedPass": 423,
+      "unchangedPairedRecoveryTests": 10,
+      "unchangedCheckpointPairTests": 42
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Retained-authority session resume, unknown prepare/adopt resolution, production preload/output integration and actual desktop qualification."
   }
 }

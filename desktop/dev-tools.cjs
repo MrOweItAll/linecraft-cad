@@ -29,6 +29,8 @@ if(candidate)suites.push('tests/dxf-renderer-admission.test.mjs','tests/dxf-rend
 if(candidate)suites.push('tests/dxf-desktop-acquisition.test.mjs');
 if(candidate)suites.push('tests/dxf-bound-save-discard.test.mjs');
 if(candidate)suites.push('tests/dxf-original-recovery.test.mjs');
+if(candidate)suites.push('tests/dxf-initial-adoption.test.mjs');
+if(candidate)auxiliaries.push('docs/DXF-INITIAL-ADOPTION.md','qa/CANDIDATE-SOURCE-1.36.1-beta.54.json');
 if(candidate)suites.push('tests/dxf-acquisition-receipt.test.mjs');
 if(candidate)auxiliaries.push('docs/DXF-ACQUISITION-RECEIPT.md','qa/CANDIDATE-SOURCE-1.36.1-beta.53.json');
 if(candidate)suites.push('tests/dxf-queued-open-retry.test.mjs');
