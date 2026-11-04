@@ -29,6 +29,8 @@ if(candidate)suites.push('tests/dxf-renderer-admission.test.mjs','tests/dxf-rend
 if(candidate)suites.push('tests/dxf-desktop-acquisition.test.mjs');
 if(candidate)suites.push('tests/dxf-bound-save-discard.test.mjs');
 if(candidate)suites.push('tests/dxf-original-recovery.test.mjs');
+if(candidate)suites.push('tests/dxf-bound-lifecycle.test.mjs');
+if(candidate)auxiliaries.push('docs/DXF-BOUND-LIFECYCLE.md','qa/CANDIDATE-SOURCE-1.36.1-beta.49.json');
 if(candidate)auxiliaries.push('docs/DXF-ORIGINAL-RECOVERY.md','qa/CANDIDATE-SOURCE-1.36.1-beta.48.json');
 if(candidate)auxiliaries.push('docs/DXF-BOUND-SAVE-DISCARD.md','qa/CANDIDATE-SOURCE-1.36.1-beta.47.json');
 if(candidate)auxiliaries.push('docs/DXF-DESKTOP-ACQUISITION.md','qa/CANDIDATE-SOURCE-1.36.1-beta.46.json');
@@ -170,7 +172,7 @@ function verifyPackaged(executable){
  verifySource();const asar=require('@electron/asar'),resources=path.join(path.dirname(path.resolve(executable)),'resources'),archive=path.join(resources,'app.asar');
  for(const item of manifest.runtimeFiles)assert.equal(sha(asar.extractFile(archive,item.file)),item.sha256,item.file);
  for(const item of manifest.extraResources){const target=item.file.startsWith('third-party/')?item.file:'structural/linecraft-structural-adapter.py';assert.equal(sha(fs.readFileSync(path.join(resources,target))),item.sha256,target);}
- const names=asar.listPackage(archive).filter(n=>!asar.statFile(archive,n.replace(/^[/\\]/,'')).files).map(n=>n.replace(/^[/\\]/,''));verifyArchiveNames(manifest,names);
+ const names=asar.listPackage(archive).filter(n=>!asar.statFile(archive,n.replace(/^[/\\]/,'')).files).map(n=>n.replace(/^[/\\]/,'').split(path.sep).join('/'));verifyArchiveNames(manifest,names);
  const metadata=JSON.parse(asar.extractFile(archive,'package.json'));assert.equal(metadata.version,manifest.version);assert.equal(metadata.main,'desktop/main.cjs');return{runtimeFiles:manifest.runtimeFiles.length,extraResources:12,archiveSHA256:sha(fs.readFileSync(archive))};
 }
 function stable(report){const after=hashFiles(fingerprintNames),changed=Object.keys(after).filter(n=>after[n]!==report.sourceSHA256[n]);report.changedSource=changed;assert.deepEqual(changed,[],'Bound public inputs changed during qualification.');}

@@ -408,7 +408,8 @@ async function adoptDocument(event,payload,acquisition=null) {
     const text=checkText(payload.text), expected=payload.expectedBinding===null?null:Object.freeze({...payload.expectedBinding});
     const owner=Object.freeze(rendererOwner(event)), previous=acceptedDocument, before=documentState, association=documentAssociation();
     const stillCurrent=()=>trusted(event) && currentRenderer(owner) && acceptedDocument===previous && documentState===before &&
-      sameDocumentAssociation(association) && (!previous || currentRenderer(previous.owner)) && sameDocumentBinding(previous?.binding??null,expected);
+      sameDocumentAssociation(association) && (!previous || currentRenderer(previous.owner)) && sameDocumentBinding(previous?.binding??null,expected) &&
+      (!acquisition?.candidate?.newDrawing || !documentState.dirty || discardAuthorized());
     if (!stillCurrent()) return stale();
     if(pendingDocumentAcquisition&&pendingDocumentAcquisition!==acquisition)return stale();
     if (fileOperationBusy || clipboardOperationBusy) return {ok:false,busy:true,code:'DOCUMENT_ADOPTION_BUSY',error:'Another desktop operation is already in progress.'};
@@ -453,20 +454,29 @@ async function acquireDocument(event,payload) {
   if(!trusted(event))return acquisitionFailure();
   try{
     const action=Object.getOwnPropertyDescriptor(payload??{},'action')?.value;
-    const schemas={prepare:['version','action','expectedBinding'],adopt:['version','action','ticket','expectedBinding','text'],finish:['version','action','ticket','binding'],cancel:['version','action','ticket','binding']};
+    const schemas={prepare:['version','action','expectedBinding'],'prepare-new':['version','action','expectedBinding'],adopt:['version','action','ticket','expectedBinding','text'],finish:['version','action','ticket','binding'],cancel:['version','action','ticket','binding']};
     if(typeof action!=='string'||!Object.hasOwn(schemas,action)||!exactDocumentRecord(payload,schemas[action])||payload.version!==1)return acquisitionFailure();
-    if(action==='prepare'){
+    if(action==='prepare'||action==='prepare-new'){
+      const newDrawing=action==='prepare-new';
       if(payload.expectedBinding!==null&&!validDocumentBinding(payload.expectedBinding))return acquisitionFailure();
       if(pendingDocumentAcquisition||fileOperationBusy||clipboardOperationBusy||documentAdoptionPending)return acquisitionFailure('DXF_CUSTODY_BUSY');
       if(!sameDocumentBinding(acceptedDocument?.binding??null,payload.expectedBinding)||(acceptedDocument&&!currentRenderer(acceptedDocument.owner)))return stale();
+      if(newDrawing&&(!acceptedDocument||(documentState.dirty&&!discardAuthorized())))return acquisitionFailure();
       const entry=Object.freeze({phase:'reading',owner:Object.freeze(rendererOwner(event)),previous:acceptedDocument,state:documentState,association:documentAssociation(),developmentBinding});
       pendingDocumentAcquisition=entry;
       return await fileOperation(async()=>{
         try{
-          const chosen=await dialog.showOpenDialog(mainWindow,{title:'Open preserved drawing',properties:['openFile'],filters:[{name:'Native drawing or preserved DXF',extensions:['linecraft','json','dxf']}]});
-          if(!acquisitionCurrent(event,entry))return stale();
-          if(chosen.canceled||!chosen.filePaths?.[0])return canceled();
-          const candidate=await readAcquisitionDrawing(path.resolve(chosen.filePaths[0]));
+          let candidate;
+          if(newDrawing){
+            const {createEditor}=await loadCore(),text=checkText(createEditor().serialize());
+            await validateDrawing(text);
+            candidate=Object.freeze({path:null,raw:null,text,imported:false,newDrawing:true,name:'Untitled drawing'});
+          }else{
+            const chosen=await dialog.showOpenDialog(mainWindow,{title:'Open preserved drawing',properties:['openFile'],filters:[{name:'Native drawing or preserved DXF',extensions:['linecraft','json','dxf']}]});
+            if(!acquisitionCurrent(event,entry))return stale();
+            if(chosen.canceled||!chosen.filePaths?.[0])return canceled();
+            candidate=await readAcquisitionDrawing(path.resolve(chosen.filePaths[0]));
+          }
           if(!acquisitionCurrent(event,entry))return stale();
           const ticket=randomUUID();pendingDocumentAcquisition=Object.freeze({...entry,phase:'prepared',ticket,candidate});
           return {ok:true,ticket,text:candidate.text,name:candidate.name,imported:candidate.imported};
@@ -486,7 +496,8 @@ async function acquireDocument(event,payload) {
     if(action==='adopt'){
       if(entry.phase!=='prepared'||!acquisitionCurrent(event,entry)||(payload.expectedBinding!==null&&!validDocumentBinding(payload.expectedBinding))||
          !sameDocumentBinding(entry.previous?.binding??null,payload.expectedBinding)||payload.text!==entry.candidate.text)return stale();
-      const fresh=await fileOperation(async()=>{
+      if(entry.candidate.newDrawing&&documentState.dirty&&!discardAuthorized())return acquisitionFailure();
+      const fresh=entry.candidate.newDrawing?entry.candidate:await fileOperation(async()=>{
         try{return await readAcquisitionDrawing(entry.candidate.path);}catch{return null;}
       },true);
       if(!fresh||fresh.raw!==entry.candidate.raw||fresh.text!==entry.candidate.text||!acquisitionCurrent(event,entry))return stale();
@@ -500,7 +511,7 @@ async function acquireDocument(event,payload) {
     return await fileOperation(async()=>{
       // Allocate all fallible identity before publication. The renderer has already committed.
       try {
-      const candidate=entry.candidate,binding=app.isPackaged||entry.candidate.imported?null:randomUUID(),nonce=app.isPackaged?null:randomUUID();
+      const candidate=entry.candidate,binding=app.isPackaged||candidate.imported||candidate.newDrawing?null:randomUUID(),nonce=app.isPackaged?null:randomUUID();
       if(!acquisitionCurrent(event,entry,true))return stale();
       drawingPath=candidate.imported?null:candidate.path;importSaveName=candidate.imported?candidate.name:null;
       if(!app.isPackaged){developmentBinding=binding;recoveryNonce=nonce;recoveryConfirmation=null;recoveryVerified=Boolean(binding&&drawingPath);}discardAuthorization=null;
@@ -587,6 +598,27 @@ async function confirmBoundDiscard(event,payload) {
   }catch{return invalid();}
 }
 
+async function closeBoundDocument(event,payload) {
+  const refusal=(code='DOCUMENT_CLOSE_INVALID')=>({ok:false,code,error:code==='DOCUMENT_CLOSE_UNCERTAIN'?'The close request may have reached the window. Keep any remaining drawing and recovery data.':'The drawing was not closed. Keep it open and check its current state.'});
+  if(!trusted(event))return refusal();
+  try{
+    if(!exactDocumentRecord(payload,['version','binding'])||payload.version!==1)return refusal();
+    const entry=boundDocumentEntry(event,payload.binding);
+    if(!entry)return refusal();
+    if(fileOperationBusy||clipboardOperationBusy||documentAdoptionPending||pendingDocumentAcquisition||allowWindowClose)return entry.current()?refusal('DOCUMENT_CLOSE_NOT_DISPATCHED'):refusal();
+    return await fileOperation(async()=>{
+      const reply={ok:true,dispatched:true,binding:{...entry.accepted.binding}},target=mainWindow;
+      // No await or checkpoint deletion between this authority check and dispatch.
+      if(!entry.current())return refusal();
+      if(documentState.dirty&&!discardAuthorized())return refusal('DOCUMENT_CLOSE_NOT_DISPATCHED');
+      allowWindowClose=true;
+      try{target.close();return reply;}
+      catch{return refusal('DOCUMENT_CLOSE_UNCERTAIN');}
+      finally{allowWindowClose=false;}
+    },true);
+  }catch{return refusal();}
+}
+
 function originalRecoveryFailure(writeState='not-written',current=false) {
   return {ok:false,code:writeState==='not-written'?(current?'DXF_ORIGINAL_RECOVERY_NOT_WRITTEN':'DXF_ORIGINAL_RECOVERY_INVALID'):writeState==='written'?'DXF_ORIGINAL_RECOVERY_WRITTEN_UNACKNOWLEDGED':'DXF_ORIGINAL_RECOVERY_UNCERTAIN',error:writeState==='not-written'?'Original-source recovery did not create a file. Choose a new DXF filename.':'Original-source recovery may have created a file. Keep the current drawing open and check that output.'};
 }
@@ -628,6 +660,7 @@ function registerIPC() {
   ipcMain.handle('linecraft:recover-dxf-original',recoverBoundOriginal);
   ipcMain.handle('linecraft:document-save',saveBoundDocument);
   ipcMain.handle('linecraft:document-confirm-discard',confirmBoundDiscard);
+  ipcMain.handle('linecraft:document-close',closeBoundDocument);
   ipcMain.handle('linecraft:document-adopt',(event,payload)=>adoptDocument(event,payload));
   ipcMain.handle('linecraft:document-acquire',acquireDocument);
   if(!app.isPackaged)ipcMain.handle('linecraft:development-recovery',(event,payload)=>{

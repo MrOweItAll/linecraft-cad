@@ -5954,6 +5954,25 @@
       "implementationReady": false,
       "attachmentEnabled": false,
       "remaining": "Unsafe-output/close/reset guards, coherent production attachment and desktop/native/client qualification."
+    },
+    {
+      "id": "LC-DXF-BOUND-NEW-CLOSE",
+      "status": "implemented-source-only",
+      "version": "1.36.1-beta.50",
+      "scope": "Dormant bound New/reset transaction and authority-checked synchronous Close dispatch; existing packaged-name normalization retained after source review.",
+      "record": "docs/DXF-BOUND-LIFECYCLE.md",
+      "tests": [
+        "tests/dxf-bound-lifecycle.test.mjs"
+      ],
+      "focusedPublic": {
+        "tests": 37,
+        "pass": 37,
+        "affectedTests": 227,
+        "affectedPass": 227
+      },
+      "implementationReady": false,
+      "attachmentEnabled": false,
+      "remaining": "Unsafe-output guards, coherent production Open/preload/launch/reload, actual desktop close/restart/native qualification."
     }
   ],
   "recommendationTriage": {
