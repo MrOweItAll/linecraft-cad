@@ -530,6 +530,25 @@ async function boundDiscardDecision(actionLease=null) {
   }catch{if(owns())documentBindingFailure=known?'unacknowledged':'unknown-delivery';return 'cancel';}
   finally{if(owns()){documentAdoptionPending=false;documentBindingPending=false;setDocumentBusy(outerBusy);try{update();}catch{}}}
 }
+async function recoverDXFOriginal(actionLease=null) {
+  const current=currentBoundOperation(actionLease);
+  if(!current||editor.getDXFCustodyStatus?.()?.mode!=='preserved-only'||typeof desktop.recoverDXFOriginal!=='function')return false;
+  const {before,binding}=current,epoch=documentBindingEpoch,sequence=++documentBindingSequence,outerBusy=documentActionBusy;
+  const owns=()=>documentBindingEpoch===epoch&&documentBindingSequence===sequence&&(!actionLease||documentActionLease===actionLease);
+  let known=false;documentAdoptionPending=true;documentBindingPending=true;documentBinding=null;
+  try{
+    setDocumentBusy(true);
+    const reply=await desktop.recoverDXFOriginal(structuredClone(binding));known=true;
+    if(!owns())return false;
+    if(editor!==before.editor){documentBindingFailure='association-conflict';return false;}
+    if(!bindingSnapshotMatches(before)){documentBindingFailure='local-conflict';return false;}
+    if(rendererExactRecord(reply,['ok','canceled'])&&reply.ok===false&&reply.canceled===true){exposeDocumentBinding(binding,before);return false;}
+    if(rendererExactRecord(reply,['ok','code','error'])&&reply.ok===false&&reply.code==='DXF_ORIGINAL_RECOVERY_NOT_WRITTEN'&&typeof reply.error==='string'){exposeDocumentBinding(binding,before);addLog(reply.error,'error');return false;}
+    if(!rendererExactRecord(reply,['ok','name','kind'])||reply.ok!==true||typeof reply.name!=='string'||!reply.name.length||reply.name.length>255||reply.kind!=='unmodified-decoded-original'){documentBindingFailure='unacknowledged';return false;}
+    exposeDocumentBinding(binding,before);toast('Recovered original DXF source to a new file. Current edits are not included.');return true;
+  }catch{if(owns())documentBindingFailure=known?'unacknowledged':'unknown-delivery';return false;}
+  finally{if(owns()){documentAdoptionPending=false;documentBindingPending=false;setDocumentBusy(outerBusy);}}
+}
 function displayName(name) {return String(name||'Untitled drawing').replace(/\.linecraft\.json$/i,'').replace(/\.json$/i,'');}
 savedFingerprint=documentFingerprint();
 const developmentState={restored:false,restoreError:null,historyReset:false,activeCommandCanceled:false};
@@ -2260,6 +2279,7 @@ async function exportDrawing() {
 }
 async function runAction(action) {
   if(action==='export-dxf'&&editor.getDXFCustodyStatus?.()?.mode==='preserved-only'){const message='This drawing preserves original DXF source in read-only mode.';addLog(message,'error');toast(message);return false;}
+  if(action==='recover-dxf-original'&&(!currentBoundOperation()||editor.getDXFCustodyStatus?.()?.mode!=='preserved-only'))return false;
   closeCanvasMenu(false);hideToolHelp();
   flushViewportNavigation();
   if(documentActionBusy){if(action==='dev-reload')pendingDevelopmentReload=true;return false;}
@@ -2270,9 +2290,9 @@ async function runAction(action) {
   if(['undo','redo'].includes(action)&&editorDialogOpen()&&!textEditing())return false;
   if(['undo','redo'].includes(action)&&textEditing()&&!(document.activeElement===input&&!input.value))return desktop?.editText?desktop.editText(action):document.execCommand(action);
   if(action==='dev-reload'&&editorDialogOpen()){pendingDevelopmentReload=true;return false;}
-  if(['new','open','close','save','save-as','export-dxf','plot','publish'].includes(action)&&editorDialogOpen()){toast('Apply or cancel the open editor before using drawing file actions.');return false;}
+  if(['new','open','close','save','save-as','export-dxf','recover-dxf-original','plot','publish'].includes(action)&&editorDialogOpen()){toast('Apply or cancel the open editor before using drawing file actions.');return false;}
   if(action==='plot'||action==='publish')return showPlot(action);
-  const documentAction=['new','open','save','save-as','export-dxf','close','dev-reload'].includes(action);
+  const documentAction=['new','open','save','save-as','export-dxf','recover-dxf-original','close','dev-reload'].includes(action);
   if(documentAction&&documentActionBusy){if(action==='dev-reload')pendingDevelopmentReload=true;return false;}
   const actionLease=documentAction?Object.freeze({}):null;
   if(documentAction){documentActionLease=actionLease;setDocumentBusy(true);}
@@ -2288,6 +2308,7 @@ async function runAction(action) {
     if(action==='new')return await newDrawing(actionLease);
     if(action==='open')return await openDrawing(actionLease);
     if(action==='save'||action==='save-as')return await save(action==='save-as',actionLease);
+    if(action==='recover-dxf-original')return await recoverDXFOriginal(actionLease);
     if(action==='export-dxf')return await exportDrawing();
     if(action==='undo'){selectedSubobject=null;return resultLog(editor.undo());}
     if(action==='redo'){selectedSubobject=null;return resultLog(editor.redo());}

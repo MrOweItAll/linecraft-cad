@@ -336,7 +336,8 @@ async function fileOperation(operation, documentAdoption = false) {
 }
 
 /** Write a new sibling, flush it, then rename it into place. Never delete the destination. */
-async function atomicWrite(destination, text, beforeRename = null) {
+async function atomicWrite(destination, text, beforeRename = null, exclusive = false) {
+  if(typeof exclusive!=='boolean')throw Error('Invalid publication mode.');
   if (beforeRename!==null && typeof beforeRename!=='function') throw Error('Invalid write guard.');
   if (!path.isAbsolute(destination)) throw new Error('Choose an absolute file path.');
   const absolute = path.resolve(destination);
@@ -353,7 +354,7 @@ async function atomicWrite(destination, text, beforeRename = null) {
     const delays = process.platform === 'win32' ? [25,50,100,200,400] : [];
     for (let attempt = 0; ; attempt++) {
       if (beforeRename) beforeRename(); // Synchronous check immediately before every dispatch, including retries.
-      try { await fs.rename(temporary, absolute); break; }
+      try { if(exclusive)await fs.link(temporary,absolute);else await fs.rename(temporary, absolute); break; }
       catch (error) {
         if (!['EPERM','EACCES','EBUSY'].includes(error.code) || attempt >= delays.length) throw error;
         await new Promise(resolve => setTimeout(resolve, delays[attempt]));
@@ -586,7 +587,45 @@ async function confirmBoundDiscard(event,payload) {
   }catch{return invalid();}
 }
 
+function originalRecoveryFailure(writeState='not-written',current=false) {
+  return {ok:false,code:writeState==='not-written'?(current?'DXF_ORIGINAL_RECOVERY_NOT_WRITTEN':'DXF_ORIGINAL_RECOVERY_INVALID'):writeState==='written'?'DXF_ORIGINAL_RECOVERY_WRITTEN_UNACKNOWLEDGED':'DXF_ORIGINAL_RECOVERY_UNCERTAIN',error:writeState==='not-written'?'Original-source recovery did not create a file. Choose a new DXF filename.':'Original-source recovery may have created a file. Keep the current drawing open and check that output.'};
+}
+async function recoverBoundOriginal(event,payload) {
+  if(!trusted(event))return originalRecoveryFailure();
+  try{
+    if(!validDocumentBinding(payload))return originalRecoveryFailure();
+    const entry=boundDocumentEntry(event,payload);if(!entry)return {ok:false,code:'DOCUMENT_GENERATION_STALE',error:'The drawing changed before original-source recovery.'};
+    if(fileOperationBusy||clipboardOperationBusy||documentAdoptionPending||pendingDocumentAcquisition)return originalRecoveryFailure();
+    return await fileOperation(async()=>{
+      let attempted=false,written=false;
+      const fail=()=>{const reply=originalRecoveryFailure(written?'written':attempted?'uncertain':'not-written',entry.current());if(!entry.current())reply.code='DOCUMENT_GENERATION_STALE';return reply;};
+      try{
+        const {createEditor}=await loadCore(),native=createEditor(JSON.parse(entry.accepted.text));
+        if(!entry.current())return fail();
+        if(!native.getDXFCustodyStatus())return {ok:false,code:'DXF_CUSTODY_ABSENT',error:'This drawing has no preserved DXF source.'};
+        const recovery=native.recoverDXFOriginal();
+        if(!entry.current()||recovery.format!=='LinecraftRecoveredDXFSource/1'||recovery.kind!=='unmodified-decoded-original'||typeof recovery.source!=='string')return fail();
+        checkText(recovery.source);
+        const chosen=await dialog.showSaveDialog(mainWindow,{title:'Recover unmodified decoded original DXF source',defaultPath:`${path.parse(entry.state.name).name||'Drawing'}-original-source.dxf`,filters:[{name:'Recovered original DXF source',extensions:['dxf']}]});
+        if(!entry.current())return fail();
+        if(chosen.canceled||!chosen.filePath)return canceled();
+        const file=chosen.filePath;
+        if(typeof file!=='string'||!path.isAbsolute(file)||/[\x00-\x1f\x7f]/.test(file)||file.replace(/^[a-z]:/i,'').includes(':')||/^[\\/]{2}[?.][\\/]/.test(file))return fail();
+        const extension=path.extname(file).toLowerCase();if(extension&&extension!=='.dxf')return fail();
+        const destination=path.resolve(extension?file:`${file}.dxf`);
+        // Friendly early refusal; exclusive publication below also closes the existence race.
+        try{await fs.lstat(destination);return fail();}catch(error){if(error.code!=='ENOENT')return fail();}
+        if(!entry.current())return fail();
+        await atomicWrite(destination,recovery.source,()=>{if(!entry.current())throw Error('Recovery ownership changed before publication.');attempted=true;},true);written=true;
+        if(!entry.current())return fail();
+        return {ok:true,name:safeName(path.basename(destination)),kind:'unmodified-decoded-original'};
+      }catch{return fail();}
+    },true);
+  }catch{return originalRecoveryFailure();}
+}
+
 function registerIPC() {
+  ipcMain.handle('linecraft:recover-dxf-original',recoverBoundOriginal);
   ipcMain.handle('linecraft:document-save',saveBoundDocument);
   ipcMain.handle('linecraft:document-confirm-discard',confirmBoundDiscard);
   ipcMain.handle('linecraft:document-adopt',(event,payload)=>adoptDocument(event,payload));

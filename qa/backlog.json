@@ -5936,6 +5936,24 @@
       "implementationReady": false,
       "attachmentEnabled": false,
       "remaining": "Separately named original-source recovery, remaining output guards, coherent production preload/Open/launch/reset/close integration, uncertain-delivery recovery and desktop qualification."
+    },
+    {
+      "id": "LC-DXF-ORIGINAL-SOURCE-RECOVERY",
+      "status": "implemented-source-only",
+      "version": "1.36.1-beta.49",
+      "scope": "Dormant separately named decoded-original recovery from accepted main custody, with create-only guarded publication and unchanged native association/saved baseline.",
+      "record": "docs/DXF-ORIGINAL-RECOVERY.md",
+      "tests": [
+        "tests/dxf-original-recovery.test.mjs"
+      ],
+      "focusedPublic": {
+        "tests": 30,
+        "pass": 30,
+        "execution": "Approved per-command override for actual owned-file hard links; managed sandbox EPERM failure retained."
+      },
+      "implementationReady": false,
+      "attachmentEnabled": false,
+      "remaining": "Unsafe-output/close/reset guards, coherent production attachment and desktop/native/client qualification."
     }
   ],
   "recommendationTriage": {
