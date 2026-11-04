@@ -418,6 +418,7 @@ async function admitDXFNativeCustody(native) {
     if(owns()){documentAdoptionPending=false;documentBindingPending=false;}
   }
 }
+let documentAcquisitionRecovery=null;
 function validAcquisitionTicket(value) {
   return typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
@@ -473,6 +474,7 @@ async function acquireDesktopDocument(actionLease=null,kind='open',requestId=nul
     if(!result.ok){documentBindingFailure='local-conflict';await cancelStage();return result;}
     committed=true;const accepted=bindingSnapshot();
     if(accepted.text!==prepared.text){documentBindingFailure='local-conflict';await cancelStage();return refusal();}
+    documentAcquisitionRecovery=Object.freeze({ticket,binding,accepted:Object.freeze(accepted),baseline,name:staged.name,imported:staged.imported,kind,requestId,epoch});
     const finished=await request({version:1,action:'finish',ticket,binding:structuredClone(binding)});
     if(!owns())return refusal();
     const keys=['ok','binding','name','imported',...(developmentMode?['developmentBinding']:[])];
@@ -483,11 +485,53 @@ async function acquireDesktopDocument(actionLease=null,kind='open',requestId=nul
     if(!staged.imported)savedFingerprint=baseline;
     if(developmentMode)consumeDevelopmentBinding(finished);
     if(!bindingSnapshotMatches(accepted)){documentBindingFailure='local-conflict';return refusal();}
-    exposeDocumentBinding(binding,accepted);sendBoundDocumentMetadata();return result;
+    documentAcquisitionRecovery=null;exposeDocumentBinding(binding,accepted);sendBoundDocumentMetadata();return result;
   }catch{if(owns()){documentBinding=null;documentBindingFailure=known?'unacknowledged':'unknown-delivery';}return refusal();}
   finally{
     if(reservation&&!consumed)releaseEditorDocumentReplacement(before.editor,reservation);
     if(owns()){documentAdoptionPending=false;documentBindingPending=false;setDocumentBusy(outerBusy);try{update();}catch{}}
+  }
+}
+function acquiredOpenRecoveryAllowed() {
+  const record=documentAcquisitionRecovery;
+  return Boolean(record&&desktop?.adoptDocument&&typeof desktop.acquireDocument==='function'&&record.epoch===documentBindingEpoch&&editor===record.accepted.editor&&
+    matchingOperationBinding(documentTransportBinding,record.binding)&&['unknown-delivery','unacknowledged','local-conflict'].includes(documentBindingFailure)&&
+    !fileOpenChecking&&!fileOpenOperation&&!documentActionLease&&!custodyAdmissionBusy()&&!closingApplication&&
+    (record.kind!=='request'||fileOpenState.status==='blocked'&&fileOpenState.pending?.id===record.requestId));
+}
+function updateAcquiredOpenControl() {
+  const control=document.getElementById?.('check-acquired-open');if(!control)return;
+  control.hidden=!desktop?.adoptDocument||!documentAcquisitionRecovery;control.disabled=!acquiredOpenRecoveryAllowed();
+}
+async function resolveAcquiredDocument() {
+  if(!acquiredOpenRecoveryAllowed())return false;
+  const record=documentAcquisitionRecovery,before=bindingSnapshot(),epoch=documentBindingEpoch,queued=record.kind==='request',pending=queued?fileOpenState.pending:null,lease=Object.freeze({});
+  const owns=()=>documentActionLease===lease&&fileOpenOperation===lease&&documentBindingEpoch===epoch;
+  const current=()=>owns()&&!custodyAdmissionBusy(lease)&&documentAcquisitionRecovery===record&&bindingSnapshotMatches(before)&&matchingOperationBinding(documentTransportBinding,record.binding)&&(!queued||fileOpenState.pending===pending&&pending.id===record.requestId);
+  documentActionLease=lease;fileOpenOperation=lease;fileOpenChecking=true;setDocumentBusy(true);let resumed=false;
+  try{
+    const inspected=await desktop.acquireDocument({version:1,action:'inspect-finish',ticket:record.ticket,binding:structuredClone(record.binding)});
+    if(!current())return false;
+    if(!rendererExactRecord(inspected,['ok','challenge'])||inspected.ok!==true||!validAcquisitionTicket(inspected.challenge))return false;
+    const finished=await desktop.acquireDocument({version:1,action:'confirm-finish',ticket:record.ticket,binding:structuredClone(record.binding),challenge:inspected.challenge});
+    if(!current())return false;
+    const keys=['ok','binding','name','imported',...(developmentMode?['developmentBinding']:[])];
+    if(!rendererExactRecord(finished,keys)||finished.ok!==true||!rendererExactRecord(finished.binding,['format','generation','token'])||!matchingOperationBinding(finished.binding,record.binding)||finished.name!==record.name||finished.imported!==record.imported||
+      (developmentMode&&(record.imported||record.kind==='new'?finished.developmentBinding!==null:!validAcquisitionTicket(finished.developmentBinding))))return false;
+    documentName=displayName(record.name);importedAwaitingSave=record.imported;if(!record.imported)savedFingerprint=record.baseline;
+    if(developmentMode)consumeDevelopmentBinding(finished);
+    documentAcquisitionRecovery=null;exposeDocumentBinding(record.binding,record.accepted);documentBindingFailure=null;
+    if(queued&&fileOpenState.pending===pending&&pending.id===record.requestId){fileOpenState.lastResult={id:record.requestId,name:record.name,status:'opened'};fileOpenState.pending=null;fileOpenState.status='idle';fileOpenState.deferredReason=null;resumed=true;}
+    if(!bindingSnapshotMatches(record.accepted)){
+      documentBinding=null;documentBindingFailure='local-conflict';
+      const reconciled=await synchronizeDocumentBinding();
+      if(!owns()||!reconciled.ok)return false;
+    }else sendBoundDocumentMetadata();
+    if(!owns()||editor!==record.accepted.editor||!currentBoundOperation(lease))return false;
+    return true;
+  }catch{if(owns()){documentBinding=null;documentBindingFailure='unknown-delivery';}return false;}
+  finally{
+    if(owns()){documentActionLease=null;fileOpenOperation=null;fileOpenChecking=false;setDocumentBusy(false);try{update();}catch{}if(resumed&&currentBoundOperation())scheduleFileOpen();}
   }
 }
 function currentBoundOperation(actionLease=null) {
@@ -2280,6 +2324,7 @@ function validOpenRequestId(id) {
 }
 function queuedOpenRetryAllowed() {
   if(!desktop?.adoptDocument||typeof desktop.acquireDocument!=='function'||fileOpenState.status!=='blocked'||!validOpenRequestId(fileOpenState.pending?.id)||fileOpenChecking||fileOpenOperation||documentActionLease||custodyAdmissionBusy()||closingApplication)return false;
+  if(documentAcquisitionRecovery?.kind==='request'&&documentAcquisitionRecovery.requestId===fileOpenState.pending.id)return false;
   if(documentBindingFailure==='local-conflict')return editor===documentBindingAcceptedEditor;
   return !documentBindingFailure&&Boolean(currentBoundOperation());
 }
@@ -2357,7 +2402,7 @@ async function pumpBoundFileOpen() {
   }finally{
     if(owns()){
       fileOpenOperation=null;documentActionLease=null;setDocumentBusy(false);fileOpenChecking=false;
-      updateQueuedOpenControl();
+      updateQueuedOpenControl();try{updateAcquiredOpenControl();}catch{}
       if(fileOpenState.status!=='blocked'&&(retry||fileOpenNotified))scheduleFileOpen(250);
     }
   }
@@ -2400,6 +2445,7 @@ async function exportDrawing() {
   download(text,`${safeName()}.dxf`,'application/dxf');toast('DXF exported to your downloads.');return true;
 }
 async function runAction(action) {
+  if(action==='check-acquired-open')return resolveAcquiredDocument();
   if(action==='retry-queued-open')return retryQueuedOpen();
   if(desktop?.adoptDocument&&['new','open','close'].includes(action)&&!currentBoundOperation())return false;
   if(action==='export-dxf'&&editor.getDXFCustodyStatus?.()?.mode==='preserved-only'){const message='This drawing preserves original DXF source in read-only mode.';addLog(message,'error');toast(message);return false;}
@@ -2442,7 +2488,7 @@ async function runAction(action) {
     if(action==='close'&&desktop){if(desktop.adoptDocument)return await closeBoundDesktopDocument(actionLease);if(!await canDiscard(actionLease))return false;if(developmentMode){const result=await desktop.resetDocumentPath();if(!result?.ok){addLog(result?.error||'The drawing could not be reset.','error');toast(result?.error||'The drawing could not be reset.');return false;}consumeDevelopmentBinding(result);}clearDevelopmentCheckpoint();closingApplication=true;await desktop.allowClose();return true;}
     return false;
   }catch(error){addLog(error.message||String(error),'error');toast(error.message||'The action could not be completed.');return false;}
-  finally{if(documentAction&&documentActionLease===actionLease){documentActionLease=null;setDocumentBusy(false);if(pendingDevelopmentReload&&!closingApplication){pendingDevelopmentReload=false;setTimeout(()=>runAction('dev-reload'),0);}}}
+  finally{if(documentAction&&documentActionLease===actionLease){documentActionLease=null;setDocumentBusy(false);try{updateAcquiredOpenControl();}catch{}if(pendingDevelopmentReload&&!closingApplication){pendingDevelopmentReload=false;setTimeout(()=>runAction('dev-reload'),0);}}}
 }
 
 function resized() {
@@ -3011,7 +3057,7 @@ function updateStatus() {
   if(ordinaryGripStage){$('command-prompt').textContent=currentPrompt();$('command-state').textContent='Grip stretch';input.placeholder='Destination X,Y / @offset · Escape cancels';$('canvas-note').textContent=ordinaryGripStage.error||'Grip preview only · release, then click a destination or enter coordinates · Escape cancels';}
 }
 function update() {
-  updateQueuedOpenControl();
+  updateQueuedOpenControl();updateAcquiredOpenControl();
   syncOrdinaryGripStage();
   observePointSubmissions();syncPointOverride();
   syncGripAcquisition();
@@ -3404,6 +3450,7 @@ $('export-dxf').addEventListener('click',()=>runAction('export-dxf'));
 $('new-document').addEventListener('click',()=>runAction('new'));
 $('open-document').addEventListener('click',()=>runAction('open'));
 $('retry-open-request').addEventListener('click',()=>runAction('retry-queued-open'));
+$('check-acquired-open').addEventListener('click',()=>runAction('check-acquired-open'));
 $('file-input').addEventListener('change',async event=>{
   const file=event.target.files[0];if(!file)return;
   if(!await canDiscard()){event.target.value='';return;}

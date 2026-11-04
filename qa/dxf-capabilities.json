@@ -1843,5 +1843,24 @@
     "implementationReady": false,
     "attachmentEnabled": false,
     "remaining": "Unknown-delivery recovery, initial/reload adoption, production preload/output integration and actual desktop qualification."
+  },
+  "acquisitionReceiptPacket": {
+    "id": "LC-DXF-ACQUISITION-FINISH-RECEIPT",
+    "status": "implemented-source-only",
+    "version": "1.36.1-beta.54",
+    "scope": "Bounded main completion receipt and explicit same-renderer lost-finish resolution retaining current editor/history/baseline, guarded late-edit reconciliation and at-most-once queued publication.",
+    "record": "docs/DXF-ACQUISITION-RECEIPT.md",
+    "tests": [
+      "tests/dxf-acquisition-receipt.test.mjs"
+    ],
+    "focusedPublic": {
+      "tests": 43,
+      "pass": 43,
+      "affectedTests": 347,
+      "affectedPass": 347
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Initial/reload authority, lost prepare/adopt resolution, production preload/outputs and actual desktop qualification."
   }
 }

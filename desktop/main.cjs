@@ -53,6 +53,7 @@ let documentState = { dirty: false, name: 'Untitled drawing', text: '' };
 // Main-issued authority is private, detached from renderer metadata, and never
 // reset by renderer reload. The renderer/preload adoption route remains unwired.
 let acceptedDocument = null, acceptedDocumentGeneration = 0, documentAdoptionPending = false, pendingDocumentAcquisition = null;
+let completedDocumentAcquisition = null, acquisitionResolutionChallenge = null;
 let corePromise = null;
 let developmentCoreVersion = null;
 let importerPromise = null;
@@ -457,8 +458,9 @@ async function acquireDocument(event,payload) {
   if(!trusted(event))return acquisitionFailure();
   try{
     const action=Object.getOwnPropertyDescriptor(payload??{},'action')?.value;
-    const schemas={'retry-request':['version','action','id','expectedBinding'],'peek-request':['version','action','expectedBinding'],'dismiss-request':['version','action','id','expectedBinding','reason'],'prepare-request':['version','action','id','expectedBinding'],prepare:['version','action','expectedBinding'],'prepare-new':['version','action','expectedBinding'],adopt:['version','action','ticket','expectedBinding','text'],finish:['version','action','ticket','binding'],cancel:['version','action','ticket','binding']};
+    const schemas={'inspect-finish':['version','action','ticket','binding'],'confirm-finish':['version','action','ticket','binding','challenge'],'retry-request':['version','action','id','expectedBinding'],'peek-request':['version','action','expectedBinding'],'dismiss-request':['version','action','id','expectedBinding','reason'],'prepare-request':['version','action','id','expectedBinding'],prepare:['version','action','expectedBinding'],'prepare-new':['version','action','expectedBinding'],adopt:['version','action','ticket','expectedBinding','text'],finish:['version','action','ticket','binding'],cancel:['version','action','ticket','binding']};
     if(typeof action!=='string'||!Object.hasOwn(schemas,action)||!exactDocumentRecord(payload,schemas[action])||payload.version!==1)return acquisitionFailure();
+    if(action==='inspect-finish'||action==='confirm-finish')return resolveAcquisitionFinish(event,payload);
     if(action==='peek-request'||action==='dismiss-request'||action==='retry-request'){
       const current=boundDocumentEntry(event,payload.expectedBinding);if(!current)return stale();
       if(action==='peek-request'){const reply=nativeOpenQueue.peek();return{...reply,blocked:Boolean(pendingDocumentAcquisition||nativeOpenQueue.boundBlocked())};}
@@ -535,11 +537,13 @@ async function acquireDocument(event,payload) {
       const candidate=entry.candidate,binding=app.isPackaged||candidate.imported||candidate.newDrawing?null:randomUUID(),nonce=app.isPackaged?null:randomUUID();
       const published={dirty:candidate.imported,name:candidate.name,text:entry.accepted.text};
       const response={ok:true,binding:{...entry.accepted.binding},name:candidate.name,imported:candidate.imported,...developmentReply(binding)};
+      const association=Object.freeze({drawingPath:candidate.imported?null:candidate.path,importSaveName:candidate.imported?candidate.name:null,dirty:published.dirty,name:published.name,text:published.text});
+      const receipt=Object.freeze({ticket:entry.ticket,owner:entry.owner,accepted:entry.accepted,state:published,association,developmentBinding:app.isPackaged?developmentBinding:binding,requestId:entry.queueClaim?.id??null,response:Object.freeze({...response,binding:Object.freeze({...response.binding})})});
       if(!acquisitionCurrent(event,entry,true))return stale();
       if(entry.queueClaim&&!nativeOpenQueue.consumeClaim(entry.queueClaim))return stale();
       drawingPath=candidate.imported?null:candidate.path;importSaveName=candidate.imported?candidate.name:null;
       if(!app.isPackaged){developmentBinding=binding;recoveryNonce=nonce;recoveryConfirmation=null;recoveryVerified=Boolean(binding&&drawingPath);}discardAuthorization=null;
-      documentState=published;pendingDocumentAcquisition=null;
+      documentState=published;pendingDocumentAcquisition=null;completedDocumentAcquisition=receipt;acquisitionResolutionChallenge=null;
       try{updateTitle();}catch{}
       await persistDevelopmentPath();
       if(!trusted(event)||!currentRenderer(entry.owner)||acceptedDocument!==entry.accepted||documentState!==published)return stale();
@@ -549,6 +553,26 @@ async function acquireDocument(event,payload) {
       }catch{return acquisitionFailure();}
     },true);
   }catch{return acquisitionFailure();}
+}
+
+function resolveAcquisitionFinish(event,payload) {
+  const refuse=()=>acquisitionFailure('DOCUMENT_GENERATION_STALE');
+  try{
+    const receipt=completedDocumentAcquisition;
+    const current=()=>trusted(event)&&receipt&&completedDocumentAcquisition===receipt&&currentRenderer(receipt.owner)&&
+      acceptedDocument===receipt.accepted&&documentState===receipt.state&&developmentBinding===receipt.developmentBinding&&sameDocumentAssociation(receipt.association)&&
+      !pendingDocumentAcquisition&&!fileOperationBusy&&!clipboardOperationBusy&&!documentAdoptionPending;
+    if(!recoveryUUID(payload.ticket)||!validDocumentBinding(payload.binding)||!receipt||receipt.ticket!==payload.ticket||!sameDocumentBinding(receipt.accepted.binding,payload.binding)||!current())return refuse();
+    if(payload.action==='inspect-finish'){
+      const challenge=Object.freeze({token:randomUUID(),receipt,owner:Object.freeze(rendererOwner(event))});
+      if(!current())return refuse();acquisitionResolutionChallenge=challenge;
+      return{ok:true,challenge:challenge.token};
+    }
+    const challenge=acquisitionResolutionChallenge;
+    if(!recoveryUUID(payload.challenge)||!challenge||challenge.token!==payload.challenge||challenge.receipt!==receipt||!currentRenderer(challenge.owner)||!current())return refuse();
+    // Read-only and repeatable: an acknowledgment never repeats publication or retires the only receipt.
+    return{...receipt.response,binding:{...receipt.response.binding}};
+  }catch{return refuse();}
 }
 
 function boundSaveFailure(code='DOCUMENT_SAVE_INVALID',writeState='not-written') {
