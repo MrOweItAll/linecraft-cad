@@ -25,12 +25,12 @@ const preload=fs.readFileSync(path.join(root,'desktop/preload.cjs'),'utf8');
 export const appSource=fs.readFileSync(path.join(root,'app.mjs'),'utf8');
 const nativeRequire=createRequire(path.join(root,'desktop/main.cjs'));
 const resources=nativeRequire('./drawing-resources.cjs');
-export function mainHarness({fsAdapter=null,importer=null,packaged=true,userData=null,realWrites=false}={}){
+export function mainHarness({fsAdapter=null,importer=null,packaged=true,userData=null,realWrites=false,queueFactory=null}={}){
  const handlers=new Map(),listeners=new Map(),effects=[],calls={core:0,uuids:0};
  let loadHook=null,chooserHook=null,writeHook=null,openHook=null,messageHook=null;
  const context=vm.createContext({Buffer,TextDecoder,Blob,URL,console:{warn(){}},path,pathToFileURL,fileURLToPath,MAX_TEXT_BYTES:25*1024*1024,APP_ROOT:root,INDEX_URL:'file:///synthetic/index.html',ACTIONS:new Set(),GEOMETRY_CLIPBOARD_MIME:'synthetic',TEXT_EDIT_METHODS:new Map(),setTimeout,clearTimeout,process:{argv:[],pid:process.pid,platform:process.platform},app:{isPackaged:packaged,getPath:()=>userData},
   randomUUID:()=>{calls.uuids++;return randomUUID();},
-  createNativeOpenQueue:()=>({}),
+  createNativeOpenQueue:options=>queueFactory?queueFactory(options):({}),
   require:name=>{assert.ok(['./drawing-resources.cjs','./open-files.cjs'].includes(name),'Unexpected source dependency must be reviewed, not mocked permissively');return name==='./drawing-resources.cjs'?resources:nativeRequire(name);},
   fs:fsAdapter??new Proxy({}, {get:(_t,k)=>()=>{throw Error(`Forbidden filesystem effect: ${String(k)}`);}}),
   ipcMain:{handle:(name,fn)=>{assert.ok(!handlers.has(name));handlers.set(name,fn);},on:(name,fn)=>listeners.set(name,fn)},

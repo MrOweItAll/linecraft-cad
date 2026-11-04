@@ -29,6 +29,8 @@ if(candidate)suites.push('tests/dxf-renderer-admission.test.mjs','tests/dxf-rend
 if(candidate)suites.push('tests/dxf-desktop-acquisition.test.mjs');
 if(candidate)suites.push('tests/dxf-bound-save-discard.test.mjs');
 if(candidate)suites.push('tests/dxf-original-recovery.test.mjs');
+if(candidate)suites.push('tests/dxf-bound-queued-open.test.mjs');
+if(candidate)auxiliaries.push('docs/DXF-BOUND-QUEUED-OPEN.md','qa/CANDIDATE-SOURCE-1.36.1-beta.51.json');
 if(candidate)suites.push('tests/dxf-bound-open.test.mjs');
 if(candidate)auxiliaries.push('docs/DXF-BOUND-OPEN.md','qa/CANDIDATE-SOURCE-1.36.1-beta.50.json');
 if(candidate)suites.push('tests/dxf-bound-lifecycle.test.mjs');

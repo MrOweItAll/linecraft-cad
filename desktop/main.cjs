@@ -409,7 +409,8 @@ async function adoptDocument(event,payload,acquisition=null) {
     const owner=Object.freeze(rendererOwner(event)), previous=acceptedDocument, before=documentState, association=documentAssociation();
     const stillCurrent=()=>trusted(event) && currentRenderer(owner) && acceptedDocument===previous && documentState===before &&
       sameDocumentAssociation(association) && (!previous || currentRenderer(previous.owner)) && sameDocumentBinding(previous?.binding??null,expected) &&
-      (!acquisition || !previous || !documentState.dirty || discardAuthorized());
+      (!acquisition || !previous || !documentState.dirty || discardAuthorized()) &&
+      (!acquisition?.queueClaim || nativeOpenQueue.claimCurrent(acquisition.queueClaim));
     if (!stillCurrent()) return stale();
     if(pendingDocumentAcquisition&&pendingDocumentAcquisition!==acquisition)return stale();
     if (fileOperationBusy || clipboardOperationBusy) return {ok:false,busy:true,code:'DOCUMENT_ADOPTION_BUSY',error:'Another desktop operation is already in progress.'};
@@ -421,6 +422,7 @@ async function adoptDocument(event,payload,acquisition=null) {
       if (!stillCurrent()) return stale();
       const binding=Object.freeze({format:'LinecraftDocumentBinding/1',generation:acceptedDocumentGeneration+1,token:randomUUID()});
       const candidate=Object.freeze({text,binding,owner});
+      if(acquisition?.queueClaim&&!nativeOpenQueue.markClaimAdopted(acquisition.queueClaim))return stale();
       acceptedDocument=candidate;acceptedDocumentGeneration=binding.generation;
       documentState={dirty:true,name:before.name,text};discardAuthorization=null;
       // Title display cannot turn an already committed adoption into a refusal.
@@ -447,22 +449,33 @@ async function readAcquisitionDrawing(destination) {
 function acquisitionCurrent(event,entry,adopted=false) {
   return trusted(event)&&pendingDocumentAcquisition===entry&&currentRenderer(entry.owner)&&
     acceptedDocument===(adopted?entry.accepted:entry.previous)&&documentState===entry.state&&
-    developmentBinding===entry.developmentBinding&&sameDocumentAssociation(entry.association);
+    developmentBinding===entry.developmentBinding&&sameDocumentAssociation(entry.association)&&
+    (!entry.queueClaim||nativeOpenQueue.claimCurrent(entry.queueClaim));
 }
 async function acquireDocument(event,payload) {
   const stale=()=>acquisitionFailure('DOCUMENT_GENERATION_STALE');
   if(!trusted(event))return acquisitionFailure();
   try{
     const action=Object.getOwnPropertyDescriptor(payload??{},'action')?.value;
-    const schemas={prepare:['version','action','expectedBinding'],'prepare-new':['version','action','expectedBinding'],adopt:['version','action','ticket','expectedBinding','text'],finish:['version','action','ticket','binding'],cancel:['version','action','ticket','binding']};
+    const schemas={'peek-request':['version','action','expectedBinding'],'dismiss-request':['version','action','id','expectedBinding','reason'],'prepare-request':['version','action','id','expectedBinding'],prepare:['version','action','expectedBinding'],'prepare-new':['version','action','expectedBinding'],adopt:['version','action','ticket','expectedBinding','text'],finish:['version','action','ticket','binding'],cancel:['version','action','ticket','binding']};
     if(typeof action!=='string'||!Object.hasOwn(schemas,action)||!exactDocumentRecord(payload,schemas[action])||payload.version!==1)return acquisitionFailure();
-    if(action==='prepare'||action==='prepare-new'){
-      const newDrawing=action==='prepare-new';
+    if(action==='peek-request'||action==='dismiss-request'){
+      const current=boundDocumentEntry(event,payload.expectedBinding);if(!current)return stale();
+      if(action==='peek-request'){const reply=nativeOpenQueue.peek();return{...reply,blocked:Boolean(pendingDocumentAcquisition||nativeOpenQueue.boundBlocked())};}
+      if(typeof payload.id!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(payload.id)||!['cancel','terminal-error'].includes(payload.reason))return acquisitionFailure();
+      if(pendingDocumentAcquisition||fileOperationBusy||clipboardOperationBusy||documentAdoptionPending||!current.current())return stale();
+      if(!nativeOpenQueue.dismissHead(payload.id,payload.reason==='terminal-error'))return acquisitionFailure();
+      discardAuthorization=null;nativeOpenQueue.announce();return{ok:true,id:payload.id};
+    }
+    if(action==='prepare'||action==='prepare-new'||action==='prepare-request'){
+      const newDrawing=action==='prepare-new',queued=action==='prepare-request';
+      if(queued&&(typeof payload.id!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(payload.id)||!acceptedDocument))return acquisitionFailure();
       if(payload.expectedBinding!==null&&!validDocumentBinding(payload.expectedBinding))return acquisitionFailure();
       if(pendingDocumentAcquisition||fileOperationBusy||clipboardOperationBusy||documentAdoptionPending)return acquisitionFailure('DXF_CUSTODY_BUSY');
       if(!sameDocumentBinding(acceptedDocument?.binding??null,payload.expectedBinding)||(acceptedDocument&&!currentRenderer(acceptedDocument.owner)))return stale();
       if((newDrawing&&!acceptedDocument)||(acceptedDocument&&documentState.dirty&&!discardAuthorized()))return acquisitionFailure();
-      const entry=Object.freeze({phase:'reading',owner:Object.freeze(rendererOwner(event)),previous:acceptedDocument,state:documentState,association:documentAssociation(),developmentBinding});
+      const queueClaim=queued?nativeOpenQueue.claimHead(payload.id):null;
+      const entry=Object.freeze({phase:'reading',owner:Object.freeze(rendererOwner(event)),previous:acceptedDocument,state:documentState,association:documentAssociation(),developmentBinding,queueClaim});
       pendingDocumentAcquisition=entry;
       return await fileOperation(async()=>{
         try{
@@ -471,6 +484,9 @@ async function acquireDocument(event,payload) {
             const {createEditor}=await loadCore(),text=checkText(createEditor().serialize());
             await validateDrawing(text);
             candidate=Object.freeze({path:null,raw:null,text,imported:false,newDrawing:true,name:'Untitled drawing'});
+          }else if(queued){
+            if(queueClaim.kind!=='file')throw Error('Invalid queued drawing.');
+            candidate=await readAcquisitionDrawing(queueClaim.path);
           }else{
             const chosen=await dialog.showOpenDialog(mainWindow,{title:'Open preserved drawing',properties:['openFile'],filters:[{name:'Native drawing or preserved DXF',extensions:['linecraft','json','dxf']}]});
             if(!acquisitionCurrent(event,entry))return stale();
@@ -480,8 +496,11 @@ async function acquireDocument(event,payload) {
           if(!acquisitionCurrent(event,entry))return stale();
           const ticket=randomUUID();pendingDocumentAcquisition=Object.freeze({...entry,phase:'prepared',ticket,candidate});
           return {ok:true,ticket,text:candidate.text,name:candidate.name,imported:candidate.imported};
-        }catch{return acquisitionFailure();}
-        finally{if(pendingDocumentAcquisition===entry)pendingDocumentAcquisition=null;}
+        }catch{
+          if(queueClaim&&acquisitionCurrent(event,entry)&&nativeOpenQueue.failClaim(queueClaim))return acquisitionFailure('DOCUMENT_REQUEST_ERROR');
+          return acquisitionFailure();
+        }
+        finally{if(pendingDocumentAcquisition===entry){if(queueClaim)nativeOpenQueue.releaseClaim(queueClaim);pendingDocumentAcquisition=null;}}
       },true);
     }
     if(!recoveryUUID(payload.ticket))return acquisitionFailure();
@@ -491,6 +510,7 @@ async function acquireDocument(event,payload) {
     if(action==='cancel'){
       if(payload.binding!==null&&!validDocumentBinding(payload.binding))return acquisitionFailure();
       if(!sameDocumentBinding(acceptedDocument?.binding??null,payload.binding)||!acquisitionCurrent(event,entry,entry.phase==='adopted'))return stale();
+      if(entry.queueClaim&&!nativeOpenQueue.releaseClaim(entry.queueClaim))return stale();
       pendingDocumentAcquisition=null;return {ok:true,changed:false};
     }
     if(action==='adopt'){
@@ -503,23 +523,28 @@ async function acquireDocument(event,payload) {
       if(!fresh||fresh.raw!==entry.candidate.raw||fresh.text!==entry.candidate.text||!acquisitionCurrent(event,entry))return stale();
       const reply=await adoptDocument(event,{version:1,expectedBinding:payload.expectedBinding,text:entry.candidate.text},entry);
       if(!reply.ok)return reply;
-      // No await between accepted authority and the ticket's adopted checkpoint.
+      // A reset in the adoption completion gap must not authorize the renderer commit.
       pendingDocumentAcquisition=Object.freeze({...entry,phase:'adopted',accepted:acceptedDocument,state:documentState,association:documentAssociation(),developmentBinding});
-      return trusted(event)&&currentRenderer(entry.owner)?reply:stale();
+      return acquisitionCurrent(event,pendingDocumentAcquisition,true)?reply:stale();
     }
     if(entry.phase!=='adopted'||!validDocumentBinding(payload.binding)||!sameDocumentBinding(entry.accepted.binding,payload.binding)||!acquisitionCurrent(event,entry,true))return stale();
     return await fileOperation(async()=>{
       // Allocate all fallible identity before publication. The renderer has already committed.
       try {
       const candidate=entry.candidate,binding=app.isPackaged||candidate.imported||candidate.newDrawing?null:randomUUID(),nonce=app.isPackaged?null:randomUUID();
+      const published={dirty:candidate.imported,name:candidate.name,text:entry.accepted.text};
+      const response={ok:true,binding:{...entry.accepted.binding},name:candidate.name,imported:candidate.imported,...developmentReply(binding)};
       if(!acquisitionCurrent(event,entry,true))return stale();
+      if(entry.queueClaim&&!nativeOpenQueue.consumeClaim(entry.queueClaim))return stale();
       drawingPath=candidate.imported?null:candidate.path;importSaveName=candidate.imported?candidate.name:null;
       if(!app.isPackaged){developmentBinding=binding;recoveryNonce=nonce;recoveryConfirmation=null;recoveryVerified=Boolean(binding&&drawingPath);}discardAuthorization=null;
-      documentState={dirty:candidate.imported,name:candidate.name,text:entry.accepted.text};pendingDocumentAcquisition=null;
-      const published=documentState;try{updateTitle();}catch{}
+      documentState=published;pendingDocumentAcquisition=null;
+      try{updateTitle();}catch{}
       await persistDevelopmentPath();
       if(!trusted(event)||!currentRenderer(entry.owner)||acceptedDocument!==entry.accepted||documentState!==published)return stale();
-      return {ok:true,binding:{...entry.accepted.binding},name:candidate.name,imported:candidate.imported,...developmentReply(binding)};
+      if(entry.queueClaim)nativeOpenQueue.announce();
+      if(!trusted(event)||!currentRenderer(entry.owner)||acceptedDocument!==entry.accepted||documentState!==published)return stale();
+      return response;
       }catch{return acquisitionFailure();}
     },true);
   }catch{return acquisitionFailure();}

@@ -34,7 +34,7 @@ let documentBinding=null,documentTransportBinding=null,documentBindingAcceptedEd
 let documentBindingEpoch=0,documentBindingSequence=0,documentBindingPromise=null,documentBindingFailure=null,documentBindingPending=false,documentAdoptionPending=false;
 let clipboardReadPending=0,scriptingPending=0;
 const fileOpenState={ready:false,status:'idle',pending:null,deferredReason:null,lastResult:null};
-let fileOpenTimer=null,fileOpenChecking=false,fileOpenNotified=false,fileOpenDeferredId=null;
+let fileOpenTimer=null,fileOpenChecking=false,fileOpenNotified=false,fileOpenDeferredId=null,fileOpenOperation=null;
 let importedAwaitingSave=false;
 let commandRecall = [], recallIndex = 0;
 let lastMiddleClick = null;
@@ -421,12 +421,13 @@ async function admitDXFNativeCustody(native) {
 function validAcquisitionTicket(value) {
   return typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
-async function acquireDesktopDocument(actionLease=null,kind='open') {
-  if((actionLease!==null&&actionLease!==documentActionLease)||!['open','new'].includes(kind)||custodyAdmissionBusy(actionLease))return documentBindingRefusal('DXF_CUSTODY_BUSY');
+async function acquireDesktopDocument(actionLease=null,kind='open',requestId=null) {
+  if((actionLease!==null&&actionLease!==documentActionLease)||!['open','new','request'].includes(kind)||(kind==='request'&&!validOpenRequestId(requestId))||custodyAdmissionBusy(actionLease))return documentBindingRefusal('DXF_CUSTODY_BUSY');
   if(!desktop||typeof desktop.acquireDocument!=='function'||documentBindingFailure)return documentBindingRefusal();
   const before=bindingSnapshot(),beforeEpoch=documentBindingEpoch,beforeBinding=documentBinding,beforeTransport=documentTransportBinding;
-  if(!await canDiscard(actionLease))return {ok:false,canceled:true};
+  const decision={canceled:false},discard=await canDiscard(actionLease,decision);
   if(documentBindingEpoch!==beforeEpoch||documentBinding!==beforeBinding||documentTransportBinding!==beforeTransport||custodyAdmissionBusy(actionLease)||!bindingSnapshotMatches(before))return documentBindingRefusal('DXF_CUSTODY_BUSY');
+  if(!discard)return {ok:false,canceled:kind==='request'?decision.canceled:true};
   const epoch=++documentBindingEpoch,sequence=++documentBindingSequence,expected=documentTransportBinding,previousBinding=documentBinding;
   const owns=()=>documentBindingEpoch===epoch&&documentBindingSequence===sequence&&(!actionLease||documentActionLease===actionLease),outerBusy=documentActionBusy;
   let ticket=null,reservation=null,consumed=false,committed=false,known=true;
@@ -441,8 +442,12 @@ async function acquireDesktopDocument(actionLease=null,kind='open') {
   }
   try{
     setDocumentBusy(true);
-    const staged=await request({version:1,action:kind==='new'?'prepare-new':'prepare',expectedBinding:expected?structuredClone(expected):null});
+    const staged=await request({version:1,action:kind==='new'?'prepare-new':kind==='request'?'prepare-request':'prepare',...(kind==='request'?{id:requestId}:{}),expectedBinding:expected?structuredClone(expected):null});
     if(!owns())return refusal();
+    if(kind==='request'&&rendererExactRecord(staged,['ok','code','error'])&&staged.ok===false&&staged.code==='DOCUMENT_REQUEST_ERROR'&&typeof staged.error==='string'){
+      if(bindingSnapshotMatches(before)){documentBinding=previousBinding;return{ok:false,terminal:true};}
+      documentBindingFailure='local-conflict';return refusal();
+    }
     if(rendererExactRecord(staged,['ok','canceled'])&&staged.ok===false&&staged.canceled===true){if(bindingSnapshotMatches(before))documentBinding=previousBinding;else documentBindingFailure='local-conflict';return {ok:false,canceled:true};}
     if(!rendererExactRecord(staged,['ok','ticket','text','name','imported'])||staged.ok!==true||!validAcquisitionTicket(staged.ticket)||typeof staged.text!=='string'||typeof staged.name!=='string'||!staged.name.length||staged.name.length>255||typeof staged.imported!=='boolean'){
       documentBindingFailure='unacknowledged';return refusal();
@@ -2154,6 +2159,8 @@ async function save(saveAs=false,actionLease=null) {
   savedFingerprint=fingerprint;importedAwaitingSave=false;update();toast('Drawing saved to your downloads.');return true;
 }
 async function canDiscard(actionLease=null) {
+  // Preserve the boolean API and source anchor; queued callers may supply a local decision receipt.
+  const decision=arguments[1]??null;
   const bound=desktop?.adoptDocument?currentBoundOperation(actionLease):null;
   if(desktop?.adoptDocument&&!bound)return false;
   if(!isDirty())return true;
@@ -2165,6 +2172,7 @@ async function canDiscard(actionLease=null) {
     documentBinding=null;documentBindingFailure??=editor===bound.before.editor?'local-conflict':'association-conflict';return false;
   }
   if(choice==='discard')return true;
+  if(choice==='cancel'&&bound&&decision)decision.canceled=true;
   if(choice!=='save')return false;
   const saveEpoch=bound?documentBindingEpoch:null,saveSequence=bound?documentBindingSequence+1:null;
   if(!await save(false,actionLease))return false;
@@ -2267,7 +2275,62 @@ async function openRequestedDrawing(request){
     addLog(message,'error');toast(message);return{...request,status:'error',message};
   }
 }
+function validOpenRequestId(id) {
+  return typeof id==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(id);
+}
+async function dismissBoundOpenRequest(id,reason,actionLease) {
+  const current=currentBoundOperation(actionLease),epoch=documentBindingEpoch;
+  if(!current||!validOpenRequestId(id)||!['cancel','terminal-error'].includes(reason))return false;
+  let reply;
+  try{reply=await desktop.acquireDocument({version:1,action:'dismiss-request',id,reason,expectedBinding:structuredClone(current.binding)});}
+  catch{if(documentBindingEpoch===epoch&&documentActionLease===actionLease){documentBinding=null;documentBindingFailure='unknown-delivery';}return false;}
+  if(documentBindingEpoch!==epoch||documentActionLease!==actionLease||!bindingSnapshotMatches(current.before)||!documentBinding||!matchingOperationBinding(documentBinding,current.binding))return false;
+  if(!rendererExactRecord(reply,['ok','id'])||reply.ok!==true||reply.id!==id){documentBinding=null;documentBindingFailure='unacknowledged';return false;}
+  return true;
+}
+async function pumpBoundFileOpen() {
+  if(fileOpenChecking||closingApplication||fileOpenState.status==='blocked')return;
+  const initial=currentBoundOperation();
+  if(!initial){fileOpenState.status=documentBindingFailure?'blocked':'deferred';fileOpenState.deferredReason='document-operation';if(!documentBindingFailure)scheduleFileOpen(250);return;}
+  const initialEpoch=documentBindingEpoch;
+  const lease=Object.freeze({}),owns=()=>fileOpenOperation===lease&&documentActionLease===lease;
+  fileOpenOperation=lease;documentActionLease=lease;fileOpenChecking=true;fileOpenNotified=false;let retry=false;
+  setDocumentBusy(true);
+  try{
+    const response=await desktop.acquireDocument({version:1,action:'peek-request',expectedBinding:structuredClone(initial.binding)});
+    if(!owns())return;
+    if(documentBindingEpoch!==initialEpoch||!bindingSnapshotMatches(initial.before)||!currentBoundOperation(lease)||!matchingOperationBinding(documentBinding,initial.binding)){fileOpenState.status='blocked';return;}
+    if(!rendererExactRecord(response,['ok','request','blocked'])||response.ok!==true||typeof response.blocked!=='boolean'||(response.request!==null&&(!rendererExactRecord(response.request,['id','name'])||!validOpenRequestId(response.request.id)||typeof response.request.name!=='string'||response.request.name.length>255)))throw Error('The drawing-open request could not be read.');
+    fileOpenState.ready=true;fileOpenState.pending=response.request?{...response.request}:null;
+    if(response.blocked){fileOpenState.status='blocked';return;}
+    if(!response.request){fileOpenState.status='idle';fileOpenState.deferredReason=null;return;}
+    const request=fileOpenState.pending;
+    fileOpenState.status='opening';fileOpenState.deferredReason=null;
+    const result=await acquireDesktopDocument(lease,'request',request.id);
+    if(!owns())return;
+    if(closingApplication){fileOpenState.status='blocked';return;}
+    if(result.ok){fileOpenState.lastResult={...request,status:'opened'};fileOpenState.pending=null;fileOpenState.status='idle';retry=true;return;}
+    if((result.canceled===true||result.terminal===true)&&!documentBindingFailure){
+      const dismissed=await dismissBoundOpenRequest(request.id,result.terminal?'terminal-error':'cancel',lease);
+      if(!owns())return;
+      if(!dismissed){fileOpenState.status='blocked';return;}
+      fileOpenState.lastResult={...request,status:result.terminal?'error':'cancelled'};
+      if(result.terminal){addLog('The queued drawing could not be opened.','error');toast('The queued drawing could not be opened.');}
+      fileOpenState.pending=null;fileOpenState.status='idle';retry=true;return;
+    }
+    // Failed Save, stale authority and uncertain delivery never imply queue dismissal.
+    fileOpenState.status='blocked';fileOpenState.lastResult={...request,status:'blocked'};
+  }catch{
+    if(owns()){fileOpenState.status='blocked';addLog('The queued drawing could not be safely acknowledged. Keep the current drawing open.','error');}
+  }finally{
+    if(owns()){
+      fileOpenOperation=null;documentActionLease=null;setDocumentBusy(false);fileOpenChecking=false;
+      if(fileOpenState.status!=='blocked'&&(retry||fileOpenNotified))scheduleFileOpen(250);
+    }
+  }
+}
 async function pumpFileOpen(){
+  if(desktop?.adoptDocument)return pumpBoundFileOpen();
   if(fileOpenChecking||closingApplication)return;
   fileOpenChecking=true;fileOpenNotified=false;let retry=false,retryDelay=0;
   try{

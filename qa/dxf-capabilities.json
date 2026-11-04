@@ -1805,5 +1805,24 @@
     "implementationReady": false,
     "attachmentEnabled": false,
     "remaining": "Queued launch/Open, coherent production preload/reload/output integration and actual desktop qualification."
+  },
+  "boundQueuedOpenPacket": {
+    "id": "LC-DXF-BOUND-QUEUED-OPEN",
+    "status": "implemented-source-only",
+    "version": "1.36.1-beta.52",
+    "scope": "Native queue-head claims through staged acquisition and guarded finish; exact renderer pump ownership and explicit cancellation.",
+    "record": "docs/DXF-BOUND-QUEUED-OPEN.md",
+    "tests": [
+      "tests/dxf-bound-queued-open.test.mjs"
+    ],
+    "focusedPublic": {
+      "tests": 40,
+      "pass": 40,
+      "affectedTests": 284,
+      "affectedPass": 284
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Explicit retry/reconciliation for failed Save or unresolved adopted head; production preload/initial adoption/reload/output integration and actual desktop qualification."
   }
 }

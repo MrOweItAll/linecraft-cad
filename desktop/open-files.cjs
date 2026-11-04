@@ -43,7 +43,8 @@ async function readNativeDrawing(filename,{fs=nativeFS,maxBytes=LIMITS.drawingBy
 }
 function createNativeOpenQueue({validateDrawing,onPending=()=>{},fs=nativeFS,pathModule=path,idFactory=randomUUID,limit=LIMITS.queue,maxBytes=LIMITS.drawingBytes}={}){
  if(typeof validateDrawing!=='function'||typeof onPending!=='function'||typeof idFactory!=='function'||!Number.isSafeInteger(limit)||limit<1||limit>LIMITS.queue||!Number.isSafeInteger(maxBytes)||maxBytes<1||maxBytes>LIMITS.drawingBytes)throw Error('Native open queue requires bounded main-owned adapters.');
- const queue=[];let ready=false,busy=false,epoch=0,prepared=null,overflow=false;
+ const queue=[];let ready=false,busy=false,epoch=0,prepared=null,overflow=false,claim=null,blockedHead=null;
+ const terminalErrors=new WeakSet();
  const descriptor=item=>item?{id:item.id,name:item.kind==='file'?pathModule.basename(item.path):item.name}:null;
  const promote=()=>{if(!queue.length&&overflow){overflow=false;queue.push({kind:'error',name:'Open drawing',error:'Too many drawing open requests. Additional requests were rejected; open the desired file again.',id:newId()});}};
  function newId(){const id=idFactory();if(typeof id!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(id)||queue.some(item=>item.id===id))throw Error('Invalid main-owned open request identity.');return id;}
@@ -62,18 +63,31 @@ function createNativeOpenQueue({validateDrawing,onPending=()=>{},fs=nativeFS,pat
   for(const item of normalized){if(item.kind==='file'&&queue.some(existing=>existing.kind==='file'&&(pathModule.sep==='\\'?existing.path.toLowerCase()===item.path.toLowerCase():existing.path===item.path)))continue;if(queue.length>=limit){overflow=true;rejected++;continue;}queue.push({...item,id:newId()});accepted++;}
   notify();return{accepted,rejected};
  }
- async function prepare(id){return operation(async()=>{const item=head(id),generation=epoch;if(item.kind==='error')throw Error(item.error);const text=await readNativeDrawing(item.path,{fs,maxBytes});await validateDrawing(text);if(generation!==epoch||queue[0]!==item)throw Error('The renderer changed while the requested drawing was validated.');prepared={item,text,generation};return{ok:true,id:item.id,name:pathModule.basename(item.path),text};});}
+ async function prepare(id){return operation(async()=>{if(claim||blockedHead)throw Error('The queued drawing requires reconciliation.');const item=head(id),generation=epoch;if(item.kind==='error')throw Error(item.error);const text=await readNativeDrawing(item.path,{fs,maxBytes});await validateDrawing(text);if(generation!==epoch||queue[0]!==item)throw Error('The renderer changed while the requested drawing was validated.');prepared={item,text,generation};return{ok:true,id:item.id,name:pathModule.basename(item.path),text};});}
  async function commit(id,adopt){return operation(async()=>{
-  const item=head(id),candidate=prepared;if(typeof adopt!=='function'||!candidate||candidate.item!==item||candidate.generation!==epoch)throw Error('Prepare the pending drawing before opening it.');
+  if(claim||blockedHead)throw Error('The queued drawing requires reconciliation.');const item=head(id),candidate=prepared;if(typeof adopt!=='function'||!candidate||candidate.item!==item||candidate.generation!==epoch)throw Error('Prepare the pending drawing before opening it.');
   const current=await readNativeDrawing(item.path,{fs,maxBytes});if(current!==candidate.text){prepared=null;throw Error('Requested drawing changed after validation. Open it again; the current drawing is unchanged.');}
   if(candidate.generation!==epoch||queue[0]!==item)throw Error('The renderer changed before the drawing could be opened.');
   await adopt({path:item.path,text:candidate.text,name:pathModule.basename(item.path)});
   queue.shift();prepared=null;notify();return{ok:true,id,name:pathModule.basename(item.path)};
  });}
- function cancel(id){if(busy){const error=Error('Another open request is already in progress.');error.code='OPEN_REQUEST_BUSY';throw error;}head(id);queue.shift();prepared=null;notify();return{ok:true};}
+ function cancel(id){if(claim||blockedHead)throw Error('The queued drawing requires reconciliation.');if(busy){const error=Error('Another open request is already in progress.');error.code='OPEN_REQUEST_BUSY';throw error;}head(id);queue.shift();prepared=null;notify();return{ok:true};}
  function peek(){ready=true;promote();return{ok:true,request:descriptor(queue[0])};}
- function rendererReset(){ready=false;epoch++;prepared=null;}
- return Object.freeze({enqueueRequests,prepare,commit,cancel,peek,rendererReset});
+ function claimHead(id){
+  const item=head(id);if(busy||claim||blockedHead===item)throw Error('The queued drawing requires reconciliation.');
+  const value=Object.freeze({id:item.id,path:item.kind==='file'?item.path:null,name:descriptor(item).name,kind:item.kind});
+  claim={value,item,generation:epoch,adopted:false};return value;
+ }
+ function claimCurrent(value){return Boolean(claim&&claim.value===value&&claim.generation===epoch&&queue[0]===claim.item&&blockedHead!==claim.item);}
+ function markClaimAdopted(value){if(!claimCurrent(value))return false;claim.adopted=true;return true;}
+ function releaseClaim(value){if(!claimCurrent(value))return false;if(claim.adopted)blockedHead=claim.item;claim=null;return true;}
+ function failClaim(value){if(!claimCurrent(value)||claim.adopted)return false;terminalErrors.add(claim.item);claim=null;return true;}
+ function consumeClaim(value){if(!claimCurrent(value)||!claim.adopted)return false;queue.shift();claim=null;prepared=null;return true;}
+ function dismissHead(id,terminal=false){const item=head(id);if(busy||claim||blockedHead===item||(terminal&&item.kind!=='error'&&!terminalErrors.has(item)))return false;queue.shift();if(blockedHead===item)blockedHead=null;prepared=null;return true;}
+ function boundBlocked(){return Boolean(claim||(queue[0]&&blockedHead===queue[0]));}
+ function announce(){try{notify();}catch{}}
+ function rendererReset(){ready=false;epoch++;prepared=null;if(claim?.adopted)blockedHead=claim.item;claim=null;}
+ return Object.freeze({enqueueRequests,prepare,commit,cancel,peek,rendererReset,claimHead,claimCurrent,markClaimAdopted,releaseClaim,failClaim,consumeClaim,dismissHead,boundBlocked,announce});
 }
 function validateOpenRequestPayload(payload){
  if(!record(payload)||Object.keys(payload).some(key=>!['action','id'].includes(key))||!['peek','prepare','commit','cancel'].includes(payload.action))throw Error('Unsupported native open request.');
