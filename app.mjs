@@ -3005,7 +3005,12 @@ function refreshPlotSpace(){
   $('plot-publish-source-choice').hidden=plotMode!=='publish';$('plot-space-choice').hidden=plotMode==='publish'&&!saved;
   const setOption=$('plot-space').querySelector('option[value="layouts"]');setOption.disabled=saved;setOption.hidden=saved;
   $('plot-layout-choice').hidden=multiple||$('plot-space').value!=='layout';$('plot-layout-selection').hidden=!multiple;
-  for(const id of ['plot-paper','plot-orientation','plot-mode','plot-scale','plot-margin'])$(id).disabled=multiple||Boolean(layout);
+  const usesLayoutPaper=multiple||Boolean(layout);
+  for(const id of ['plot-paper','plot-orientation','plot-mode','plot-scale','plot-margin']){
+    const field=$(id);
+    field.disabled=usesLayoutPaper;
+    field.closest('label').hidden=usesLayoutPaper;
+  }
   $('plot-space-hint').textContent=multiple?'Select paper layouts and arrange their PDF page order. Each retains its own physical paper size and saved viewport scales.':layout?`${layout.name}: ${layout.paper.size}, ${layout.paper.widthMm} × ${layout.paper.heightMm} mm. Page setup and each saved viewport scale define this sheet.`:space==='layout'?'Choose a paper layout to plot.':'Model extents use the paper, fit or exact scale, and margin settings below.';
   $('plot-submit').textContent=saved?'Choose drawings & save PDF':multiple?'Save ordered PDF':'Save PDF';
   refreshPlotSheetSetStatus();

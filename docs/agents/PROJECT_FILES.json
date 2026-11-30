@@ -4,7 +4,7 @@
   "sourceRoot": ".",
   "verifiedOn": "2026-11-30",
   "enumeration": {
-    "method": "NUL-delimited git ls-files --cached plus the two reviewed Git workflow additions; all listed paths confirmed on disk",
+    "method": "NUL-delimited git ls-files --cached plus the reviewed Plot controls regression; all listed paths confirmed on disk",
     "excludedPrefixes": [
       "work/",
       "node_modules/",
@@ -18,9 +18,9 @@
     ],
     "enumerationFailures": [],
     "missingTrackedCount": 0,
-    "presentTrackedCount": 927,
-    "reviewedNewPathCount": 2,
-    "catalogPathCount": 929
+    "presentTrackedCount": 929,
+    "reviewedNewPathCount": 1,
+    "catalogPathCount": 930
   },
   "ordinaryResourceDefaults": {
     "logicalId": "checkout-relative path",
@@ -987,6 +987,7 @@
       "tests/plot-document.test.mjs",
       "tests/plot-files.test.cjs",
       "tests/plot-ipc.test.cjs",
+      "tests/plot-layout-controls.cjs",
       "tests/poly3d-surface.test.mjs",
       "tests/projection3d.test.mjs",
       "tests/public-core-exclusions.json",
