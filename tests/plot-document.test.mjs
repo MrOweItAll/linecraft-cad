@@ -2,10 +2,24 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createEditor} from '../core.mjs';
+import {importDXF} from '../dwg-import.mjs';
 import {inferGableCandidates} from '../architecture/roof-gable.mjs';
 import {buildPlotHTML,normalizePlotOptions,PLOT_FONT_CALIBRATION} from '../plot-document.mjs';
 const drawing=(sequence,settings={units:'mm'})=>{const e=createEditor({settings});for(const input of sequence){const r=e.execute(input);assert.equal(r.ok,true,`${input}: ${r.message}`);}return e.serialize();};
 const source=text=>[{title:'Owned drawing',text}];
+
+test('model SVG shows entity linetype scale on a straight legacy DXF polyline',()=>{
+ const input=[0,'SECTION',2,'HEADER',9,'$INSUNITS',70,4,0,'ENDSEC',
+  0,'SECTION',2,'ENTITIES',
+  0,'POLYLINE',8,'0',6,'DASHED',48,.5,70,128,10,0,20,0,30,0,
+  0,'VERTEX',10,0,20,0,0,'VERTEX',10,70,20,0,0,'VERTEX',10,70,20,20,0,'SEQEND',
+  0,'ENDSEC',0,'EOF',''].join('\n');
+ const {text}=importDXF(input);
+ for(const candidate of [text,importDXF(createEditor(JSON.parse(text)).exportDXF()).text]){
+  const {previewSVG}=buildPlotHTML(source(candidate),{options:{space:'model',scaleMode:'scale',ratio:1}});
+  assert.match(previewSVG,/data-entity="e1"><path[^>]*stroke-dasharray="2 1"/);
+ }
+});
 
 test('2D SVG plotting distinguishes explicit polyline dash modes from legacy paths',()=>{
  const points=[{x:0,y:0},{x:35,y:0},{x:35,y:20}];

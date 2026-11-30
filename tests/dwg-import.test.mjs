@@ -670,6 +670,55 @@ test('positive nondefault linetype scale round-trips for model lines and straigh
  assert.throws(()=>createEditor({...document,entities:[{...original,dxfLinetypeScale:-1}]}),/scale must be positive and finite/);
  assert.equal(createEditor({...document,entities:[{...original,dxfLinetypeScale:1}]}).state.entities[0].dxfLinetypeScale,undefined);
 });
+test('straight legacy model polylines retain entity linetype scale through editing and DXF exchange',()=>{
+ const legacy=(layer,{scale,flags=0,elevation=0,normal=1,bulge=0}={})=>[
+  ...record('POLYLINE',[8,layer],[6,'DASHED'],[70,flags],[10,0],[20,0],[30,elevation],[230,normal],
+   ...(scale===undefined?[]:[[48,scale]])),
+  ...record('VERTEX',[10,0],[20,0],[30,0],[42,bulge]),
+  ...record('VERTEX',[10,70],[20,0],[30,0]),...record('VERTEX',[10,70],[20,20],[30,0]),
+  ...record('SEQEND'),
+ ];
+ const input=file([
+  ...legacy('Open path',{scale:.5,flags:128}),
+  ...legacy('Closed path',{scale:2,flags:1,normal:-1}),
+  ...legacy('Default',{scale:1}),...legacy('Missing'),...legacy('Invalid',{scale:'invalid'}),
+  ...legacy('Zero',{scale:0}),...legacy('Negative',{scale:-2}),
+  ...legacy('Explicit 3D',{scale:2,flags:8}),...legacy('Elevated',{scale:2,elevation:10}),
+  ...legacy('Bulge',{scale:2,bulge:.5}),...legacy('Curve-fit flag',{scale:2,flags:2}),
+ ]);
+ const editor=createEditor(load(input).document);
+ const find=(drawing,name)=>drawing.getModelEntities().find(entity=>entity.layer===name);
+ const summary=entity=>({type:entity.type,scale:entity.dxfLinetypeScale,closed:entity.closed,continuous:entity.continuousLinetype});
+ const open={type:'PLINE',scale:.5,closed:false,continuous:true};
+ const closed={type:'PLINE',scale:2,closed:true,continuous:false};
+ assert.deepEqual(summary(find(editor,'Open path')),open);
+ assert.deepEqual(summary(find(editor,'Closed path')),closed);
+ for(const label of ['Default','Missing','Invalid','Zero','Negative','Explicit 3D','Elevated','Bulge','Curve-fit flag']){
+  assert.equal(find(editor,label).dxfLinetypeScale,undefined,label);
+ }
+ for(const label of ['Explicit 3D','Elevated'])assert.equal(find(editor,label).type,'POLY3D');
+ assert.equal(find(editor,'Bulge').type,'ARC');
+ const original=find(editor,'Open path').points;
+ const expectMoved={x:80,y:3};
+ assert.equal(editor.moveGrip(find(editor,'Open path').id,1,expectMoved).ok,true);
+ assert.deepEqual(find(editor,'Open path').points[1],expectMoved);
+ assert.equal(editor.undo().ok,true);
+ assert.deepEqual(find(editor,'Open path').points,original);
+ assert.equal(editor.redo().ok,true);
+ assert.deepEqual(find(editor,'Open path').points[1],expectMoved);
+ const native=createEditor(JSON.parse(editor.serialize()));
+ const exported=native.exportDXF();
+ const reopened=createEditor(load(exported).document);
+ for(const drawing of [native,reopened]){
+  assert.deepEqual(summary(find(drawing,'Open path')),open);
+  assert.deepEqual(summary(find(drawing,'Closed path')),closed);
+  assert.deepEqual(find(drawing,'Open path').points[1],expectMoved);
+ }
+ const linetypeGroups=readDXF(exported).records.filter(row=>row.section==='ENTITIES'&&row.type==='LWPOLYLINE')
+  .filter(row=>row.groups.some(([code])=>code===48))
+  .map(row=>[row.groups.find(([code])=>code===8)[1],Number(row.groups.find(([code])=>code===48)[1])]);
+ assert.deepEqual(linetypeGroups,[['Open path',.5],['Closed path',2]]);
+});
 test('legacy planar POLYLINE elevation is retained in XYZ coordinates',()=>{
  const a=load(file([...record('POLYLINE',[70,0],[10,0],[20,0],[30,25]),...record('VERTEX',[10,0],[20,0],[30,0]),...record('VERTEX',[10,10],[20,20],[30,0]),...record('SEQEND')])).document.entities[0];assert.equal(a.type,'POLY3D');assert.deepEqual(a.points,[{x:0,y:0,z:25},{x:10,y:20,z:25}]);
 });

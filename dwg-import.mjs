@@ -980,7 +980,7 @@ function ownedPaperPolylineSequence(parent,layout,sequence){
   }))return sequence;
 }
 
-const legacyPaperPolylineFlags=flags=>[0,1,128,129].includes(flags);
+const straightLegacyPolylineFlags=flags=>[0,1,128,129].includes(flags);
 const hasNonzeroField=(record,codes)=>record.groups.some(([code,raw])=>
   codes.includes(code)&&(!raw.trim()||Number(raw)!==0));
 const hasFiniteNonzeroField=(record,codes)=>record.groups.some(([code,raw])=>{
@@ -1003,7 +1003,7 @@ function lightweightClipPoints(target,paperFactor){
 }
 
 function legacyClipPoints(target,layout,sequence,flags,paperFactor){
-  if(!legacyPaperPolylineFlags(flags)||values(target,70).length!==1||
+  if(!straightLegacyPolylineFlags(flags)||values(target,70).length!==1||
      hasNonzeroField(target,[10,20,30,38,39,40,41,42,43,75]))return;
   const children=ownedPaperPolylineSequence(target,layout,sequence);
   // A validated group ends with SEQEND. Use the preceding VERTEX records for the polygon.
@@ -1485,8 +1485,9 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
               const normal=preservePlane?transformedPolylineNormal(basis,transformDirection):undefined;
               const standard=normal?.x===0&&normal.y===0&&normal.z===1;
               const sourcePlane=normal?{continuousLinetype,...(standard?{}:{normal})}:undefined;
-              const dxfLinetypeScale=record.type==='LWPOLYLINE'||currentPaperLayout&&!legacy3D
-                ?entityLinetypeScale(record):undefined;
+              const supportsLinetypeScale=record.type==='LWPOLYLINE'||
+                (currentPaperLayout?!legacy3D:straightLegacyPolylineFlags(flags));
+              const dxfLinetypeScale=supportsLinetypeScale?entityLinetypeScale(record):undefined;
               const normalizedSpatial=path(projected,closed,common,{continuousLinetype,sourcePlane,explicit3D,dxfLinetypeScale});
               if(normalizedSpatial&&!legacy3D&&!currentPaperLayout&&!reportedSpatialModelPolylines.has(record)){
                 reportedSpatialModelPolylines.add(record);
@@ -1661,7 +1662,7 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
         if(consumedClips.has(record))return [];
         if(record.type!=='POLYLINE')return [record];
         const flags=Number(first(record,70,0));
-        if(!legacyPaperPolylineFlags(flags)){
+        if(!straightLegacyPolylineFlags(flags)){
           skip('POLYLINE','Unsupported legacy paper polyline type.');
           return [];
         }
