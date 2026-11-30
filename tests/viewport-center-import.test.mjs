@@ -7,6 +7,14 @@ import {createEditor} from '../core.mjs';
 import {buildPlotHTML} from '../plot-document.mjs';
 import {viewportDXF,viewportControls} from './viewport-import-fixtures.mjs';
 const sha=value=>createHash('sha256').update(value).digest('hex');
+const historicalImportScope="Supported model and owned paper primitives with bounded ordinary block expansion, editable rich MTEXT and linked raster resources. Unsupported objects, missing image/font resources and rich-text layout limitations are reported; proprietary solids, xrefs and unrestricted native compatibility are not claimed.";
+const currentImportScope=[
+ "Imports supported model-space and owned paper-space primitives, editable rich MTEXT, and linked raster resources.",
+ "For ordinary DXF, supported model-space references to qualifying planar blocks retain their shared definition with ByBlock MTEXT and eligible LINE, CIRCLE, ARC, and straight open or closed LWPOLYLINE members.",
+ "Other references can expand individually into editable primitives, with limitations reported.",
+ "The report flags unsupported objects, missing image or font resources, and rich-text layout limitations.",
+ "Scope excludes proprietary solids, external references, and unrestricted native compatibility."
+].join(' ');
 const load=options=>{const result=importDXF(viewportDXF(options));return{...result,document:JSON.parse(result.text)};};
 const view=result=>result.document.layouts[0].viewports[0];
 const near=(actual,expected)=>assert.ok(Math.abs(actual-expected)<=1e-10,`${actual} != ${expected}`);
@@ -46,7 +54,9 @@ for(const item of viewportControls)test(`preserve beta1 projection plus explicit
  assert.deepEqual(dxfMetadata,{schemaVersion:1,inputVersion:null});
  assert.equal(inputDXFVersion,null);assert.equal(inputDXFVersionCoverage,'unverified');
  assert.equal(sha(JSON.stringify(legacyDocument,null,2)),before.nativeSHA256);
- assert.equal(sha(JSON.stringify(legacyReport)),before.reportSHA256);
+ // Keep the frozen digest for every field except the independently checked report scope.
+ assert.equal(legacyReport.scope,currentImportScope);
+ assert.equal(sha(JSON.stringify({...legacyReport,scope:historicalImportScope})),before.reportSHA256);
 });
 test('native persistence is exact; import Undo/Redo preserves content and existing navigation reconciliation',()=>{
  const result=load(),editor=createEditor(),before=editor.serialize();assert.equal(editor.importJSON(result.text).ok,true);const imported=editor.serialize();assert.deepEqual(JSON.parse(imported),result.document);assert.equal(editor.undo().ok,true);assert.equal(editor.serialize(),before);assert.equal(editor.redo().ok,true);

@@ -5,6 +5,14 @@ import {importDXF,readDXF} from '../dwg-import.mjs';
 import {createEditor,hatchGeometry} from '../core.mjs';
 import {paperSolidDXF,PAPER_SOLID_LITERALS as L,MODEL_PRESERVATION_CASES} from './paper-solid-fixture.mjs';
 const sha=value=>createHash('sha256').update(value).digest('hex');
+const historicalImportScope="Supported model and owned paper primitives with bounded ordinary block expansion, editable rich MTEXT and linked raster resources. Unsupported objects, missing image/font resources and rich-text layout limitations are reported; proprietary solids, xrefs and unrestricted native compatibility are not claimed.";
+const currentImportScope=[
+ "Imports supported model-space and owned paper-space primitives, editable rich MTEXT, and linked raster resources.",
+ "For ordinary DXF, supported model-space references to qualifying planar blocks retain their shared definition with ByBlock MTEXT and eligible LINE, CIRCLE, ARC, and straight open or closed LWPOLYLINE members.",
+ "Other references can expand individually into editable primitives, with limitations reported.",
+ "The report flags unsupported objects, missing image or font resources, and rich-text layout limitations.",
+ "Scope excludes proprietary solids, external references, and unrestricted native compatibility."
+].join(' ');
 // Frozen beta3 output-preservation controls only, not an independent correctness
 // claim for the older model-face or general transform implementation.
 const MODEL_BASELINE=/* BASELINE_CONTROL_DIGESTS */ Object.freeze({
@@ -110,5 +118,7 @@ for(const item of MODEL_PRESERVATION_CASES)test(`preserve beta3 model projection
  assert.deepEqual(dxfMetadata,{schemaVersion:1,inputVersion:null});
  assert.equal(inputDXFVersion,null);assert.equal(inputDXFVersionCoverage,'unverified');
  assert.equal(sha(JSON.stringify(legacyDocument,null,2)),expected.nativeSHA256);
- assert.equal(sha(JSON.stringify(legacyReport)),expected.reportSHA256);
+ // Keep the frozen digest for every field except the independently checked report scope.
+ assert.equal(legacyReport.scope,currentImportScope);
+ assert.equal(sha(JSON.stringify({...legacyReport,scope:historicalImportScope})),expected.reportSHA256);
 });

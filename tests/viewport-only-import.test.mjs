@@ -40,9 +40,25 @@ test('two viewport-only layouts never borrow floating views from one another',()
 test('persisted owner alone attributes active and inactive records without group410',()=>{const result=load({secondLayout:true,ownership:'owner-only'});checkA(result);assert.equal(sheet(result,'Sheet B').viewports[0].id,'viewport-52');});
 test('compatibility: layout-name fallback remains supported when entity owner is absent',()=>{const result=load({ownership:'name-only'});modelRuler(result);checkA(result);});
 test('unrelated owner and layout name cannot donate a viewport to this sheet',()=>{const result=load({ownership:'unrelated'});modelRuler(result);assert.deepEqual(result.report.paperLayouts,[]);});
-test('overall paper navigation viewport preserves its layout but is not a floating view',()=>{const result=load({navigationOnly:true});modelRuler(result);const layout=sheet(result);assert.deepEqual(layout.viewports,[]);assert.deepEqual(layout.entities,[]);assert.equal(result.report.paperLayouts[0].viewports,0);assert.ok(result.report.warnings.some(row=>row.message.includes('overall paper navigation viewport')));});
+test('an overall navigation viewport alone does not supply editable paper content',()=>{
+ const result=load({navigationOnly:true});modelRuler(result);
+ assert.deepEqual(result.document.layouts,[]);assert.deepEqual(result.report.paperLayouts,[]);assert.equal(result.report.modelSpaceOnly,true);
+});
+test('an overall navigation viewport remains distinct from floating views on a retained sheet',()=>{
+ const result=load({navigationOnly:true,sentinel:true});modelRuler(result);
+ const layout=sheet(result);assert.deepEqual(layout.paper,{size:'Custom',orientation:'landscape',widthMm:420,heightMm:297});
+ assert.deepEqual(layout.viewports,[]);assert.equal(layout.entities.length,1);
+ assert.equal(layout.entities[0].type,'LINE');assert.deepEqual(layout.entities[0].start,{x:10,y:20});assert.deepEqual(layout.entities[0].end,{x:20,y:20});
+ assert.equal(result.report.paperLayouts[0].viewports,0);
+ assert.ok(result.report.warnings.some(row=>row.message.includes('overall paper navigation viewport')));
+});
 test('a layout with no owned records retains the existing omission behavior',()=>{const result=load({noPaperRecords:true});modelRuler(result);assert.deepEqual(result.report.paperLayouts,[]);});
-test('invalid floating viewport direction remains an explicit unsupported diagnostic',()=>{const result=load({badDirection:true});modelRuler(result);assert.deepEqual(sheet(result).viewports,[]);assert.equal(result.report.unsupportedByType.VIEWPORT,1);assert.ok(result.report.warnings.some(row=>row.message.includes('Invalid extrusion normal')));});
+test('invalid floating viewport direction reports the reason without retaining an empty sheet',()=>{
+ const result=load({badDirection:true});modelRuler(result);
+ assert.deepEqual(result.document.layouts,[]);assert.deepEqual(result.report.paperLayouts,[]);assert.equal(result.report.modelSpaceOnly,true);
+ assert.deepEqual(result.report.unsupportedByType,{VIEWPORT:1});assert.equal(result.report.unsupportedEntities,1);
+ assert.ok(result.report.warnings.some(row=>row.count===1&&row.message==='A paper viewport could not be represented: Invalid extrusion normal.'));
+});
 test('paper LINE control already diagnoses invalid floating viewport direction',()=>{const result=load({badDirection:true,sentinel:true});assert.deepEqual(sheet(result).viewports,[]);assert.equal(result.report.unsupportedByType.VIEWPORT,1);assert.ok(result.report.warnings.some(row=>row.message.includes('Invalid extrusion normal')));});
 test('zero-width floating viewport still fails final document validation',()=>{assert.throws(()=>load({badFrame:true}),/Imported geometry did not pass document validation/);});
 test('paper LINE control already rejects zero-width floating viewports at final validation',()=>{assert.throws(()=>load({badFrame:true,sentinel:true}),/Imported geometry did not pass document validation/);});

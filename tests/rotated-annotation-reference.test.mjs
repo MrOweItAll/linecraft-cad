@@ -14,9 +14,15 @@ test('rotation calibration preserves default settings/styles and leaves the orig
 test('aligned dimension resolves independent 60 80 100 arithmetic rotated geometry and feet/inch label',()=>{
  const doc=JSON.parse(createEditor(syntheticRotatedAnnotationDrawing()).serialize()),g=annotationPrimitives(doc.entities.find(e=>e.id==='aligned-calibration'),doc);
  near(g.measurement,100);assert.equal(g.label,`ALIGNED 8'-4"`);assert.equal(g.segments.length,3);
- const expected=[[[39.2,120.6],[7,144.75]],[[99.2,200.6],[67,224.75]],[[8,144],[68,224]]];g.segments.forEach((s,i)=>points(s,expected[i]));
- assert.equal(g.arrows.length,2);points(g.arrows[0],[[8,144],[8.8,146.525],[10.2,145.475]]);points(g.arrows[1],[[68,224],[65.8,222.525],[67.2,221.475]]);
- points([g.texts[0].position],[[36,185.5]]);near(g.texts[0].rotation,53.13010235415598);near(g.texts[0].height,2.5);
+ // Nominal endpoints are the arrow tips. The fitted model-space stroke runs between their bases.
+ points(g.dimensionLine,[[8,144],[68,224]]);
+ const expected=[[[39.2,120.6],[7,144.75]],[[99.2,200.6],[67,224.75]],[[9.5,146],[66.5,222]]];
+ g.segments.forEach((segment,index)=>points(segment,expected[index]));
+ assert.equal(g.arrows.length,2);
+ // Unit axis (0.6, 0.8), normal (-0.8, 0.6), and half-width 2.5 / 6.
+ points(g.arrows[0],[[8,144],[9.5-1/3,146.25],[9.5+1/3,145.75]]);
+ points(g.arrows[1],[[68,224],[66.5-1/3,222.25],[66.5+1/3,221.75]]);
+ points([g.texts[0].position],[[37.2,184.6]]);near(g.texts[0].rotation,53.13010235415598);near(g.texts[0].height,2.5);
 });
 test('45 degree leader retains two legs a filled arrow and the explicit note landing',()=>{
  const doc=JSON.parse(createEditor(syntheticRotatedAnnotationDrawing()).serialize()),g=annotationPrimitives(doc.entities.find(e=>e.id==='leader-calibration'),doc);
