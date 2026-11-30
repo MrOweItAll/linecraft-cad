@@ -76,6 +76,20 @@ After integration, record the actual commit and verification in the existing pro
 
 Retain an active worktree while its task or review still needs it. After its committed work is safely integrated and it is no longer needed, use Codex's supported archive/remove operation for a managed worktree. Preserve required ignored artifacts separately. Do not delete its folder in Explorer or manually move it; that can leave Git registration or a chat's workspace broken. The commit history remains in the repository after the worktree is archived.
 
+## Retain evidence and reclaim working space
+
+Task closeout includes storage housekeeping. Keep the primary repository and needed task worktrees; prefer a commit-bound worktree over another dated full-source copy. A qualification contract can still require an isolated exact replay, but give that copy an explicit purpose and retirement condition.
+
+Before retiring a completed packet, retain its exact source commit or reconstructible base-plus-patch chain, source/fixture hashes, meaningful commands and results, unique native/DXF/PDF outputs, failed-attempt evidence and remaining limitations. Preserve dirty and ignored files deliberately. An old folder name, passing test or merged branch alone does not establish that every file in the folder is disposable.
+
+Keep small completion records and archive routes at stable packet locations. Large closed test environments or historical source copies can move into an indexed private archive after its membership and content hashes are verified and a restore into a fresh location reproduces the required files. Preserve named streams and required empty directories when present. A restore operation must refuse to overwrite an existing working folder. Retain a route at the old location rather than silently breaking historical references.
+
+Dependency installs, build outputs and owned test caches can be regenerated only when their pinned inputs and actual reproduction requirements are known. Distinguish browser cache directories from preferences, drawing associations, support files and recovery data. Test profiles isolate application instances; they must not be merged into ordinary user profiles or used as a way to consolidate drawing settings. Retain the current preview and designated rollback until their replacement is accepted.
+
+For every deletion, review an exact path allowlist, verify resolved paths stay inside the intended workspace, reject links and unexpected files, verify that no live owner, process, or lock is using any target, and recheck the archived source snapshot immediately before removal. Keep a receipt of what was removed and the verified recovery location. Use no blanket age rule or recursive name pattern such as deleting every `source`, `profile`, or `*-run-*` directory.
+
+Periodic maintenance should report storage growth and newly eligible cleanup candidates using these same rules. It does not grant source changes, another qualification run, publication or automatic deletion of unknown data. Scheduling is configured through the app separately; this guide starts no job.
+
 ## Local commits and GitHub
 
 A local commit is not a push. This local development repository has no remote configured at setup. Adding a remote, pushing, opening a PR and publishing a release remain distinct actions under the project's existing authority and source/privacy gates. Keep release tags for the actual release process. Do not label the current development checkpoint a qualified stable build.
