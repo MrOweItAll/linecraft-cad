@@ -1,0 +1,8 @@
+# Start here for Linecraft agent work
+
+1. Recover the actual checkout from the collaboration environment or the private Linecraft project front door. Verify the source root, branch, full HEAD, package version, dirty and untracked paths, effective instructions, and writer before edits. Start with [Contributing](../../CONTRIBUTING.md) and the [Developer Guide](../../DEVELOPER-GUIDE.md).
+2. For Windows project continuity, open `work/linecraft-knowledge/ROUTES.json` from the private master. It points to the private project front door and location catalog. Read their applicable instructions and follow the live ownership ledger, master index and isolated DXF handoff. Use the latest applicable **Next action** in that handoff for the isolated lane. The [repository unattended development guide](../UNATTENDED-DEVELOPMENT.md) describes versioned recovery procedures. Use the live private records for current decisions. If the pointer is absent, ask for the canonical private route before making claims about current acceptance, work or custody.
+3. Use the [skill registry](SKILL_REGISTRY.json) to choose the Linecraft bundle. Load the exact listed `SKILL.md` by path if discovery omits it or exposes a same-name skill from elsewhere. Open linked references only for the task at hand.
+4. Use the [project map](PROJECT_INDEX.md) for individual resources and [environment notes](ENVIRONMENTS.md) for access gaps. [Maintenance](MAINTENANCE.md) explains how to keep the catalog accurate.
+
+For a delegated task, supply the verified root, effective instructions, relevant skill paths, authoritative handoff and the bounded task. Ask the agent to confirm the mounts and files it can read. Carry external-action permissions and pending decisions explicitly when they apply.

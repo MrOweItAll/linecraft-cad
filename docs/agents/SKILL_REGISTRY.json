@@ -1,0 +1,224 @@
+{
+  "schema": "linecraft-skill-registry/1",
+  "updatedOn": "2026-11-27",
+  "pathBase": "checkout root",
+  "startup": "docs/agents/START_HERE.md",
+  "discovery": "When discovery omits a name or finds duplicates, read the exact registered Linecraft path. Conditional references apply only to the stated workflow.",
+  "skills": [
+    {
+      "name": "linecraft-development",
+      "owner": "Linecraft knowledge maintainer",
+      "role": "core",
+      "entryPoint": ".agents/skills/linecraft-development/SKILL.md",
+      "environment": "Checkout or authorized copy containing the installed bundle",
+      "status": "project-scoped-fallback",
+      "category": "skill",
+      "authority": "project-scoped workflow",
+      "verificationDate": "2026-11-27",
+      "verificationMethod": "Exact-name Windows skill catalog and filesystem lookup, then local frontmatter and resource checks",
+      "privacy": "portable workflow instructions",
+      "original": {
+        "identity": "linecraft-development",
+        "access": "inaccessible from Windows",
+        "source": "November 27 companion skill inventory, prepared in ChatGPT Linux",
+        "reportedObservationDate": "2026-11-27",
+        "reportedEntryPointSha256": "9785c1c299976a66f079e61f9fad9f56b78e2ea6f43ce477fee6f2ad9bb6854b",
+        "reportedBundleFileCount": 5
+      },
+      "basis": "November 27 setup brief, minimum operational contract",
+      "differences": "Uses current checkout and authority routes. Dated original audit/card is routed privately if later accessible.",
+      "dependencies": [],
+      "fallback": "Use confirmed project records and report unavailable personal sources.",
+      "scope": "Guide Linecraft implementation, review, source recovery, interoperability, packaging, and development handoff.",
+      "sha256": "a42e05066d1e823a4c168ef5ad7968af990089f84609d3adaf334610a4ce5157",
+      "bundledResources": []
+    },
+    {
+      "name": "development-steward",
+      "owner": "Linecraft knowledge maintainer",
+      "role": "core",
+      "entryPoint": ".agents/skills/development-steward/SKILL.md",
+      "environment": "Checkout or authorized copy containing the installed bundle",
+      "status": "project-scoped-fallback",
+      "category": "skill",
+      "authority": "project-scoped workflow",
+      "verificationDate": "2026-11-27",
+      "verificationMethod": "Exact-name Windows skill catalog and filesystem lookup, then local frontmatter and resource checks",
+      "privacy": "portable workflow instructions",
+      "original": {
+        "identity": "development-steward",
+        "access": "inaccessible from Windows",
+        "source": "November 27 companion skill inventory, prepared in ChatGPT Linux",
+        "reportedObservationDate": "2026-11-27",
+        "reportedEntryPointSha256": "43279e8b715cd92d478d3e69ae94130ab3a9515083f69eb85ca473ca7c4cc498",
+        "reportedBundleFileCount": 8
+      },
+      "basis": "November 27 setup brief, minimum operational contract",
+      "differences": "Includes local maintenance and lesson workflows. Original program state, receipts, icons and dissemination bundle are unavailable.",
+      "dependencies": [
+        {
+          "skill": "development-tool-scout",
+          "when": "Researching development news or maintaining the Scout skill"
+        },
+        {
+          "skill": "jons-working-memory",
+          "when": "Applying confirmed preferences or maintaining the Working Memory skill"
+        },
+        {
+          "skill": "looking-at-it-from-the-big-picture",
+          "when": "A lesson benefits from a connected causal explanation"
+        }
+      ],
+      "fallback": "Use confirmed project records and report unavailable personal sources.",
+      "scope": "Maintain Linecraft development workflows, prepare short practical lessons, and assess relevant development news or material for future sharing.",
+      "sha256": "6a65d5aba64018345b01a8bb2bcf7ab8ebc1f3f42fe501d40f8fca6ca85a46fc",
+      "bundledResources": [
+        {
+          "path": ".agents/skills/development-steward/references/lessons-and-news.md",
+          "sha256": "f79168c2f2efe106149eef477070f8716345bc32984f6fc6e97eddf3bf3d5e5d"
+        },
+        {
+          "path": ".agents/skills/development-steward/references/maintenance-and-state.md",
+          "sha256": "b790e0c824196d8aed4e3263ce130bf476d22dc3512c0b115ccdd09ccc3c7933"
+        }
+      ]
+    },
+    {
+      "name": "development-tool-scout",
+      "owner": "Linecraft knowledge maintainer",
+      "role": "core",
+      "entryPoint": ".agents/skills/development-tool-scout/SKILL.md",
+      "environment": "Checkout or authorized copy containing the installed bundle",
+      "status": "project-scoped-fallback",
+      "category": "skill",
+      "authority": "project-scoped workflow",
+      "verificationDate": "2026-11-27",
+      "verificationMethod": "Exact-name Windows skill catalog and filesystem lookup, then local frontmatter and resource checks",
+      "privacy": "portable workflow instructions",
+      "original": {
+        "identity": "development-tool-scout",
+        "access": "inaccessible from Windows",
+        "source": "November 27 companion skill inventory, prepared in ChatGPT Linux",
+        "reportedObservationDate": "2026-11-27",
+        "reportedEntryPointSha256": "3dea2ad9fda74f836b3c3118b79357652a4d0c539b2f4d16aef001e031b2be1f",
+        "reportedBundleFileCount": 6
+      },
+      "basis": "November 27 setup brief, minimum operational contract",
+      "differences": "Uses a scoped evaluation workflow. Original candidate cache and examples were not restored.",
+      "dependencies": [
+        {
+          "skill": "development-steward",
+          "when": "Coordinating scheduled learning, maintenance or preparing material for sharing"
+        }
+      ],
+      "fallback": "Use confirmed project records and report unavailable personal sources.",
+      "scope": "Evaluate build-versus-reuse choices, integration and hosting options, recurring bugs, and performance bottlenecks for Linecraft, including requested development news.",
+      "sha256": "bbe1d5b3a4b78e749e7046d92fa5f5a6eb0b280e085e21d30ab374cc43dbc545",
+      "bundledResources": []
+    },
+    {
+      "name": "jons-working-memory",
+      "owner": "Linecraft knowledge maintainer",
+      "role": "core",
+      "entryPoint": ".agents/skills/jons-working-memory/SKILL.md",
+      "environment": "Checkout or authorized copy containing the installed bundle",
+      "status": "project-scoped-fallback",
+      "category": "skill",
+      "authority": "project-scoped workflow",
+      "verificationDate": "2026-11-27",
+      "verificationMethod": "Exact-name Windows skill catalog and filesystem lookup, then local frontmatter and resource checks",
+      "privacy": "portable workflow instructions",
+      "original": {
+        "identity": "jons-working-memory",
+        "access": "inaccessible from Windows",
+        "source": "November 27 companion skill inventory, prepared in ChatGPT Linux",
+        "reportedObservationDate": "2026-11-27",
+        "reportedEntryPointSha256": "15563e8cad061eb63be1b30ca5db3a622dfc4e6b54a288a15fa994d9d259cfef",
+        "reportedBundleFileCount": 8
+      },
+      "basis": "November 27 setup brief, minimum operational contract",
+      "differences": "Includes project-only guidance for scoped learning, corrections and deletion. Original profile, scripts and tests are unavailable.",
+      "dependencies": [
+        {
+          "skill": "development-steward",
+          "when": "Coordinating scheduled upkeep, lessons, news or preparation for sharing"
+        },
+        {
+          "skill": "development-tool-scout",
+          "when": "Evaluating development tools"
+        },
+        {
+          "skill": "looking-at-it-from-the-big-picture",
+          "when": "A connected causal explanation is useful"
+        },
+        {
+          "skill": "jons-writing-style",
+          "when": "Jon requests writing in his voice",
+          "optional": true
+        }
+      ],
+      "fallback": "Use confirmed project records and report unavailable personal sources.",
+      "scope": "Apply confirmed Linecraft work preferences and corrections, handle recurring workflow friction, and evaluate scoped application personalization.",
+      "sha256": "2f2342fb46f71f83e2200e8e181076e2249efb89d0f835ab1b55b6a085d334a0",
+      "bundledResources": [
+        {
+          "path": ".agents/skills/jons-working-memory/references/scoped-memory.md",
+          "sha256": "e4d632643d6f570f9f37d347c54f1bd12f1cf06d3059d5efdc13076bcd847e9f"
+        }
+      ]
+    },
+    {
+      "name": "looking-at-it-from-the-big-picture",
+      "owner": "Linecraft knowledge maintainer",
+      "role": "core",
+      "entryPoint": ".agents/skills/looking-at-it-from-the-big-picture/SKILL.md",
+      "environment": "Checkout or authorized copy containing the installed bundle",
+      "status": "project-scoped-fallback",
+      "category": "skill",
+      "authority": "project-scoped workflow",
+      "verificationDate": "2026-11-27",
+      "verificationMethod": "Exact-name Windows skill catalog and filesystem lookup, then local frontmatter and resource checks",
+      "privacy": "portable workflow instructions",
+      "original": {
+        "identity": "looking-at-it-from-the-big-picture",
+        "access": "inaccessible from Windows",
+        "source": "November 27 companion skill inventory, prepared in ChatGPT Linux",
+        "reportedObservationDate": "2026-11-27",
+        "reportedEntryPointSha256": "80ac91f66c8668953578912d6bdb621bc36862d34e1b9792b7ea9ca4a5b7db0d",
+        "reportedBundleFileCount": 5
+      },
+      "basis": "November 27 setup brief, minimum operational contract",
+      "differences": "Uses a concrete Linecraft example. Original private learning and research contexts are unavailable.",
+      "dependencies": [],
+      "fallback": "Use confirmed project records and report unavailable personal sources.",
+      "scope": "Explain how Linecraft subsystems interact, evaluate an architecture decision, or check the causal limits of an analogy.",
+      "sha256": "8465ddb801a1e90ea27c9dec07e8c692ed5fab1f5741e35ad30bc454d17ae602",
+      "bundledResources": []
+    },
+    {
+      "name": "jons-writing-style",
+      "owner": "Linecraft knowledge maintainer",
+      "role": "optional",
+      "entryPoint": null,
+      "environment": "Checkout or authorized copy containing the installed bundle",
+      "status": "not-installed-optional",
+      "category": "skill",
+      "authority": "project-scoped workflow",
+      "verificationDate": "2026-11-27",
+      "verificationMethod": "Exact-name Windows skill catalog and filesystem lookup, then local frontmatter and resource checks",
+      "privacy": "portable workflow instructions",
+      "original": {
+        "identity": "jons-writing-style",
+        "access": "inaccessible from Windows",
+        "source": "November 27 companion skill inventory, prepared in ChatGPT Linux",
+        "reportedObservationDate": "2026-11-27",
+        "reportedEntryPointSha256": "26553fa5ef1ca3f48cb9d31a8b69c97a460fec785cc06ec26c3a870907b871da",
+        "reportedBundleFileCount": 4
+      },
+      "basis": null,
+      "differences": "Optional scope. No voice profile was copied.",
+      "dependencies": [],
+      "fallback": "Use confirmed project records and report unavailable personal sources."
+    }
+  ]
+}
