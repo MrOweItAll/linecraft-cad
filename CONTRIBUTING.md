@@ -2,6 +2,8 @@
 
 Use a small, focused change with a reproducible problem and actual validation. Bug reports, minimal synthetic drawings, command compatibility observations, documentation fixes and code are welcome. A report or contribution does not promise a response, merge or release date.
 
+For local task branches, commits and Codex worktrees, follow [the Git workflow](docs/GIT-WORKFLOW.md). It keeps the integration checkout and individual task changes separate while preserving the existing source and release gates.
+
 ## Run source for development
 
 Normal installed users need no developer tools. Contributors need **Node.js 24 or later** and the tagged source. A code editor is sufficient; Visual Studio is not required for the normal JavaScript/Electron workflow.
