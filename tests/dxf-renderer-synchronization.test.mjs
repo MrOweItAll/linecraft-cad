@@ -53,9 +53,12 @@ test('reply accessor and nonincreasing acknowledgments never expose output autho
  for(const reply of [Object.defineProperty({ok:true},'binding',{enumerable:true,get(){reads++;return B2;}}),{ok:true,binding:B},{ok:true,binding:{...B2,extra:true}},{ok:true,binding:B2,extra:true}]){const h=harness(async()=>reply),before=editorSnapshot(h.context.editor);assert.equal((await h.start()).ok,false);assert.equal(h.context.documentBinding,null);assert.deepEqual(h.context.documentTransportBinding,B);assert.deepEqual(editorSnapshot(h.context.editor),before);}
  assert.equal(reads,0);
 });
-test('actual clipboard read pending lease refuses admission and releases on every result',async()=>{
- const gate=latch(),h=rendererHarness({desktop:{readGeometryClipboard:async()=>{await gate.pause();return {ok:true,data:null};},adoptDocument:async()=>assert.fail('Busy clipboard must precede RPC')}});h.context.localGeometryClipboard=null;h.context.resultLog=x=>x;h.load('preparePaste');const pending=h.context.preparePaste();await entered(gate,pending);assert.equal(h.context.clipboardReadPending,1);assert.equal((await h.context.admitDXFNativeCustody(clone(literal))).code,'DXF_CUSTODY_BUSY');gate.release();await pending;assert.equal(h.context.clipboardReadPending,0);
- h.context.desktop.readGeometryClipboard=async()=>{throw Error('Read refused');};await h.context.preparePaste();assert.equal(h.context.clipboardReadPending,0);
+test('actual bound clipboard read pending lease refuses admission and releases on every result',async()=>{
+ const gate=latch();let adoptions=0;
+ const h=rendererHarness({desktop:{readBoundGeometryClipboard:async()=>{await gate.pause();return {ok:false,code:'DOCUMENT_CLIPBOARD_NOT_READ',writeState:'not-written',error:'No geometry.'};},adoptDocument:async()=>{adoptions++;assert.equal(adoptions,1,'Busy clipboard must precede another adoption RPC');return {ok:true,binding:B2};}}});
+ assert.equal((await h.context.synchronizeDocumentBinding()).ok,true);h.context.localGeometryClipboard=null;h.context.resultLog=x=>x;h.load('preparePaste');
+ const pending=h.context.preparePaste();await entered(gate,pending);assert.equal(h.context.clipboardReadPending,1);assert.equal((await h.context.admitDXFNativeCustody(clone(literal))).code,'DXF_CUSTODY_BUSY');assert.equal(adoptions,1);gate.release();await pending;assert.equal(h.context.clipboardReadPending,0);
+ h.context.desktop.readBoundGeometryClipboard=async()=>{throw Error('Read refused');};await h.context.preparePaste();assert.equal(h.context.clipboardReadPending,0);assert.equal(adoptions,1);
 });
 test('actual scripting wrapper counts queued and rejected asynchronous work',async()=>{
  const h=rendererHarness(),gate=latch();h.context.scriptingEngine={request:async()=>{await gate.pause();return {ok:true};}};

@@ -1,0 +1,21 @@
+import vm from 'node:vm';
+import fs from 'node:fs/promises';
+import {rendererHarness,core,appSource} from './dxf-renderer-harness.mjs';
+import {installStructuralLabelFixture} from './dxf-structural-label-fixture.mjs';
+const frozen=JSON.parse(await fs.readFile(new URL('./fixtures/dxf-bound-structural-load.json',import.meta.url),'utf8'));
+export function boundaryFixture(){
+ const e=core.createEditor(JSON.parse(frozen.text)),r=rendererHarness({editor:e,desktop:{adoptDocument:()=>{}}}),controls=new Map(),element=id=>{if(!controls.has(id))controls.set(id,{id,value:'',checked:false,selectedIndex:0,disabled:false,readOnly:false,open:false,hidden:false,isConnected:true,dataset:{},children:[],querySelectorAll(){return[];}});return controls.get(id);};
+ const dialog=element('structural-bridge-dialog');dialog.open=true;const ids=['structural-mode','structural-roof-group','structural-component','structural-face','structural-member-area','structural-member-label'];dialog.querySelectorAll=()=>ids.map(element);element('structural-mode').value='assignments';element('structural-roof-group').value='roof-1';element('structural-component').value='main';
+ const rows=frozen.records[1].assignments.map(row=>({...structuredClone(row),projectedTributaryAreaSF:String(row.projectedTributaryAreaSF),areaMode:'explicit-area'})),bridge={editor:e,snapshot:e.serialize(),catalog:{source:'accepted'},exportRecord:{prior:'request'},result:{prior:'result'},status:'exported',message:'original',busy:false,focus:null,assignments:rows,assignmentOwner:{roofGroupId:'roof-1',componentId:'main'},assignmentPreview:null,nextAssignmentId:1,loadedSelection:null,assignmentProtocol:2,boundaryInspection:null};
+ Object.assign(r.context,{$:element,structuralBridge:bridge,structuralBoundaryDraft:null,renderStructuralBridge(){},renderStructuralAssignments(){}});
+ for(const name of ['structuralSourceCurrent','structuralMode','structuralOwner','structuralAssignmentOwnerCurrent','invalidateStructuralDraft']){const line=appSource.split('\n').find(l=>l.startsWith('function '+name+'(')&&l.endsWith('}'));if(line)vm.runInContext(line,r.context);else r.load(name);}
+ installStructuralLabelFixture(r,element,controls);const draft={assignmentId:rows[0].id,faceId:rows[0].faceId,owner:{...bridge.assignmentOwner},snapshot:bridge.snapshot,editor:e,faceVertices:[{x:0,y:0},{x:20,y:0},{x:20,y:20}],vertices:[],viewBox:{x:0,y:0,width:20,height:20},message:'',inspection:null,focus:null};r.context.structuralBoundaryDraft=draft;const boundary=element('structural-boundary-dialog');boundary.open=true;
+ function makeField(axis,value){
+ const input={tagName:'INPUT',type:'text',value,maxLength:-1,required:false,disabled:false,readOnly:false,selectionStart:0,selectionEnd:value.length,selectionDirection:'none',isConnected:true,closest:()=>null},document={},frame={};input.ownerDocument=document;let retired=false,revision=0;
+ const session=Object.freeze({bridge,editor:e,source:bridge.snapshot,catalog:bridge.catalog,owner:bridge.assignmentOwner,ownerValue:JSON.stringify(bridge.assignmentOwner),draft,draftOwner:draft.owner,draftOwnerValue:JSON.stringify(draft.owner),row:rows[0],id:rows[0].id,faceId:rows[0].faceId});
+ const field={element:input,document,frame,dialog:boundary,session,live:()=>!retired&&boundary.open,focused:()=>r.context.document.activeElement===frame,focus(){r.context.document.activeElement=frame;},snapshot(){return this.focused()?{element:input,document,frame,dialog:boundary,revision}:null;},contentStamp:()=>JSON.stringify([input.value,revision,input.selectionStart,input.selectionEnd,input.selectionDirection,input.type,input.maxLength,input.required,input.disabled,input.readOnly]),destroy(){retired=true;},bump(){revision++;}};
+ r.context['__boundary'+axis+'Session']=session;r.context['__boundary'+axis+'Field']=field;vm.runInContext('boundary'+axis+'Session=__boundary'+axis+'Session;isolatedBoundary'+axis+'Field=__boundary'+axis+'Field;boundary'+axis+'Opening=null;boundary'+axis+'Seed=null',r.context);return field;
+ }
+ const field=makeField('X','12'),yField=makeField('Y','8');Object.assign(r.context,{geometry:core,renderStructuralBoundary(){}});r.load('structuralBoundaryAddPoint');r.load('structuralBoundaryAddExact');element('structural-boundary-y').value='stale parent Y';return{r,e,bridge,rows,draft,element,session:field.session,field,yField};
+}
+

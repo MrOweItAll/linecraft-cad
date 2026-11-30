@@ -113,7 +113,11 @@ function createDrawingImporter({converterPath,converterArguments,parseDXF,parseD
       if(Buffer.byteLength(parsed.text,'utf8')>limits.drawing)throw new Error('Imported document exceeds the 25 MiB drawing size limit.');
       await validateDrawing(parsed.text);checkSignal(signal);
       const summary=parsed.report;
-      if(!summary||!Number.isInteger(summary.importedEntities)||summary.importedEntities<=0)throw new Error('This drawing contains no supported objects.');
+      const importedEntities=summary?.importedEntities;
+      // Model viewports are stored on the validated paper layouts outside the entity count.
+      const paperLayouts=extension==='.dxf'&&importedEntities===0?JSON.parse(parsed.text).layouts:null;
+      const hasModelViewport=Array.isArray(paperLayouts)&&paperLayouts.some(layout=>Array.isArray(layout.viewports)&&layout.viewports.length>0);
+      if(!Number.isInteger(importedEntities)||importedEntities<0||(importedEntities===0&&!hasModelViewport))throw new Error('This drawing contains no supported objects.');
       candidate={text:parsed.text,importInfo:{...summary,warnings:[...(Array.isArray(summary.warnings)?summary.warnings:[]),...conversion.warnings],converterWarningCount:conversion.warningCount,sourceFormat:extension.slice(1).toUpperCase(),converted:extension==='.dwg'}};
     }finally{if(custody){custody.finalizing=true;await custody.cleanup();}}
     // Reached only after success: cancellation during cleanup cannot replace an

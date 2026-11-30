@@ -6,7 +6,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { pathToFileURL, fileURLToPath } = require('node:url');
-const {parseNativeLaunchArguments,nativeDrawingPath,createNativeOpenQueue,validateOpenRequestPayload}=require('./open-files.cjs');
+const {parseNativeLaunchArguments,nativeDrawingPath,nativeOpenErrorRequest,createNativeOpenQueue,validateOpenRequestPayload}=require('./open-files.cjs');
 
 const APP_ROOT = path.resolve(__dirname, '..');
 const INDEX_PATH = path.join(APP_ROOT, 'index.html');
@@ -14,6 +14,8 @@ const INDEX_URL = pathToFileURL(INDEX_PATH).href;
 const MAX_TEXT_BYTES = 25 * 1024 * 1024;
 // Explicit test CLI only; ordinary launches retain the visible native window.
 const HIDDEN_TEST = process.argv.includes('--linecraft-test-hidden');
+// Explicit source-development opt-in only; packaged and ordinary launches stay unchanged.
+const BOUND_DOCUMENT_BRIDGE = !app.isPackaged && process.argv.includes('--linecraft-bound-documents');
 if(HIDDEN_TEST){
   // Harnesses override these fixed methods with owned file destinations. An
   // unstubbed test action must never display an operating-system dialog.
@@ -23,10 +25,11 @@ if(HIDDEN_TEST){
   dialog.showErrorBox=(title,message)=>console.error(`${title}: ${message}`);
 }
 const ACTIONS = new Set(['new', 'open', 'save', 'save-as', 'export-dxf', 'plot', 'publish', 'undo', 'redo', 'fit', 'about', 'close', 'copy', 'cut', 'paste', 'copy-base']);
+if (BOUND_DOCUMENT_BRIDGE) ACTIONS.add('recover-dxf-original');
 // Fixed main-authored MIME keys; renderer data can never name OS formats or files.
 const GEOMETRY_CLIPBOARD_MIME = 'electron application/osclipboard;format="application/x-linecraft-geometry+json"';
 const TEXT_EDIT_METHODS = new Map([['copy', 'copy'], ['cut', 'cut'], ['paste', 'paste'], ['select-all', 'selectAll'], ['undo', 'undo'], ['redo', 'redo']]);
-const CSP = "default-src 'self' file: data: blob:; script-src 'self' file:; worker-src 'self' file:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data: blob:; font-src 'self' file: data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'";
+const CSP = "default-src 'self' file: data: blob:; script-src 'self' file:; worker-src 'self' file:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data: blob:; font-src 'self' file: data:; connect-src 'none'; object-src 'none'; frame-src 'self'; base-uri 'none'; form-action 'none'";
 
 // Separate profiles make automated desktop tests isolated from normal application settings.
 const profileArgument = process.argv.find(argument => argument.startsWith('--user-data-dir='));
@@ -51,9 +54,11 @@ function installDevelopmentBinding(binding,owner){if(app.isPackaged)return;devel
 function developmentReply(binding=developmentBinding){return app.isPackaged?{}:{developmentBinding:binding};}
 let documentState = { dirty: false, name: 'Untitled drawing', text: '' };
 // Main-issued authority is private, detached from renderer metadata, and never
-// reset by renderer reload. The renderer/preload adoption route remains unwired.
+// reset by renderer reload. The preload route requires explicit development opt-in.
 let acceptedDocument = null, acceptedDocumentGeneration = 0, documentAdoptionPending = false, pendingDocumentAcquisition = null;
 let completedDocumentAcquisition = null, acquisitionResolutionChallenge = null;
+let releasedDocumentIntent = null, intentResolutionChallenge = null;
+let documentReloadWitness=null,completedDocumentResume=null,documentResumeChallenge=null;
 let corePromise = null;
 let developmentCoreVersion = null;
 let importerPromise = null;
@@ -240,7 +245,7 @@ async function normalizeClipboard(data) {
 }
 
 async function clipboardOperation(operation, errorMessage) {
-  if (acceptedDocument || documentAdoptionPending || pendingDocumentAcquisition) return documentAuthorityUnavailable();
+  if (BOUND_DOCUMENT_BRIDGE || acceptedDocument || documentAdoptionPending || pendingDocumentAcquisition) return documentAuthorityUnavailable();
   if (clipboardOperationBusy) return failure('Another clipboard operation is already in progress.');
   clipboardOperationBusy = true;
   try { return await operation(); }
@@ -313,9 +318,17 @@ function fileSystemCode(error) {
   const value = ownErrorValue(error, 'code');
   return typeof value === 'string' && FILE_SYSTEM_CODES.has(value) ? value : undefined;
 }
-function fileFailure(error, operation, stage) {
+function fileFailure(error, operation, stage, extension) {
   const diagnostic = {stage}, systemCode = fileSystemCode(error);
   if (systemCode) diagnostic.systemCode = systemCode;
+  if (operation==='import' && stage==='import' && extension==='.dxf' && ownErrorValue(error,'code')==='DXF_NO_EDITABLE_CONTENT') {
+    const nextStep = 'Choose another drawing.';
+    return {
+      ok:false,
+      error:`This DXF contains no supported model-space drawing geometry or paper layout content. The current drawing is still open. ${nextStep}`,
+      code:'FILE_IMPORT_NO_EDITABLE_CONTENT',operation,nextStep,diagnostic,
+    };
+  }
   const message = ownErrorValue(error, 'message');
   // Exact authored messages only: appended backend details are never reflected.
   if (message === 'A modeling, paper, plane or units helper changed. Restart launch-dev.cmd to refresh native validation; the drawing checkpoint is preserved.' ||
@@ -328,8 +341,9 @@ function fileFailure(error, operation, stage) {
 }
 
 async function fileOperation(operation, documentAdoption = false) {
-  if ((acceptedDocument || pendingDocumentAcquisition) && !documentAdoption) return documentAuthorityUnavailable();
+  if ((BOUND_DOCUMENT_BRIDGE || acceptedDocument || documentAdoptionPending || pendingDocumentAcquisition) && !documentAdoption) return documentAuthorityUnavailable();
   if (fileOperationBusy) return failure('Another file operation is already in progress.');
+  if(acceptedDocument)invalidateDocumentResume();
   fileOperationBusy = true;
   try { return await operation(); }
   catch (error) { return failure(error); }
@@ -434,18 +448,95 @@ async function adoptDocument(event,payload,acquisition=null) {
   } catch {return invalid();}
 }
 
+function invalidateDocumentResume() {
+  documentReloadWitness=null;completedDocumentResume=null;documentResumeChallenge=null;
+}
+function beginRendererLoad() {
+  rendererLoadEpoch++;rotateRecovery();nativeOpenQueue.rendererReset();
+}
+function resumeWitnessCurrent(event,witness,rebound=false) {
+  if(app.isPackaged||!trusted(event)||fileOperationBusy||clipboardOperationBusy||documentAdoptionPending||pendingDocumentAcquisition)return false;
+  if(rebound)return completedDocumentResume===witness&&currentRenderer(witness.owner)&&acceptedDocument===witness.accepted&&documentState===witness.state&&
+    developmentBinding===witness.developmentBinding&&sameDocumentAssociation(witness.association)&&nativeOpenQueue.reloadEpoch()===witness.queueEpoch;
+  return documentReloadWitness===witness&&rendererLoadEpoch===witness.owner.epoch+1&&acceptedDocument===witness.accepted&&documentState===witness.state&&
+    developmentBinding===witness.developmentBinding&&sameDocumentAssociation(witness.association)&&nativeOpenQueue.reloadEpoch()===witness.queueEpoch+1;
+}
+async function resumeDocument(event,payload) {
+  const refuse=()=>({ok:false,code:'DOCUMENT_RESUME_UNAVAILABLE',error:'The drawing session could not be acknowledged. Keep its checkpoint.'});
+  if(app.isPackaged||!trusted(event))return refuse();
+  try{
+    const schemas={prepare:['version','action','intent','binding','checkpoint','dirty'],inspect:['version','action','intent','token','binding','checkpoint'],confirm:['version','action','intent','token','binding','checkpoint','challenge'],acknowledge:['version','action','intent','token','binding','checkpoint','challenge']};
+    const action=Object.getOwnPropertyDescriptor(payload??{},'action')?.value;
+    if(!Object.hasOwn(schemas,action)||!exactDocumentRecord(payload,schemas[action])||payload.version!==1||!recoveryUUID(payload.intent)||!validDocumentBinding(payload.binding)||typeof payload.checkpoint!=='string')return refuse();
+    checkText(payload.checkpoint);
+    if(payload.action==='prepare'){
+      const accepted=acceptedDocument,state=documentState,association=documentAssociation(),owner=Object.freeze(rendererOwner(event)),binding=developmentBinding,queueEpoch=nativeOpenQueue.reloadEpoch();
+      const current=()=>trusted(event)&&currentRenderer(owner)&&acceptedDocument===accepted&&documentState===state&&developmentBinding===binding&&sameDocumentAssociation(association)&&
+        accepted&&currentRenderer(accepted.owner)&&sameDocumentBinding(accepted.binding,payload.binding)&&!pendingDocumentAcquisition&&!documentAdoptionPending&&!clipboardOperationBusy&&Number.isSafeInteger(owner.epoch)&&owner.epoch<Number.MAX_SAFE_INTEGER&&Number.isSafeInteger(queueEpoch)&&queueEpoch<Number.MAX_SAFE_INTEGER&&nativeOpenQueue.reloadEpoch()===queueEpoch;
+      if(!current()||fileOperationBusy||typeof payload.dirty!=='boolean'||payload.dirty!==state.dirty)return refuse();
+      const cp=JSON.parse(payload.checkpoint);
+      if(!exactDocumentRecord(cp,['version','developmentBinding','text','name','savedFingerprint','importedAwaitingSave','gridEnabled','snapEnabled','orthoEnabled','time','activeCommandCanceled'])||cp.version!==2||
+        cp.text!==accepted.text||cp.text!==state.text||cp.name!==state.name||typeof cp.savedFingerprint!=='string'||typeof cp.importedAwaitingSave!=='boolean'||cp.importedAwaitingSave&&!state.dirty||
+        cp.developmentBinding!==binding||(binding!==null&&!recoveryUUID(binding))||!['gridEnabled','snapEnabled','orthoEnabled'].every(key=>typeof cp[key]==='boolean')||
+        !Number.isFinite(cp.time)||cp.time<0||cp.activeCommandCanceled!==false)return refuse();
+      checkText(cp.savedFingerprint);
+      return await fileOperation(async()=>{
+        try{
+          await validateDrawing(cp.text);await validateDrawing(cp.savedFingerprint);
+          const {createEditor}=await loadCore(),restoredText=createEditor(JSON.parse(cp.text)).serialize();checkText(restoredText);
+          if(!current())return refuse();
+          const witness=Object.freeze({intent:payload.intent,token:randomUUID(),checkpoint:payload.checkpoint,restoredText,owner,accepted,state,association:Object.freeze(association),developmentBinding:binding,verified:recoveryVerified,queueEpoch});
+          if(!current())return refuse();documentReloadWitness=witness;
+          return{ok:true,token:witness.token};
+        }catch{return refuse();}
+      },true);
+    }
+    if(!recoveryUUID(payload.token))return refuse();
+    const rebound=Boolean(completedDocumentResume&&completedDocumentResume.intent===payload.intent&&completedDocumentResume.token===payload.token);
+    const entry=rebound?completedDocumentResume:documentReloadWitness;
+    if(!entry||entry.intent!==payload.intent||entry.token!==payload.token||entry.checkpoint!==payload.checkpoint||!sameDocumentBinding(rebound?entry.previousBinding:entry.accepted.binding,payload.binding)||!resumeWitnessCurrent(event,entry,rebound))return refuse();
+    if(payload.action==='inspect'){
+      const challenge=Object.freeze({token:randomUUID(),entry,rebound,owner:Object.freeze(rendererOwner(event))});
+      if(!resumeWitnessCurrent(event,entry,rebound))return refuse();documentResumeChallenge=challenge;
+      return{ok:true,challenge:challenge.token,phase:rebound?'rebound':'prepared'};
+    }
+    const challenge=documentResumeChallenge;
+    if(!challenge||!recoveryUUID(payload.challenge)||challenge.token!==payload.challenge||challenge.entry!==entry||challenge.rebound!==rebound||!currentRenderer(challenge.owner)||!resumeWitnessCurrent(event,entry,rebound))return refuse();
+    if(payload.action==='acknowledge')return rebound?{...entry.response,binding:{...entry.response.binding}}:refuse();
+    if(rebound||acceptedDocumentGeneration>=Number.MAX_SAFE_INTEGER)return refuse();
+    // Preallocate every fallible identity and receipt before the one authority transfer.
+    const binding=Object.freeze({format:'LinecraftDocumentBinding/1',generation:acceptedDocumentGeneration+1,token:randomUUID()}),nonce=randomUUID(),owner=Object.freeze(rendererOwner(event));
+    const accepted=Object.freeze({...entry.accepted,text:entry.restoredText,binding,owner}),state={...entry.state,text:entry.restoredText},association=Object.freeze({...entry.association,text:entry.restoredText});
+    const response=Object.freeze({ok:true,binding,developmentBinding:entry.developmentBinding,developmentTargetVerified:entry.verified});
+    const receipt=Object.freeze({...entry,owner,accepted,state,association,queueEpoch:entry.queueEpoch+1,previousBinding:entry.accepted.binding,response});
+    if(!resumeWitnessCurrent(event,entry,false))return refuse();
+    acceptedDocument=accepted;documentState=state;acceptedDocumentGeneration=binding.generation;recoveryNonce=nonce;recoveryConfirmation=null;recoveryVerified=entry.verified;
+    completedDocumentResume=receipt;documentReloadWitness=null;documentResumeChallenge=null;discardAuthorization=null;
+    return{...response,binding:{...binding}};
+  }catch{return refuse();}
+}
+
 function acquisitionFailure(code='DOCUMENT_ACQUISITION_INVALID') {
   return {ok:false,code,error:code==='DOCUMENT_GENERATION_STALE'?'The drawing changed before acquisition completed. Keep the current drawing open.':'The selected drawing could not be acquired. Keep the current drawing open.'};
 }
-async function readAcquisitionDrawing(destination) {
+async function readAcquisitionDrawing(destination, forBoundOpen=false) {
   const extension=path.extname(destination).toLowerCase(),imported=extension==='.dxf';
   if(!['.linecraft','.json','.dxf'].includes(extension)||!path.isAbsolute(destination))throw Error('Unsupported acquisition file.');
   const raw=await require('./open-files.cjs').readNativeDrawing(destination,{fs,maxBytes:imported?4194304:MAX_TEXT_BYTES,stable:true,preserveBOM:imported});
-  const native=imported?(await loadDrawingImporter()).prepareDXFNativeCustody(raw):JSON.parse(raw);
+  let native,projectionReport=null;
+  if(imported){
+    const importer=await loadDrawingImporter();
+    if(forBoundOpen)({native,projectionReport}=importer.prepareDXFForBoundOpen(raw));
+    else native=importer.prepareDXFNativeCustody(raw);
+  }else native=JSON.parse(raw);
   await validateDrawing(typeof native==='string'?native:JSON.stringify(native));
   const {createEditor}=await loadCore(),text=createEditor(native).serialize();
   checkText(text);
-  return Object.freeze({path:destination,raw,text,imported,name:safeName(imported?`${path.parse(destination).name}.linecraft`:path.basename(destination))});
+  return Object.freeze({path:destination,raw,text,imported,name:safeName(imported?`${path.parse(destination).name}.linecraft`:path.basename(destination)),
+    ...(projectionReport?{projectionReport}:{})});
+}
+function acquisitionDrawingView({text,name,imported,projectionReport}){
+  return {text,name,imported,...(projectionReport?{projectionReport}:{})};
 }
 function acquisitionCurrent(event,entry,adopted=false) {
   return trusted(event)&&pendingDocumentAcquisition===entry&&currentRenderer(entry.owner)&&
@@ -458,8 +549,10 @@ async function acquireDocument(event,payload) {
   if(!trusted(event))return acquisitionFailure();
   try{
     const action=Object.getOwnPropertyDescriptor(payload??{},'action')?.value;
-    const schemas={'inspect-finish':['version','action','ticket','binding'],'confirm-finish':['version','action','ticket','binding','challenge'],'retry-request':['version','action','id','expectedBinding'],'peek-request':['version','action','expectedBinding'],'dismiss-request':['version','action','id','expectedBinding','reason'],'prepare-request':['version','action','id','expectedBinding'],prepare:['version','action','expectedBinding'],'prepare-new':['version','action','expectedBinding'],adopt:['version','action','ticket','expectedBinding','text'],finish:['version','action','ticket','binding'],cancel:['version','action','ticket','binding']};
-    if(typeof action!=='string'||!Object.hasOwn(schemas,action)||!exactDocumentRecord(payload,schemas[action])||payload.version!==1)return acquisitionFailure();
+    const schemas={'inspect-intent':['version','action','intent','expectedBinding'],'confirm-intent':['version','action','intent','expectedBinding','challenge'],'release-intent':['version','action','intent','expectedBinding','challenge'],'inspect-finish':['version','action','ticket','binding'],'confirm-finish':['version','action','ticket','binding','challenge'],'retry-request':['version','action','id','expectedBinding'],'peek-request':['version','action','expectedBinding'],'dismiss-request':['version','action','id','expectedBinding','reason'],'prepare-request':['version','action','id','expectedBinding'],prepare:['version','action','expectedBinding'],'prepare-new':['version','action','expectedBinding'],adopt:['version','action','ticket','expectedBinding','text'],finish:['version','action','ticket','binding'],cancel:['version','action','ticket','binding']};
+    const intentPrepare=['prepare','prepare-new','prepare-request'].includes(action)&&Object.hasOwn(payload??{},'intent');
+    if(typeof action!=='string'||!Object.hasOwn(schemas,action)||!exactDocumentRecord(payload,[...schemas[action],...(intentPrepare?['intent']:[])])||payload.version!==1||(intentPrepare&&!recoveryUUID(payload.intent)))return acquisitionFailure();
+    if(['inspect-intent','confirm-intent','release-intent'].includes(action))return resolveAcquisitionIntent(event,payload);
     if(action==='inspect-finish'||action==='confirm-finish')return resolveAcquisitionFinish(event,payload);
     if(action==='peek-request'||action==='dismiss-request'||action==='retry-request'){
       const current=boundDocumentEntry(event,payload.expectedBinding);if(!current)return stale();
@@ -477,8 +570,10 @@ async function acquireDocument(event,payload) {
       if(pendingDocumentAcquisition||fileOperationBusy||clipboardOperationBusy||documentAdoptionPending)return acquisitionFailure('DXF_CUSTODY_BUSY');
       if(!sameDocumentBinding(acceptedDocument?.binding??null,payload.expectedBinding)||(acceptedDocument&&!currentRenderer(acceptedDocument.owner)))return stale();
       if((newDrawing&&!acceptedDocument)||(acceptedDocument&&documentState.dirty&&!discardAuthorized()))return acquisitionFailure();
-      const queueClaim=queued?nativeOpenQueue.claimHead(payload.id):null;
-      const entry=Object.freeze({phase:'reading',owner:Object.freeze(rendererOwner(event)),previous:acceptedDocument,state:documentState,association:documentAssociation(),developmentBinding,queueClaim});
+      if(intentPrepare&&(releasedDocumentIntent?.intent===payload.intent||completedDocumentAcquisition?.intent===payload.intent))return stale();
+      // Allocate the main ticket before the first chooser/read await. Correlation grants no path authority.
+      const ticket=randomUUID(),queueClaim=queued?nativeOpenQueue.claimHead(payload.id):null;
+      const entry=Object.freeze({phase:'reading',intent:intentPrepare?payload.intent:null,ticket,owner:Object.freeze(rendererOwner(event)),previous:acceptedDocument,state:documentState,association:documentAssociation(),developmentBinding,queueClaim});
       pendingDocumentAcquisition=entry;
       return await fileOperation(async()=>{
         try{
@@ -494,16 +589,27 @@ async function acquireDocument(event,payload) {
             const chosen=await dialog.showOpenDialog(mainWindow,{title:'Open preserved drawing',properties:['openFile'],filters:[{name:'Native drawing or preserved DXF',extensions:['linecraft','json','dxf']}]});
             if(!acquisitionCurrent(event,entry))return stale();
             if(chosen.canceled||!chosen.filePaths?.[0])return canceled();
-            candidate=await readAcquisitionDrawing(path.resolve(chosen.filePaths[0]));
+            candidate=await readAcquisitionDrawing(path.resolve(chosen.filePaths[0]),Boolean(entry.intent));
           }
           if(!acquisitionCurrent(event,entry))return stale();
-          const ticket=randomUUID();pendingDocumentAcquisition=Object.freeze({...entry,phase:'prepared',ticket,candidate});
-          return {ok:true,ticket,text:candidate.text,name:candidate.name,imported:candidate.imported};
-        }catch{
-          if(queueClaim&&acquisitionCurrent(event,entry)&&nativeOpenQueue.failClaim(queueClaim))return acquisitionFailure('DOCUMENT_REQUEST_ERROR');
+          pendingDocumentAcquisition=Object.freeze({...entry,phase:'prepared',candidate});
+          return {ok:true,ticket,...acquisitionDrawingView(candidate)};
+        }catch(error){
+          if(queueClaim&&acquisitionCurrent(event,entry)&&nativeOpenQueue.failClaim(queueClaim)){
+            if(queueClaim.code==='DOCUMENT_REQUEST_UNSUPPORTED_FORMAT')return {ok:false,code:queueClaim.code,id:queueClaim.id};
+            return acquisitionFailure('DOCUMENT_REQUEST_ERROR');
+          }
+          if(action==='prepare'&&entry.intent&&error?.code==='DXF_NO_EDITABLE_CONTENT'&&acquisitionCurrent(event,entry)){
+            discardAuthorization=null;
+            return {ok:false,code:'DOCUMENT_ACQUISITION_NO_EDITABLE_CONTENT',intent:entry.intent};
+          }
           return acquisitionFailure();
         }
-        finally{if(pendingDocumentAcquisition===entry){if(queueClaim)nativeOpenQueue.releaseClaim(queueClaim);pendingDocumentAcquisition=null;}}
+        finally{if(pendingDocumentAcquisition===entry){
+          const releasable=entry.intent&&acquisitionCurrent(event,entry),released=!queueClaim||nativeOpenQueue.releaseClaim(queueClaim);
+          if(releasable&&released)releasedDocumentIntent=Object.freeze({...entry,phase:'released',candidate:null});
+          pendingDocumentAcquisition=null;
+        }}
       },true);
     }
     if(!recoveryUUID(payload.ticket))return acquisitionFailure();
@@ -514,6 +620,7 @@ async function acquireDocument(event,payload) {
       if(payload.binding!==null&&!validDocumentBinding(payload.binding))return acquisitionFailure();
       if(!sameDocumentBinding(acceptedDocument?.binding??null,payload.binding)||!acquisitionCurrent(event,entry,entry.phase==='adopted'))return stale();
       if(entry.queueClaim&&!nativeOpenQueue.releaseClaim(entry.queueClaim))return stale();
+      if(entry.intent&&entry.phase==='prepared')releasedDocumentIntent=Object.freeze({...entry,phase:'released',candidate:null});
       pendingDocumentAcquisition=null;return {ok:true,changed:false};
     }
     if(action==='adopt'){
@@ -538,7 +645,7 @@ async function acquireDocument(event,payload) {
       const published={dirty:candidate.imported,name:candidate.name,text:entry.accepted.text};
       const response={ok:true,binding:{...entry.accepted.binding},name:candidate.name,imported:candidate.imported,...developmentReply(binding)};
       const association=Object.freeze({drawingPath:candidate.imported?null:candidate.path,importSaveName:candidate.imported?candidate.name:null,dirty:published.dirty,name:published.name,text:published.text});
-      const receipt=Object.freeze({ticket:entry.ticket,owner:entry.owner,accepted:entry.accepted,state:published,association,developmentBinding:app.isPackaged?developmentBinding:binding,requestId:entry.queueClaim?.id??null,response:Object.freeze({...response,binding:Object.freeze({...response.binding})})});
+      const receipt=Object.freeze({ticket:entry.ticket,intent:entry.intent,owner:entry.owner,accepted:entry.accepted,state:published,association,developmentBinding:app.isPackaged?developmentBinding:binding,requestId:entry.queueClaim?.id??null,response:Object.freeze({...response,binding:Object.freeze({...response.binding})})});
       if(!acquisitionCurrent(event,entry,true))return stale();
       if(entry.queueClaim&&!nativeOpenQueue.consumeClaim(entry.queueClaim))return stale();
       drawingPath=candidate.imported?null:candidate.path;importSaveName=candidate.imported?candidate.name:null;
@@ -553,6 +660,41 @@ async function acquireDocument(event,payload) {
       }catch{return acquisitionFailure();}
     },true);
   }catch{return acquisitionFailure();}
+}
+
+function acquisitionIntentCurrent(event,entry) {
+  if(!entry||!trusted(event)||!currentRenderer(entry.owner)||fileOperationBusy||clipboardOperationBusy||documentAdoptionPending)return false;
+  if(entry.phase!=='released')return acquisitionCurrent(event,entry,entry.phase==='adopted');
+  return releasedDocumentIntent===entry&&!pendingDocumentAcquisition&&acceptedDocument===entry.previous&&documentState===entry.state&&
+    developmentBinding===entry.developmentBinding&&sameDocumentAssociation(entry.association)&&
+    (!entry.queueClaim||nativeOpenQueue.releasedClaimCurrent(entry.queueClaim));
+}
+function resolveAcquisitionIntent(event,payload) {
+  const refuse=()=>acquisitionFailure('DOCUMENT_GENERATION_STALE');
+  try{
+    const entry=pendingDocumentAcquisition?.intent===payload.intent?pendingDocumentAcquisition:releasedDocumentIntent?.intent===payload.intent?releasedDocumentIntent:null;
+    if(!recoveryUUID(payload.intent)||(payload.expectedBinding!==null&&!validDocumentBinding(payload.expectedBinding))||!entry||
+      !sameDocumentBinding(entry.previous?.binding??null,payload.expectedBinding)||!['prepared','adopted','released'].includes(entry.phase)||!acquisitionIntentCurrent(event,entry))return refuse();
+    if(payload.action==='inspect-intent'){
+      const challenge=Object.freeze({token:randomUUID(),entry,owner:Object.freeze(rendererOwner(event))});
+      if(!acquisitionIntentCurrent(event,entry))return refuse();intentResolutionChallenge=challenge;
+      return{ok:true,challenge:challenge.token};
+    }
+    const challenge=intentResolutionChallenge;
+    if(!recoveryUUID(payload.challenge)||!challenge||challenge.token!==payload.challenge||challenge.entry!==entry||!currentRenderer(challenge.owner)||!acquisitionIntentCurrent(event,entry))return refuse();
+    if(payload.action==='release-intent'){
+      if(!['prepared','released'].includes(entry.phase))return refuse();
+      if(entry.phase==='prepared'){
+        // Preallocate the repeatable receipt before releasing the queue claim.
+        const released=Object.freeze({...entry,phase:'released',candidate:null});
+        if(!acquisitionIntentCurrent(event,entry)||(entry.queueClaim&&!nativeOpenQueue.releaseClaim(entry.queueClaim)))return refuse();
+        pendingDocumentAcquisition=null;releasedDocumentIntent=released;intentResolutionChallenge=null;
+      }
+      return{ok:true,phase:'released'};
+    }
+    return{ok:true,phase:entry.phase,ticket:entry.ticket,candidate:entry.phase==='released'?null:acquisitionDrawingView(entry.candidate),
+      binding:entry.phase==='adopted'?{...entry.accepted.binding}:null};
+  }catch{return refuse();}
 }
 
 function resolveAcquisitionFinish(event,payload) {
@@ -706,13 +848,231 @@ async function recoverBoundOriginal(event,payload) {
   }catch{return originalRecoveryFailure();}
 }
 
+function boundClipboardFailure(writeState='not-written',stale=false,reading=false) {
+  return {ok:false,code:stale?'DOCUMENT_GENERATION_STALE':reading?'DOCUMENT_CLIPBOARD_NOT_READ':writeState==='not-written'?'DOCUMENT_CLIPBOARD_NOT_WRITTEN':'DOCUMENT_CLIPBOARD_UNACKNOWLEDGED',writeState,error:reading?'Clipboard geometry could not be safely read.':writeState==='not-written'?'Geometry was not written to the clipboard.':'Clipboard publication could not be acknowledged. Keep the source geometry.'};
+}
+async function readBoundClipboard(entry,verifyText=false) {
+  const check=()=>{if(!entry.current())throw Error('Clipboard owner changed.');};
+  check();const items=await clipboard.read();check();
+  if(!Array.isArray(items)||items.length>64)throw Error('Invalid clipboard representations.');
+  const item=items.find(item=>Array.isArray(item.types)&&item.types.includes(GEOMETRY_CLIPBOARD_MIME));
+  if(!item)throw Error('No native geometry representation.');
+  const read=async type=>{check();const blob=await item.getType(type);check();if(!(blob instanceof Blob)||blob.size>MAX_TEXT_BYTES)throw Error('Invalid clipboard size.');const bytes=await blob.arrayBuffer();check();return new TextDecoder('utf-8',{fatal:true}).decode(bytes).replace(/\0+$/,'');};
+  const text=await read(GEOMETRY_CLIPBOARD_MIME);check();
+  if(verifyText){if(!item.types.includes('text/plain')||await read('text/plain')!==text)throw Error('Clipboard representations differ.');check();}
+  return text;
+}
+async function boundGeometryClipboard(event,payload,reading=false) {
+  if(!trusted(event))return boundClipboardFailure('not-written',false,reading);
+  try{
+    if(!exactDocumentRecord(payload,reading?['version','binding']:['version','binding','ids','base'])||payload.version!==1)return boundClipboardFailure('not-written',false,reading);
+    const entry=boundDocumentEntry(event,payload.binding);if(!entry)return boundClipboardFailure('not-written',true,reading);
+    if(fileOperationBusy||clipboardOperationBusy||documentAdoptionPending||pendingDocumentAcquisition)return boundClipboardFailure('not-written',false,reading);
+    let attempted=false;clipboardOperationBusy=true;invalidateDocumentResume();
+    const fail=()=>boundClipboardFailure(attempted?'uncertain':'not-written',!entry.current(),reading);
+    const check=()=>{if(!entry.current())throw Error('Clipboard owner changed.');};
+    try{
+      check();const {createEditor}=await loadCore();check();const native=createEditor(JSON.parse(entry.accepted.text));
+      if(native.getDXFCustodyStatus())return fail();
+      if(reading){
+        const text=await readBoundClipboard(entry);check();const normalized=await normalizeClipboard(text);check();
+        return {ok:true,binding:{...entry.accepted.binding},data:normalized.data};
+      }
+      const ids=payload.ids,base=payload.base;
+      if(!Array.isArray(ids)||ids.length<1||ids.length>100000||ids.some(id=>typeof id!=='string'||!id.length||id.length>255)||new Set(ids).size!==ids.length)return fail();
+      if(base!==null&&(!exactDocumentRecord(base,Object.hasOwn(base??{},'z')?['x','y','z']:['x','y'])||Object.values(base).some(value=>!Number.isFinite(value))))return fail();
+      if(!native.select(ids).ok||native.state.selectionIds.length!==ids.length||ids.some(id=>!native.state.selectionIds.includes(id))||!native.copySelection(base).ok)return fail();
+      const normalized=await normalizeClipboard(native.getClipboard());check();
+      const reply={ok:true,binding:{...entry.accepted.binding},data:normalized.data},item=new ClipboardItem({[GEOMETRY_CLIPBOARD_MIME]:normalized.text,'text/plain':normalized.text});
+      check();attempted=true;await clipboard.write([item]);check();
+      const verification=await readBoundClipboard(entry,true);check();if(verification!==normalized.text)throw Error('Clipboard readback mismatch.');
+      return reply;
+    }catch{return fail();}
+    finally{clipboardOperationBusy=false;}
+  }catch{return boundClipboardFailure('not-written',false,reading);}
+}
+
+function authorizeFocusedTextHistory(event,payload) {
+  const fail=(stale=false)=>({ok:false,code:stale?'DOCUMENT_GENERATION_STALE':'DOCUMENT_TEXT_HISTORY_NOT_DISPATCHED',writeState:'not-written',error:'Text history authorization refused. Keep the current field.'});
+  if(!trusted(event))return fail();
+  try{
+    if(!exactDocumentRecord(payload,['version','binding','action'])||payload.version!==1||!['undo','redo'].includes(payload.action))return fail();
+    const entry=boundDocumentEntry(event,payload.binding);
+    if(!entry||!entry.current())return fail(true);
+    if(fileOperationBusy||clipboardOperationBusy||documentAdoptionPending||pendingDocumentAcquisition)return fail();
+    invalidateDocumentResume();
+    return {ok:true,binding:{...entry.accepted.binding},action:payload.action};
+  }catch{return fail();}
+}
+
+async function boundFocusedText(event,payload) {
+  const fail=(writeState='not-written',stale=false)=>({ok:false,code:stale?'DOCUMENT_GENERATION_STALE':writeState==='not-written'?'DOCUMENT_TEXT_NOT_DISPATCHED':'DOCUMENT_TEXT_UNACKNOWLEDGED',writeState,error:'Text clipboard access could not be safely acknowledged. Keep the current field.'});
+  if(!trusted(event))return fail();
+  try{
+    if(!exactDocumentRecord(payload,['version','binding','action','text'])||payload.version!==1||!['copy','cut','paste'].includes(payload.action)||typeof payload.text!=='string'||Buffer.byteLength(payload.text,'utf8')>1048576||Buffer.from(payload.text,'utf8').toString('utf8')!==payload.text)return fail();
+    if(payload.action==='paste'?payload.text!=='':payload.text==='')return fail();
+    const entry=boundDocumentEntry(event,payload.binding);if(!entry)return fail('not-written',true);
+    if(fileOperationBusy||clipboardOperationBusy||documentAdoptionPending||pendingDocumentAcquisition)return fail();
+    let attempted=false;clipboardOperationBusy=true;invalidateDocumentResume();
+    const check=()=>{if(!entry.current())throw Error('Text clipboard owner changed.');};
+    const read=async()=>{
+      check();const items=await clipboard.read();check();
+      if(!Array.isArray(items)||items.length>64)throw Error('Invalid text clipboard items.');
+      const item=items.find(value=>Array.isArray(value.types)&&value.types.includes('text/plain'));
+      if(!item)return '';
+      const blob=await item.getType('text/plain');check();if(!(blob instanceof Blob)||blob.size>1048576)throw Error('Invalid text clipboard size.');
+      const bytes=await blob.arrayBuffer();check();return new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
+    };
+    try{
+      check();let text;
+      if(payload.action==='paste')text=await read();
+      else{const item=new ClipboardItem({'text/plain':payload.text});check();attempted=true;await clipboard.write([item]);check();text=await read();if(text!==payload.text)throw Error('Text clipboard readback differs.');}
+      check();return {ok:true,binding:{...entry.accepted.binding},action:payload.action,text,writeState:attempted?'written':'not-written'};
+    }catch{return fail(attempted?'uncertain':'not-written',!entry.current());}
+    finally{clipboardOperationBusy=false;}
+  }catch{return fail();}
+}
+
+async function exportBoundStructuralRequest(event,payload){
+  let attempted=false;
+  const fail=(stale=false)=>({ok:false,code:stale?'DOCUMENT_GENERATION_STALE':attempted?'DOCUMENT_STRUCTURAL_UNACKNOWLEDGED':'DOCUMENT_STRUCTURAL_NOT_WRITTEN',writeState:attempted?'uncertain':'not-written',error:attempted?'Structural JSON publication could not be acknowledged. Check the selected output before trying again.':'No structural JSON was published. Keep the current drawing and structural inputs.'});
+  if(!trusted(event))return fail();
+  try{
+    if(!exactDocumentRecord(payload,['version','binding','options'])||payload.version!==1)return fail();
+    const entry=boundDocumentEntry(event,payload.binding);if(!entry)return fail(true);
+    if(fileOperationBusy||clipboardOperationBusy||documentAdoptionPending||pendingDocumentAcquisition)return fail();
+    const json=JSON.stringify(payload.options);if(typeof json!=='string'||Buffer.byteLength(json,'utf8')>2*1024*1024)return fail();const options=JSON.parse(json);
+    return await fileOperation(async()=>{
+      const check=()=>{if(!entry.current())throw Error('Structural export owner changed.');};
+      try{
+        check();const {createEditor}=await loadCore();check();if(createEditor(JSON.parse(entry.accepted.text)).getDXFCustodyStatus())return fail();
+        const service=await loadStructuralService();check();
+        const result=await service.exportBoundRequest({text:entry.accepted.text,options},{checkCurrent:check,beforePublish:()=>{check();attempted=true;}});check();
+        if(result?.exists===true){attempted=false;return fail();}
+        if(result?.canceled&&!attempted)return{ok:false,canceled:true,binding:{...entry.accepted.binding},writeState:'not-written'};
+        if(result?.ok!==true||!attempted)return fail();
+        return{ok:true,binding:{...entry.accepted.binding},name:safeName(result.name),record:result.record,writeState:'written'};
+      }catch{return fail(!entry.current());}
+    },true);
+  }catch{return fail();}
+}
+
+async function importBoundStructuralResult(event,payload){
+  const fail=(stale=false)=>({ok:false,code:stale?'DOCUMENT_GENERATION_STALE':'DOCUMENT_STRUCTURAL_NOT_IMPORTED',error:'The structural result was not imported. Keep the current drawing and structural inputs.'});
+  if(!trusted(event))return fail();
+  try{
+    if(!exactDocumentRecord(payload,['version','binding','exportRecord'])||payload.version!==1)return fail();
+    const entry=boundDocumentEntry(event,payload.binding);if(!entry)return fail(true);
+    if(fileOperationBusy||clipboardOperationBusy||documentAdoptionPending||pendingDocumentAcquisition)return fail();
+    const json=JSON.stringify(payload.exportRecord);if(typeof json!=='string'||Buffer.byteLength(json,'utf8')>2*1024*1024)return fail();const exportRecord=JSON.parse(json);
+    return await fileOperation(async()=>{
+      const check=()=>{if(!entry.current())throw Error('Structural result owner changed.');};
+      try{
+        check();const {createEditor}=await loadCore();check();if(createEditor(JSON.parse(entry.accepted.text)).getDXFCustodyStatus())return fail();
+        const service=await loadStructuralService();check();
+        const result=await service.importResult({text:entry.accepted.text,exportRecord},{checkCurrent:check});check();
+        if(result?.canceled)return{ok:false,canceled:true,binding:{...entry.accepted.binding}};
+        if(result?.ok!==true)return fail();
+        return{ok:true,binding:{...entry.accepted.binding},name:safeName(result.name),record:result.record};
+      }catch{return fail(!entry.current());}
+    },true);
+  }catch{return fail();}
+}
+
+async function loadBoundStructuralRequest(event,payload){
+  const fail=(stale=false)=>({ok:false,code:stale?'DOCUMENT_GENERATION_STALE':'DOCUMENT_STRUCTURAL_NOT_LOADED',error:'The structural request was not loaded. Keep the current drawing and structural inputs.'});
+  if(!trusted(event))return fail();
+  try{
+    if(!exactDocumentRecord(payload,['version','binding'])||payload.version!==1)return fail();
+    const entry=boundDocumentEntry(event,payload.binding);if(!entry)return fail(true);
+    if(fileOperationBusy||clipboardOperationBusy||documentAdoptionPending||pendingDocumentAcquisition)return fail();
+    return await fileOperation(async()=>{
+      const check=()=>{if(!entry.current())throw Error('Structural request owner changed.');};
+      try{
+        check();const {createEditor}=await loadCore();check();if(createEditor(JSON.parse(entry.accepted.text)).getDXFCustodyStatus())return fail();
+        const service=await loadStructuralService();check();
+        const result=await service.loadRequest({text:entry.accepted.text},{checkCurrent:check});check();
+        if(result?.canceled)return{ok:false,canceled:true,binding:{...entry.accepted.binding}};
+        if(result?.ok!==true)return fail();
+        return{ok:true,binding:{...entry.accepted.binding},name:safeName(result.name),record:result.record};
+      }catch{return fail(!entry.current());}
+    },true);
+  }catch{return fail();}
+}
+
+function boundPDFFailure(writeState='not-written',stale=false) {
+  return {ok:false,code:stale?'DOCUMENT_GENERATION_STALE':writeState==='not-written'?'DOCUMENT_PDF_NOT_WRITTEN':'DOCUMENT_PDF_UNACKNOWLEDGED',writeState,error:writeState==='not-written'?'No PDF was published. Keep the drawing open and check its current state.':'PDF publication could not be acknowledged. Keep the drawing open and check the chosen output.'};
+}
+async function outputBoundPDF(event,payload,publish=false) {
+  if(!trusted(event))return boundPDFFailure();
+  try{
+    if(!exactDocumentRecord(payload,['version','binding','options'])||payload.version!==1)return boundPDFFailure();
+    const entry=boundDocumentEntry(event,payload.binding);if(!entry)return boundPDFFailure('not-written',true);
+    if(fileOperationBusy||clipboardOperationBusy||documentAdoptionPending||pendingDocumentAcquisition)return boundPDFFailure();
+    return await fileOperation(async()=>{
+      let attempted=false,written=false;
+      const fail=()=>boundPDFFailure(written?'written':attempted?'uncertain':'not-written',!entry.current());
+      const check=()=>{if(!entry.current())throw Error('PDF document ownership changed.');};
+      const guard=Object.freeze({check,title:entry.state.name,beforeRename:()=>{check();attempted=true;},written:()=>{written=true;}});
+      try{
+        check();const service=await loadPlotService();check();
+        const result=publish?await service.publishPDF({options:payload.options},guard):await service.plotPDF({text:entry.accepted.text,options:payload.options},guard);
+        check();if(result?.canceled&&!attempted&&!written)return canceled();
+        if(!result?.ok||!written||typeof result.name!=='string'||!Number.isSafeInteger(result.pages)||result.pages<1||result.pages>32)return fail();
+        const warnings=Array.isArray(result.warnings)?result.warnings.map(value=>String(value)):[];
+        if(warnings.length>64||warnings.some(value=>value.length>2048))return fail();
+        return {ok:true,binding:{...entry.accepted.binding},name:safeName(result.name),pages:result.pages,warnings};
+      }catch{return fail();}
+    },true);
+  }catch{return boundPDFFailure();}
+}
+
+async function chooseBoundImageResource(event,payload) {
+ const failure=(stale=false)=>({ok:false,code:stale?'DOCUMENT_GENERATION_STALE':'DOCUMENT_IMAGE_NOT_RESOLVED',error:'The image was not resolved. Keep the current drawing and try again after checking its state.'});
+ if(!trusted(event))return failure();
+ try{
+  if(!exactDocumentRecord(payload,['version','binding','resourceId'])||payload.version!==1)return failure();
+  const resources=require('./drawing-resources.cjs'),id=resources.validateChooseImagePayload({resourceId:payload.resourceId}),entry=boundDocumentEntry(event,payload.binding);
+  if(!entry)return failure(true);
+  if(fileOperationBusy||clipboardOperationBusy||documentAdoptionPending||pendingDocumentAcquisition)return failure();
+  return await fileOperation(async()=>{
+   const check=()=>{if(!entry.current())throw Error('Image resource ownership changed.');};
+   try{
+    check();const {createEditor}=await loadCore();check();const native=createEditor(JSON.parse(entry.accepted.text));
+    if(native.getDXFCustodyStatus())return failure();
+    const existing=native.state.imageResources.find(row=>row.id===id);if(!existing)return failure();
+    check();const chosen=await dialog.showOpenDialog(mainWindow,{title:'Resolve drawing image',properties:['openFile'],filters:[{name:'Raster image',extensions:['png','jpg','jpeg']}]});check();
+    if(chosen.canceled)return{ok:false,canceled:true,binding:{...entry.accepted.binding}};
+    if(!Array.isArray(chosen.filePaths)||chosen.filePaths.length!==1)return failure();
+    const resource=await resources.readBoundImageResource(chosen.filePaths[0],existing,{fs,checkCurrent:check});check();
+    const {id:resourceId,name,...patch}=resource;
+    if(resourceId!==id||name!==existing.name||!native.updateImageResource(id,patch).ok)return failure();
+    const text=checkText(native.serialize());resources.validateEmbeddedImages(JSON.parse(text));
+    check();await validateDrawing(text);check();
+    return{ok:true,binding:{...entry.accepted.binding},resource};
+   }catch{return failure(!entry.current());}
+  },true);
+ }catch{return failure();}
+}
+
 function registerIPC() {
+  ipcMain.handle('linecraft:document-structural-request-export',(event,payload)=>exportBoundStructuralRequest(event,payload));
+  ipcMain.handle('linecraft:document-structural-result-import',(event,payload)=>importBoundStructuralResult(event,payload));
+  ipcMain.handle('linecraft:document-structural-request-load',(event,payload)=>loadBoundStructuralRequest(event,payload));
+  ipcMain.handle('linecraft:document-text-history',(event,payload)=>authorizeFocusedTextHistory(event,payload));
+  ipcMain.handle('linecraft:document-text-clipboard',(event,payload)=>boundFocusedText(event,payload));
+  ipcMain.handle('linecraft:document-image-resource-choose',chooseBoundImageResource);
+  ipcMain.handle('linecraft:document-clipboard-write',(event,payload)=>boundGeometryClipboard(event,payload));
+  ipcMain.handle('linecraft:document-clipboard-read',(event,payload)=>boundGeometryClipboard(event,payload,true));
+  ipcMain.handle('linecraft:document-plot-pdf',(event,payload)=>outputBoundPDF(event,payload));
+  ipcMain.handle('linecraft:document-publish-pdf',(event,payload)=>outputBoundPDF(event,payload,true));
   ipcMain.handle('linecraft:recover-dxf-original',recoverBoundOriginal);
   ipcMain.handle('linecraft:document-save',saveBoundDocument);
   ipcMain.handle('linecraft:document-confirm-discard',confirmBoundDiscard);
   ipcMain.handle('linecraft:document-close',closeBoundDocument);
   ipcMain.handle('linecraft:document-adopt',(event,payload)=>adoptDocument(event,payload));
   ipcMain.handle('linecraft:document-acquire',acquireDocument);
+  ipcMain.handle('linecraft:document-resume',resumeDocument);
   if(!app.isPackaged)ipcMain.handle('linecraft:development-recovery',(event,payload)=>{
     if(!trusted(event))return failure('Untrusted recovery request.');
     if(acceptedDocument || documentAdoptionPending || pendingDocumentAcquisition)return documentAuthorityUnavailable();
@@ -730,7 +1090,7 @@ function registerIPC() {
   });
   ipcMain.handle('linecraft:open-request',(event,payload)=>{
     if(!trusted(event))return failure('Untrusted native open request.');
-    if(acceptedDocument || documentAdoptionPending || pendingDocumentAcquisition)return documentAuthorityUnavailable();
+    if(BOUND_DOCUMENT_BRIDGE || acceptedDocument || documentAdoptionPending || pendingDocumentAcquisition)return documentAuthorityUnavailable();
     try{
       const request=validateOpenRequestPayload(payload);
       if(request.action==='peek')return nativeOpenQueue.peek();
@@ -793,7 +1153,7 @@ function registerIPC() {
 
   ipcMain.handle('linecraft:text-edit', (event, action) => {
     if (!trusted(event)) return failure('Untrusted text editing request.');
-    if (acceptedDocument || documentAdoptionPending || pendingDocumentAcquisition) return documentAuthorityUnavailable();
+    if (BOUND_DOCUMENT_BRIDGE || acceptedDocument || documentAdoptionPending || pendingDocumentAcquisition) return documentAuthorityUnavailable();
     const method = typeof action === 'string' ? TEXT_EDIT_METHODS.get(action) : null;
     if (!method) return failure('Unknown text editing action.');
     try {mainWindow.webContents[method](); return {ok: true};}
@@ -824,7 +1184,7 @@ function registerIPC() {
     if (!trusted(event)) return failure('Untrusted file request.');
     const owner=rendererOwner(event);
     return fileOperation(async () => {
-      let operation = 'open', stage = 'dialog';
+      let operation = 'open', stage = 'dialog', extension;
       try {
       const chosen = await dialog.showOpenDialog(mainWindow, {
         title: 'Open drawing', properties: ['openFile'],
@@ -832,7 +1192,8 @@ function registerIPC() {
       });
       if (chosen.canceled || !chosen.filePaths[0]) return canceled();
       const destination = path.resolve(chosen.filePaths[0]);
-      if(['.dwg','.dxf'].includes(path.extname(destination).toLowerCase())){
+      extension = path.extname(destination).toLowerCase();
+      if(['.dwg','.dxf'].includes(extension)){
         operation = 'import'; stage = 'import';
         const imported=await importExchangeDrawing(destination);
         stage = 'finalize';
@@ -860,7 +1221,7 @@ function registerIPC() {
       documentState = { dirty: false, name: path.basename(destination), text };
       updateTitle();
       return { ok: true, text, name: path.basename(destination),...developmentReply(acceptedBinding) };
-      } catch (error) { return fileFailure(error, operation, stage); }
+      } catch (error) { return fileFailure(error, operation, stage, extension); }
     });
   });
 
@@ -925,7 +1286,7 @@ function registerIPC() {
 
   ipcMain.handle('linecraft:confirm-discard', async (event, name) => {
     if (!trusted(event)) return 'cancel';
-    if (acceptedDocument || documentAdoptionPending || pendingDocumentAcquisition) return 'cancel';
+    if (BOUND_DOCUMENT_BRIDGE || acceptedDocument || documentAdoptionPending || pendingDocumentAcquisition) return 'cancel';
     const before=documentAssociation();discardAuthorization=null;
     try {
       const choice = await dialog.showMessageBox(mainWindow, {
@@ -935,7 +1296,7 @@ function registerIPC() {
         buttons: ['Save', 'Discard', 'Cancel'], defaultId: 0, cancelId: 2, noLink: true,
       });
       const decision=['save', 'discard', 'cancel'][choice.response] ?? 'cancel';
-      if(acceptedDocument || documentAdoptionPending || pendingDocumentAcquisition)return 'cancel';
+      if(BOUND_DOCUMENT_BRIDGE || acceptedDocument || documentAdoptionPending || pendingDocumentAcquisition)return 'cancel';
       if(decision==='discard'&&sameDocumentAssociation(before))discardAuthorization=before;
       return decision;
     } catch { return 'cancel'; }
@@ -951,6 +1312,7 @@ function registerIPC() {
 
   ipcMain.on('linecraft:document-state', (event, value) => {
     if (!trusted(event)) return;
+    if (BOUND_DOCUMENT_BRIDGE && !acceptedDocument) return;
     try {
       const keys=acceptedDocument?['dirty','name','text','binding']:['dirty','name','text',...['developmentRecovery','developmentBinding'].filter(key=>Object.prototype.hasOwnProperty.call(value||{},key))];
       // Legacy ordinary metadata stays compatible, but cannot introduce custody
@@ -969,7 +1331,7 @@ function registerIPC() {
 
   ipcMain.on('linecraft:allow-close', event => {
     if (!trusted(event)) return;
-    if (acceptedDocument || documentAdoptionPending || pendingDocumentAcquisition) return;
+    if (BOUND_DOCUMENT_BRIDGE || acceptedDocument || documentAdoptionPending || pendingDocumentAcquisition) return;
     allowWindowClose = true;
     mainWindow.close();
   });
@@ -1015,6 +1377,7 @@ function installMenu() {
       action('&New drawing', 'new', 'CmdOrCtrl+N'), action('&Open…', 'open', 'CmdOrCtrl+O'),
       { type: 'separator' }, action('&Save', 'save', 'CmdOrCtrl+S'), action('Save &As…', 'save-as', 'CmdOrCtrl+Shift+S'),
       action('&Export DXF…', 'export-dxf'), action('&Plot to PDF…','plot','CmdOrCtrl+P'),
+      ...(BOUND_DOCUMENT_BRIDGE ? [action('Recover original &DXF…', 'recover-dxf-original')] : []),
       action('P&ublish combined PDF…','publish'), { type: 'separator' }, action('E&xit', 'close', 'Alt+F4'),
     ] },
     { label: '&Edit', submenu: [
@@ -1038,7 +1401,7 @@ function createWindow() {
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false,
       sandbox: true, webSecurity: true, allowRunningInsecureContent: false, devTools: !app.isPackaged,
-      additionalArguments: app.isPackaged ? [] : ['--linecraft-development'],
+      additionalArguments: app.isPackaged ? [] : ['--linecraft-development', ...(BOUND_DOCUMENT_BRIDGE ? ['--linecraft-bound-documents'] : [])],
       backgroundThrottling: !HIDDEN_TEST,
       focusOnNavigation: !HIDDEN_TEST,
       // Hidden regression windows still produce current compositor frames.
@@ -1047,7 +1410,7 @@ function createWindow() {
     },
   });
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  mainWindow.webContents.on('did-start-loading',()=>{rendererLoadEpoch++;rotateRecovery();nativeOpenQueue.rendererReset();});
+  mainWindow.webContents.on('did-start-navigation',(details)=>{if(details.isMainFrame&&!details.isSameDocument)beginRendererLoad();});
   mainWindow.webContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown' || (!input.control && !input.meta) || input.alt) return;
     const key = String(input.key).toLowerCase();
@@ -1103,7 +1466,7 @@ if(typeof app.requestSingleInstanceLock==='function'){
       if(!HIDDEN_TEST&&mainWindow&&!mainWindow.isDestroyed()){if(mainWindow.isMinimized())mainWindow.restore();if(!mainWindow.isVisible())mainWindow.show();mainWindow.focus();}
     });
     app.on('open-file',(event,filename)=>{
-      event.preventDefault();try{const destination=nativeDrawingPath(filename,process.cwd());nativeOpenQueue.enqueueRequests([{kind:'file',path:destination}]);}catch(error){nativeOpenQueue.enqueueRequests([{kind:'error',name:'Open drawing',error:error.message}]);}
+      event.preventDefault();try{const destination=nativeDrawingPath(filename,process.cwd());nativeOpenQueue.enqueueRequests([{kind:'file',path:destination}]);}catch(error){nativeOpenQueue.enqueueRequests([nativeOpenErrorRequest(error)]);}
     });
   }else app.quit();
 }else if(process.versions.electron)throw Error('Electron single-instance support is required.');

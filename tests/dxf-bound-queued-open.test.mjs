@@ -5,12 +5,15 @@ import path from 'node:path';
 import vm from 'node:vm';
 import {createRequire} from 'node:module';
 import {root,core,mainHarness,rendererHarness,ordinary,literal,clone,plain,latch,entered,line,editorSnapshot} from './dxf-renderer-harness.mjs';
-const {createNativeOpenQueue}=createRequire(import.meta.url)('../desktop/open-files.cjs');
+const {createNativeOpenQueue,parseNativeLaunchArguments}=createRequire(import.meta.url)('../desktop/open-files.cjs');
 let folder;test.before(async()=>{folder=await fs.mkdtemp(path.join(root,'work','bound-queue-'));});
-async function fixture({dirty=false,custody=false,second=false,packaged=true,initialCustody=true}={}){
+async function fixture({dirty=false,custody=false,second=false,packaged=true,initialCustody=true,launchPath=null}={}){
   const filename=path.join(folder,`${crypto.randomUUID()}.linecraft`),text=custody?core.createEditor(literal).serialize():ordinary();await fs.writeFile(filename,text);
   const h=mainHarness({fsAdapter:fs,packaged,userData:folder,queueFactory:options=>createNativeOpenQueue({...options,fs})});
-  const q=vm.runInContext('nativeOpenQueue',h.context);q.enqueueRequests([{kind:'file',path:filename}]);const id=q.peek().request.id;
+  const q=vm.runInContext('nativeOpenQueue',h.context);
+  const requests=launchPath===null?[{kind:'file',path:filename}]:
+    parseNativeLaunchArguments(['Linecraft.exe',launchPath,filename],{cwd:folder}).requests;
+  q.enqueueRequests(requests);const id=q.peek().request.id;
   let secondFile=null;if(second){secondFile=path.join(folder,`${crypto.randomUUID()}.linecraft`);await fs.writeFile(secondFile,ordinary());q.enqueueRequests([{kind:'file',path:secondFile}]);}
   const accepted=await h.adopt(core.createEditor(initialCustody?literal:{}).serialize());assert.equal(accepted.ok,true);
   const r=rendererHarness({editor:core.createEditor(initialCustody?literal:{}),binding:null,desktop:{adoptDocument:p=>h.invoke('linecraft:document-adopt',p).then(clone),acquireDocument:p=>h.invoke('linecraft:document-acquire',p).then(clone),saveBoundDocument:p=>h.invoke('linecraft:document-save',p).then(clone),confirmBoundDiscard:p=>h.invoke('linecraft:document-confirm-discard',p).then(clone),setDocumentState:p=>h.sendState(p),openRequest:()=>assert.fail('Bound pump cannot use legacy open request')}});
@@ -50,6 +53,59 @@ test('busy draft defers before queue claim or cleanup',async()=>{
 });
 test('known terminal parse error is acknowledged and dismissed without changing current drawing',async()=>{
   const {r,q,filename,snapshot}=await fixture();await fs.writeFile(filename,'bad');const before=editorSnapshot(r.context.editor),main=snapshot();await r.context.pumpFileOpen();assert.equal(q.peek().request,null);assert.equal(r.context.fileOpenState.lastResult.status,'error');assert.deepEqual(editorSnapshot(r.context.editor),before);assert.deepEqual(snapshot(),main);
+});
+test('an acknowledged Explorer format rejection directs the user to in-app Open',async()=>{
+  const {h,r,q,id,filename,snapshot}=await fixture({dirty:true,launchPath:'sample.DXF'});
+  h.setMessageHook(async()=>({response:1}));
+  const state=r.context,before=editorSnapshot(state.editor),beforeMain=snapshot(),calls=[];
+  const route=state.desktop.acquireDocument;
+  state.desktop.acquireDocument=async request=>{
+    const reply=await route(request);
+    calls.push({request,reply});
+    return reply;
+  };
+  await state.pumpFileOpen();
+  const notice='Explorer opening supports native .linecraft files only. Use Open for other drawing formats.';
+  assert.deepEqual(r.effects.filter(([kind])=>kind==='log'||kind==='toast'),[['log',notice,'error'],['toast',notice]]);
+  assert.deepEqual(calls.map(row=>row.request.action),['peek-request','prepare-request','dismiss-request']);
+  assert.deepEqual(calls[1].reply,{ok:false,code:'DOCUMENT_REQUEST_UNSUPPORTED_FORMAT',id});
+  assert.equal(calls[2].request.id,id);
+  assert.equal(calls[2].request.reason,'terminal-error');
+  assert.deepEqual(editorSnapshot(state.editor),before);
+  assert.deepEqual(snapshot(),beforeMain);
+  assert.equal(state.isDirty(),true);
+  assert.equal(state.documentBindingFailure,null);
+  const second=q.peek().request;
+  assert.notEqual(second.id,id);
+  assert.equal(second.name,path.basename(filename));
+  await state.pumpFileOpen();
+  assert.equal(state.fileOpenState.lastResult.id,second.id);
+  assert.equal(state.fileOpenState.lastResult.status,'opened');
+  assert.equal(q.peek().request,null);
+});
+test('a different invalid Explorer launch keeps the generic queued Open notice',async()=>{
+  const {r,q,id}=await fixture({launchPath:'https://example.invalid/drawing.dxf'});
+  await r.context.pumpFileOpen();
+  const notice='The queued drawing could not be opened.';
+  assert.deepEqual(r.effects.filter(([kind])=>kind==='log'||kind==='toast'),[['log',notice,'error'],['toast',notice]]);
+  assert.notEqual(q.peek().request.id,id);
+  assert.equal(r.context.documentBindingFailure,null);
+});
+test('a format rejection naming a different queued request keeps the guard',async()=>{
+  const {r,q,id,scheduled}=await fixture({launchPath:'sample.dxf'});
+  const state=r.context,route=state.desktop.acquireDocument,actions=[];
+  state.desktop.acquireDocument=async request=>{
+    actions.push(request.action);
+    const reply=await route(request);
+    return request.action==='prepare-request'?{...reply,id:'another-request'}:reply;
+  };
+  await state.pumpFileOpen();
+  assert.deepEqual(actions,['peek-request','prepare-request']);
+  assert.equal(state.documentBindingFailure,'unacknowledged');
+  assert.equal(state.fileOpenState.status,'blocked');
+  assert.equal(q.peek().request.id,id);
+  assert.deepEqual(r.effects.filter(([kind])=>kind==='log'||kind==='toast'),[]);
+  assert.deepEqual(scheduled,[]);
 });
 for(const phase of ['prepare-request','adopt','finish','dismiss-request'])test('lost '+phase+' reply never advances blindly or cancels another head',async()=>{
   const {h,r,q,id,scheduled}=await fixture({second:true,dirty:phase==='dismiss-request'});if(phase==='dismiss-request')h.setMessageHook(async()=>({response:2}));const route=r.context.desktop.acquireDocument;let calls=0;r.context.desktop.acquireDocument=async p=>{calls++;const reply=await route(p);if(p.action===phase)throw Error('lost reply');return reply;};await r.context.pumpFileOpen();assert.equal(r.context.fileOpenState.status,'blocked');assert.equal(r.context.documentBindingFailure,'unknown-delivery');assert.deepEqual(scheduled,[]);const count=calls;await r.context.pumpFileOpen();assert.equal(calls,count);if(['finish','dismiss-request'].includes(phase))assert.notEqual(q.peek().request.id,id);else assert.equal(q.peek().request.id,id);

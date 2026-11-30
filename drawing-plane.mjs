@@ -45,4 +45,34 @@ export function validateSpatialCurve(entity){
 }
 export function sampleSpatialCurve(entity,segments=64){validateSpatialCurve(entity);if(!Number.isInteger(segments)||segments<4||segments>4096)throw Error('Curve display subdivisions must be 4..4096.');return Array.from({length:segments+1},(_,i)=>spatialCurvePoint(entity,i/segments));}
 /** Published arbitrary-axis OCS convention, independently implemented. */
-export function spatialCurveOCS(entity){const normal=cross(entity.xAxis,entity.yAxis),xAxis=normalized(cross(Math.abs(normal.x)<1/64&&Math.abs(normal.y)<1/64?{x:0,y:1,z:0}:{x:0,y:0,z:1},normal)),yAxis=cross(normal,xAxis),c=entity.center;return{normal,center:point({x:dot(c,xAxis),y:dot(c,yAxis),z:dot(c,normal)}),angleOffset:Math.atan2(dot(entity.xAxis,yAxis),dot(entity.xAxis,xAxis))*180/Math.PI};}
+export function objectCoordinateAxes(normal){
+  const reference=Math.abs(normal.x)<1/64&&Math.abs(normal.y)<1/64?{x:0,y:1,z:0}:{x:0,y:0,z:1};
+  const xAxis=normalized(cross(reference,normal));
+  return {xAxis,yAxis:cross(normal,xAxis)};
+}
+
+export function spatialCurveOCS(entity){
+  const normal=cross(entity.xAxis,entity.yAxis),{xAxis,yAxis}=objectCoordinateAxes(normal),c=entity.center;
+  return {normal,center:point({x:dot(c,xAxis),y:dot(c,yAxis),z:dot(c,normal)}),
+    angleOffset:Math.atan2(dot(entity.xAxis,yAxis),dot(entity.xAxis,xAxis))*180/Math.PI};
+}
+
+export function polylineInObjectPlane(points,sourceNormal,closed){
+  const normal=normalized(sourceNormal);
+  const {xAxis,yAxis}=objectCoordinateAxes(normal);
+  const elevation=dot(points[0],normal);
+  const planeOffset=multiply(normal,elevation);
+  const projected=[];
+  for(const vertex of points){
+    const mapped={x:dot(vertex,xAxis),y:dot(vertex,yAxis)};
+    const rebuilt=add(add(multiply(xAxis,mapped.x),multiply(yAxis,mapped.y)),planeOffset);
+    // Allow floating-point roundoff at the coordinate scale and reject resolvable 3D edits.
+    const scale=Math.max(1,Math.abs(vertex.x),Math.abs(vertex.y),Math.abs(vertex.z),Math.abs(elevation));
+    if(Math.hypot(rebuilt.x-vertex.x,rebuilt.y-vertex.y,rebuilt.z-vertex.z)>32*Number.EPSILON*scale)return;
+    const previous=projected.at(-1);
+    if(previous?.x===mapped.x&&previous.y===mapped.y)return;
+    projected.push(mapped);
+  }
+  if(closed&&projected[0].x===projected.at(-1).x&&projected[0].y===projected.at(-1).y)return;
+  return {points:projected,elevation,normal};
+}

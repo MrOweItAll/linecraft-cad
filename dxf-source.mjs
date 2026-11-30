@@ -1,7 +1,16 @@
 // Shared DXF syntax and capture validation. No editor or importer dependencies.
+export const ACI_BASIC_COLORS=Object.freeze(['#ffffff','#ff0000','#ffff00','#00ff00','#00ffff','#0000ff','#ff00ff','#ffffff','#808080','#c0c0c0']);
 const MAX_BYTES=50*1024*1024,MAX_RECORDS=1000000;
 const first=(record,code,fallback)=>record.groups.find(pair=>pair[0]===code)?.[1]??fallback;
 export function parseDXF(source,captureRequested=false,limits){
+  return parseSource(source,captureRequested,limits,false);
+}
+
+export function parseDXFForImport(source){
+  return parseSource(source,false,undefined,true);
+}
+
+function parseSource(source,captureRequested,limits,collectImportDetails){
   let section=null,pending=false,current=null,variable=null,ended=false,acadverLine=0,acadverValue=false;
   const fail=(code,message,line=1)=>{
     const error=new Error(message);error.name='DXFParseError';error.code=code;
@@ -47,6 +56,8 @@ export function parseDXF(source,captureRequested=false,limits){
     for(const match of text.matchAll(/\r*\n|\r/g)){ends.push(bomLength+match.index);starts.push(bomLength+match.index+match[0].length);}
     ends.push(source.length);
   }
+  const duplicateHeaderNames=collectImportDetails?new Set():null;
+  const sectionStarts=collectImportDetails?new Set():null;
   const flush=()=>{if(current)records.push(current);current=null;};
   const finishVersion=()=>{if(variable==='$ACADVER'&&!acadverValue)fail('DXF_ACADVER_INVALID','DXF $ACADVER requires one group 1 version value.',acadverLine);};
   let i=0;
@@ -64,7 +75,7 @@ export function parseDXF(source,captureRequested=false,limits){
     // Comments do not change the section state, even in structural gaps.
     if(code===999){if(current)current.groups.push([code,value]);else if(section==='HEADER'&&variable)header[variable].push([code,value]);continue;}
     if(ended)fail('DXF_AFTER_EOF','DXF contains noncomment data after EOF.',i+1);
-    if(pending){if(code!==2||!token)fail('DXF_SECTION_NAME','DXF section name is missing.',i+1);section=token;pending=false;if(capture){sourceSection.name=token;sourceSection.namePair=i/2;}continue;}
+    if(pending){if(code!==2||!token)fail('DXF_SECTION_NAME','DXF section name is missing.',i+1);section=token;sectionStarts?.add(records.length);pending=false;if(capture){sourceSection.name=token;sourceSection.namePair=i/2;}continue;}
     if(code===0&&token==='SECTION'){
       if(section!==null)fail('DXF_NESTED_SECTION','DXF SECTION is nested inside an open section.',i+1);
       if(capture){
@@ -83,6 +94,7 @@ export function parseDXF(source,captureRequested=false,limits){
           if(acadverLine)fail('DXF_ACADVER_DUPLICATE','DXF contains more than one $ACADVER declaration.',i+1);
           acadverLine=i+1;
         }
+        if(duplicateHeaderNames&&Object.hasOwn(header,token))duplicateHeaderNames.add(token);
         variable=token;header[variable]=[];
       }else if(variable){
         if(variable==='$ACADVER'){
@@ -97,6 +109,7 @@ export function parseDXF(source,captureRequested=false,limits){
   }
   if(pending)fail('DXF_SECTION_NAME','DXF is truncated: section name is missing.',i+1);
   if(!ended)fail('DXF_MISSING_EOF','DXF is truncated or has no EOF marker.',i+1);
+  if(collectImportDetails)return {records,header,duplicateHeaderNames,sectionStarts};
   return capture?{records,header,capture}:{records,header};
 }
 

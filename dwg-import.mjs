@@ -1,12 +1,26 @@
-import {parseDXF} from './dxf-source.mjs';
+import {ACI_BASIC_COLORS,parseDXF,parseDXFForImport} from './dxf-source.mjs';
 /* Original bounded ASCII DXF importer. DWG decoding is performed separately by GNU LibreDWG. */
-import {createEditor as defaultCreateEditor,textLayout,triangulatePolygon,parseRichText,canonicalFontFamily,modelUnitMillimeters,validateDXFNativeEnvelope} from './core.mjs';
+import {createEditor as defaultCreateEditor,textLayout,triangulatePolygon,canonicalFontFamily,modelUnitMillimeters,horizontalPolylineElevation,normalizeDXFLinetypeDefinition,DXF_STOCK_LINETYPE_PATTERNS,validateDXFNativeEnvelope,dimensionTextGuideOnLine,validLayerName,LINETYPES,DXF_LINEWEIGHTS_HUNDREDTHS,MAX_BLOCK_DEFINITIONS,MAX_BLOCK_MEMBERS,MAX_TOTAL_BLOCK_MEMBERS,expandedInsertEntities} from './core.mjs';
 import {validateEllipse,validateSpline} from './advanced-geometry.mjs';
+import {parseDXFRichText,prepareDXFPercentControls,scaleRichTextSource} from './rich-text.mjs';
+import {normalizeViewportBoundary,viewportFrameFromPoints} from './paper-space.mjs';
+import {objectCoordinateAxes,polylineInObjectPlane} from './drawing-plane.mjs';
 
 const MAX_BYTES=50*1024*1024,MAX_RECORDS=1000000,MAX_ENTITIES=100000,MAX_WORK_UNITS=1000000;
+const BLOCK_GEOMETRY_FIELDS = [5, 6, 8, 10, 20, 30, 39, 48, 60, 62, 210, 220, 230, 330, 370, 420, 'AcDbEntity'];
+const BLOCK_LINE_FIELDS = new Set([...BLOCK_GEOMETRY_FIELDS, 11, 21, 31, 'AcDbLine']);
+const BLOCK_CIRCLE_FIELDS = new Set([...BLOCK_GEOMETRY_FIELDS, 40, 'AcDbCircle']);
+const BLOCK_ARC_FIELDS = new Set([...BLOCK_CIRCLE_FIELDS, 50, 51, 'AcDbArc']);
+const BLOCK_POLYLINE_FIELDS = new Set([
+  ...BLOCK_GEOMETRY_FIELDS.filter(code => code !== 30), 38, 40, 41, 42, 43, 70, 90, 'AcDbPolyline',
+]);
+const POLYLINE_VERTEX_FIELDS = new Set([10, 20, 40, 41, 42]);
 const fatalImportErrors=new WeakSet();
 function importControlError(code,message,name='Error'){const error=new Error(message);error.code=code;error.name=name;fatalImportErrors.add(error);return error;}
+const NON_RECTANGULAR_VIEWPORT_CLIP=65536;
 const first=(record,code,fallback)=>record.groups.find(pair=>pair[0]===code)?.[1]??fallback;
+const values=(record,code)=>record.groups.filter(pair=>pair[0]===code).map(pair=>pair[1]);
+const handleKey=value=>value?.trim().toUpperCase();
 const num=(record,code,fallback)=>{const raw=first(record,code,fallback);if(raw===undefined||String(raw).trim()===''||!Number.isFinite(Number(raw)))throw Error(`Invalid ${record.type} coordinate/value ${code}.`);return Number(raw);};
 const xyz=(record,code=10)=>({x:num(record,code),y:num(record,code+10),z:num(record,code+20,0)});
 const eq=(a,b)=>a.x===b.x&&a.y===b.y&&a.z===b.z;
@@ -18,6 +32,134 @@ const xy=a=>{if(a.z!==0)throw Error('Non-XY annotation.');return{x:a.x,y:a.y};};
 const angle=a=>a*180/Math.PI;
 const radians=a=>a*Math.PI/180;
 const identity=p=>({...p});
+
+function uniqueBlockFields(record, allowed, repeated) {
+  const seen = new Set();
+  for (const [code, value] of record.groups) {
+    const field = code === 100 ? value.trim() : code;
+    if (!allowed.has(field) || (seen.has(field) && !repeated?.has(field))) return null;
+    seen.add(field);
+  }
+  return seen;
+}
+
+function ownedPlanarLine(record, local, layer) {
+  const seen = uniqueBlockFields(record, BLOCK_LINE_FIELDS);
+  if (!seen) return null;
+  const linetype = first(record, 6, 'BYLAYER').trim().toLowerCase();
+  const weight = num(record, 370, -1);
+  const aci = num(record, 62, 256);
+  const rgb = seen.has(420) ? num(record, 420) : undefined;
+  const byBlock = aci === 0 && rgb === undefined;
+  const layerZero = layer === '0';
+  const byBlockLinetype = linetype === 'byblock';
+  const byLayerWeight = layerZero && weight === -1;
+  const byBlockWeight = weight === -2;
+  if (num(record, 39, 0) !== 0 || num(record, 48, 1) !== 1 || num(record, 60, 0) !== 0 ||
+      (linetype !== 'bylayer' && !byBlockLinetype && !LINETYPES.includes(linetype)) ||
+      (weight !== -1 && !byBlockWeight && !DXF_LINEWEIGHTS_HUNDREDTHS.includes(weight)) ||
+      (aci !== 256 && aci !== 7 && !byBlock) ||
+      (rgb !== undefined && (!Number.isInteger(rgb) || rgb < 0 || rgb > 0xffffff))) return null;
+  const start = local(xyz(record));
+  const end = local(xyz(record, 11));
+  if (start.z !== 0 || end.z !== 0 || eq(start, end)) return null;
+  const byLayer = layerZero && aci === 256 && rgb === undefined;
+  const colorSource = byBlock ? 'byblock' : byLayer ? 'bylayer' : undefined;
+  const lineweightSource = byLayerWeight ? 'bylayer' : !layerZero && byBlockWeight ? 'byblock' : undefined;
+  return {type: 'LINE', start: xy(start), end: xy(end),
+    ...(colorSource ? {colorSource} : {}),
+    ...(lineweightSource ? {lineweightSource} : {}),
+    ...(byBlockLinetype ? {linetypeSource: 'byblock'} : {})};
+}
+
+function ownedPlanarCurve(record, local, layer) {
+  const arc = record.type === 'ARC';
+  const seen = uniqueBlockFields(record, arc ? BLOCK_ARC_FIELDS : BLOCK_CIRCLE_FIELDS);
+  if (!seen) return null;
+  const layerZero = layer === '0';
+  const linetype = first(record, 6, 'BYLAYER').trim().toLowerCase();
+  const byBlockLinetype = linetype === 'byblock';
+  const weight = num(record, 370, -1);
+  const byBlockWeight = weight === -2;
+  const inheritedWeight = weight === -1 || byBlockWeight;
+  const aci = num(record, 62, 256);
+  const rgb = seen.has(420) ? num(record, 420) : undefined;
+  const byBlockColor = aci === 0 && rgb === undefined;
+  const supportedColor = aci === 256 || byBlockColor || (aci === 7 && (!layerZero || rgb === undefined));
+  if (num(record, 39, 0) !== 0 || num(record, 48, 1) !== 1 || num(record, 60, 0) !== 0 ||
+      (linetype !== 'bylayer' && !byBlockLinetype && !LINETYPES.includes(linetype)) ||
+      (!inheritedWeight && !DXF_LINEWEIGHTS_HUNDREDTHS.includes(weight)) || !supportedColor ||
+      (rgb !== undefined && (!Number.isInteger(rgb) || rgb < 0 || rgb > 0xffffff))) return null;
+  const center = local(xyz(record));
+  const radius = num(record, 40);
+  if (center.z !== 0 || radius <= 0) return null;
+  const colorSource = layerZero && aci === 256 && rgb === undefined ? 'bylayer' : !layerZero && byBlockColor ? 'byblock' : undefined;
+  const lineweightSource = layerZero && weight === -1 ? 'bylayer' : !layerZero && byBlockWeight ? 'byblock' : undefined;
+  const common = {center: xy(center), radius,
+    ...(colorSource ? {colorSource} : {}),
+    ...(lineweightSource ? {lineweightSource} : {}),
+    ...(byBlockLinetype ? {linetypeSource: 'byblock'} : {})};
+  if (arc) {
+    const start = num(record, 50) % 360;
+    const delta = (num(record, 51) % 360 - start) % 360;
+    const sweepAngle = delta < 0 ? delta + 360 : delta;
+    if (sweepAngle <= 0 || sweepAngle >= 360) return null;
+    const startAngle = start < 0 ? (start + 360) % 360 : start;
+    return {type: 'ARC', ...common, startAngle, sweepAngle};
+  }
+  return {type: 'CIRCLE', ...common};
+}
+
+function ownedPlanarPolyline(record, local, layer) {
+  const seen = uniqueBlockFields(record, BLOCK_POLYLINE_FIELDS, POLYLINE_VERTEX_FIELDS);
+  if (!seen) return null;
+  const flags = num(record, 70, 0);
+  if ((flags !== 0 && flags !== 1) || num(record, 38, 0) !== 0 || num(record, 43, 0) !== 0 ||
+      num(record, 39, 0) !== 0 || num(record, 48, 1) !== 1 || num(record, 60, 0) !== 0) return null;
+  const linetype = first(record, 6, 'BYLAYER').trim().toLowerCase();
+  const byBlockLinetype = linetype === 'byblock';
+  const weight = num(record, 370, -1);
+  const aci = num(record, 62, 256);
+  const rgb = seen.has(420) ? num(record, 420) : undefined;
+  const layerZero = layer === '0';
+  const byBlockPaint = aci === 0 && rgb === undefined;
+  const supportedPaint = aci === 256 || byBlockPaint || (aci === 7 && (!layerZero || rgb === undefined));
+  const supportedLinetype = linetype === 'bylayer' || byBlockLinetype || LINETYPES.includes(linetype);
+  if (!supportedPaint || !supportedLinetype ||
+      (weight !== -1 && weight !== -2 && !DXF_LINEWEIGHTS_HUNDREDTHS.includes(weight)) ||
+      (rgb !== undefined && (!Number.isInteger(rgb) || rgb < 0 || rgb > 0xffffff))) return null;
+
+  const vertices = [];
+  let x;
+  let lastVertexField = 0;
+  for (const [code, raw] of record.groups) {
+    if (!POLYLINE_VERTEX_FIELDS.has(code)) continue;
+    const value = Number(raw);
+    if (!raw.trim() || !Number.isFinite(value)) return null;
+    if (code === 10) {
+      if (x !== undefined) return null;
+      x = value;
+    } else if (code === 20) {
+      if (x === undefined) return null;
+      const vertex = local({x, y: value, z: 0});
+      if (!Number.isFinite(vertex.x) || !Number.isFinite(vertex.y)) return null;
+      vertices.push(vertex);
+      x = undefined;
+    } else if (lastVertexField < 20 || code <= lastVertexField || value !== 0) return null;
+    lastVertexField = code;
+  }
+  const count = vertices.length;
+  const closed = flags === 1;
+  if (x !== undefined || count < (closed ? 3 : 2) || count !== num(record, 90) ||
+      compact(vertices, closed).length !== count) return null;
+  const colorSource = layerZero && aci === 256 && rgb === undefined ? 'bylayer' : !layerZero && byBlockPaint ? 'byblock' : undefined;
+  const lineweightSource = layerZero && weight === -1 ? 'bylayer' : !layerZero && weight === -2 ? 'byblock' : undefined;
+  return {type: 'PLINE', points: vertices.map(xy), closed,
+    ...(colorSource ? {colorSource} : {}),
+    ...(lineweightSource ? {lineweightSource} : {}),
+    ...(byBlockLinetype ? {linetypeSource: 'byblock'} : {}),
+  };
+}
 
 /** Fixed reader's independent JSON layer data avoids its 0.13.4 DXF color-sign defect. */
 export function readDWGMetadata(source){
@@ -41,6 +183,45 @@ export function readDWGMetadata(source){
   return{version,layers};
 }
 
+function readSimpleLinetypes(records){
+  const byName=new Map(),duplicateNames=new Set(),retained=new Map();
+  for(const record of records){
+    if(record.section!=='TABLES'||record.type!=='LTYPE')continue;
+    const names=record.groups.filter(([code])=>code===2).map(([,value])=>value.trim().toUpperCase());
+    for(const name of names){
+      if(names.length!==1||byName.has(name))duplicateNames.add(name);
+      else byName.set(name,record);
+    }
+  }
+  const number=value=>/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(value.trim())?Number(value):NaN;
+  for(const [key,record] of byName){
+    if(duplicateNames.has(key)||record.groups.some(([code])=>[75,340,46,50,44,45,9].includes(code)))continue;
+    const single=code=>{
+      const values=record.groups.filter(([tag])=>tag===code);
+      return values.length===1?values[0][1].trim():undefined;
+    };
+    const count=single(73),length=single(40);
+    if(count===undefined||length===undefined||single(72)!=='65'||!/^\d+$/.test(count))continue;
+    const elements=[];
+    let allowsFlags=false,invalid=false;
+    for(const [code,value] of record.groups){
+      if(code===49){elements.push(number(value));allowsFlags=true;}
+      if(code===74){
+        if(!allowsFlags||value.trim()!=='0'){invalid=true;break;}
+        allowsFlags=false;
+      }
+    }
+    if(invalid||Number(count)!==elements.length)continue;
+    const stock=DXF_STOCK_LINETYPE_PATTERNS[key];
+    if(stock?.length===elements.length&&stock.every((value,i)=>value===elements[i])&&number(length)===stock.reduce((sum,value)=>sum+Math.abs(value),0))continue;
+    try{
+      const definition=normalizeDXFLinetypeDefinition({name:single(2),description:single(3),length:number(length),elements});
+      retained.set(key,definition);
+    }catch{continue;}
+  }
+  return retained;
+}
+
 /** Parse original ASCII records without evaluating values or following file references. */
 export function readDXF(source){
   return parseDXF(source);
@@ -53,6 +234,29 @@ export function captureDXFSource(source,limits){
 
 /** Explicit detached source/projection composition; never admits custody into an editor. */
 export function prepareDXFNativeCustody(source,options){
+  return buildDXFNativeCustody(source,options,false);
+}
+
+/** Bound Open receives the native custody document and its bounded projection report. */
+export function prepareDXFForBoundOpen(source){
+  return buildDXFNativeCustody(source,undefined,true);
+}
+
+function boundOpenReport(report){
+  if(!report.unsupportedEntities&&!report.warnings.length)return null;
+  const types=Object.entries(report.unsupportedByType);
+  const unsupportedTypes=types.filter(([type])=>/^[A-Z0-9_]{1,48}$/.test(type)).slice(0,24)
+    .map(([type,count])=>({type,count}));
+  const warnings=report.warnings.slice(0,24).map(({message,count})=>({
+    message:message.replace(/[\x00-\x1f\x7f]/g,' ').trim().slice(0,240),count,
+  }));
+  const modelViewports=report.paperLayouts.reduce((total,layout)=>total+layout.viewports,0);
+  return {supportedEntities:report.importedEntities,modelViewports,unsupportedEntities:report.unsupportedEntities,unsupportedTypes,warnings,
+    detailsOmitted:unsupportedTypes.length!==types.length||warnings.length!==report.warnings.length||
+      report.warnings.slice(0,24).some(({message})=>message.length>240)};
+}
+
+function buildDXFNativeCustody(source,options,forBoundOpen){
   const fail=code=>{
     const messages={DXF_CUSTODY_INVALID:'Native DXF custody envelope is invalid.',DXF_CUSTODY_LIMITS:'Native DXF custody envelope limits are invalid.',DXF_CUSTODY_NATIVE_LIMIT:'Native DXF custody envelope exceeds its byte limit.'};
     const error=new Error(messages[code]);error.name='DXFCustodyError';error.code=code;throw error;
@@ -89,17 +293,23 @@ export function prepareDXFNativeCustody(source,options){
   }catch{fail('DXF_CUSTODY_LIMITS');}
   // Capture enforces the small source/pair/section and version bounds BEFORE
   // the existing ordinary importer can construct or normalize any editor.
-  let capture,inputVersion,projection;
+  let capture,inputVersion,projection,report;
   try{
     const parsed=parseDXF(source,true,captureLimits);capture=parsed.capture;
     inputVersion=parsed.header.$ACADVER?.find(([code])=>code===1)?.[1]??null;
-    projection=JSON.parse(importDXF(source).text);
+    const imported=importDXF(source);
+    projection=JSON.parse(imported.text);
+    report=imported.report;
     if(projection.dxfMetadata?.inputVersion!==inputVersion)throw Error();
-  }catch{fail('DXF_CUSTODY_INVALID');}
+  }catch(error){
+    if(forBoundOpen&&error?.code==='DXF_NO_EDITABLE_CONTENT')throw error;
+    fail('DXF_CUSTODY_INVALID');
+  }
   const native={...projection,format:'Linecraft/3',dxfCustody:{format:'LinecraftDXFNativeCustody/1',mode:'preserved-only',inputVersion,capture}};
   // History options are syntax-only here: this pure call owns no retained history.
   try{
-    return validateDXFNativeEnvelope(native,{captureLimits,maxNativeBytes:custodyLimits.maxNativeBytes}).native;
+    const checked=validateDXFNativeEnvelope(native,{captureLimits,maxNativeBytes:custodyLimits.maxNativeBytes}).native;
+    return forBoundOpen?{native:checked,projectionReport:boundOpenReport(report)}:checked;
   }catch(error){
     const code=Object.getOwnPropertyDescriptor(error,'code')?.value;
     fail(code==='DXF_CUSTODY_NATIVE_LIMIT'?code:'DXF_CUSTODY_INVALID');
@@ -547,8 +757,10 @@ export function analyzeDXFLayoutReturns(source,limits){
 }
 
 /** Plain content only; CAD rich formatting is reported separately as flattened. */
-export function decodeCADText(source,mtext=false){
+export function decodeCADText(source,mtext=false,{standaloneText=false}={}){
   let text='',formatted=false;
+  // Direct DXF Unicode digit escapes count as one operand digit in TEXT.
+  const decimalControl=standaloneText?/^%%((?:\d|\\U\+003\d){1,3})/i:/^%%(\d{3})/;
   for(let i=0;i<source.length;i++){
     const unicode=/^\\U\+([0-9a-f]{4})/i.exec(source.slice(i));
     if(unicode){text+=String.fromCharCode(parseInt(unicode[1],16));i+=6;continue;}
@@ -557,7 +769,14 @@ export function decodeCADText(source,mtext=false){
       if(next==='%'){text+='%';i+=2;continue;}
       if('dpc'.includes(next??'!')){text+=({d:'°',p:'±',c:'Ø'})[next];i+=2;continue;}
       if('uok'.includes(next??'!')){formatted=true;i+=2;continue;}
-      const code=/^%%(\d{3})/.exec(source.slice(i));if(code){text+=String.fromCharCode(Number(code[1]));i+=4;continue;}
+      const code=decimalControl.exec(source.slice(i));
+      if(code){
+        const character=Number(code[1].replace(/\\U\+003(\d)/gi,'$1'));
+        if(standaloneText&&(character<32||character===127))throw Error('TEXT decimal control represents a nonprintable ASCII character.');
+        text+=String.fromCharCode(character);i+=1+code[1].length;continue;
+      }
+      // Standalone TEXT consumes an unmatched prefix without consuming its operand.
+      if(standaloneText){i++;continue;}
     }
     if(!mtext){text+=source[i];continue;}
     if(source.slice(i,i+2)==='{}'){i++;continue;}
@@ -575,8 +794,7 @@ export function decodeCADText(source,mtext=false){
 }
 
 function aciColor(index){
-  const basic=['#ffffff','#ff0000','#ffff00','#00ff00','#00ffff','#0000ff','#ff00ff','#ffffff','#808080','#c0c0c0'];
-  const n=Math.abs(index);if(n<10)return basic[n];if(n>=250)return['#333333','#505050','#696969','#828282','#bebebe','#ffffff'][Math.min(5,n-250)];
+  const n=Math.abs(index);if(n<ACI_BASIC_COLORS.length)return ACI_BASIC_COLORS[n];if(n>=250)return['#333333','#505050','#696969','#828282','#bebebe','#ffffff'][Math.min(5,n-250)];
   const h=(Math.floor((n-10)/10)%24)/4,s=(n%2)?0.5:1,v=[255,165,127,76,38][Math.floor(n%10/2)]/255;
   const c=v*s,x=c*(1-Math.abs(h%2-1)),m=v-c,rgb=h<1?[c,x,0]:h<2?[x,c,0]:h<3?[0,c,x]:h<4?[0,x,c]:h<5?[x,0,c]:[c,0,x];
   return'#'+rgb.map(value=>Math.round((value+m)*255).toString(16).padStart(2,'0')).join('');
@@ -585,10 +803,63 @@ function color(record,fallback){const trueColor=first(record,420);if(trueColor!=
 function colorSource(record){return first(record,420)!==undefined?'true-color':Math.abs(num(record,62,256))===7?'aci-7':undefined;}
 function ocs(record){
   const n=unit({x:num(record,210,0),y:num(record,220,0),z:num(record,230,1)});
-  const a=unit(cross(Math.abs(n.x)<1/64&&Math.abs(n.y)<1/64?{x:0,y:1,z:0}:{x:0,y:0,z:1},n)),b=cross(n,a);
+  const {xAxis:a,yAxis:b}=objectCoordinateAxes(n);
   return{a,b,n,point:p=>add(add(mul(a,p.x),mul(b,p.y)),mul(n,p.z)),standard:n.x===0&&n.y===0&&n.z===1};
 }
+function hasManualLinearDimensionText(flags){
+  return (flags&128)!==0&&(flags&7)<2;
+}
+function manualDimensionText(record,transform){
+  const acad=record.groups.findIndex(([code,value])=>code===1001&&value.trim().toUpperCase()==='ACAD');
+  const acadEnd=record.groups.findIndex(([code],index)=>index>acad&&code===1001);
+  const overrides=acad>=0&&record.groups.slice(acad+1,acadEnd<0?undefined:acadEnd)
+    .some(([code,value])=>code===1000&&value.trim().toUpperCase()==='DSTYLE');
+  if(overrides)throw Error('Manual dimension text with entity dimension style overrides is unsupported.');
+  const codes=record.groups.filter(([code])=>[11,21,31,51,53,71].includes(code)).map(([code])=>code);
+  if(new Set(codes).size!==codes.length)throw Error('Manual dimension text has duplicate position or orientation values.');
+  if(num(record,71,5)!==5||num(record,51,0)!==0||num(record,53,0)!==0)throw Error('Manual dimension text requires middle-center attachment and default horizontal direction and rotation.');
+  const midpoint=xyz(record,11);
+  if(midpoint.z!==0)throw Error('Manual dimension text midpoint must be on the XY plane.');
+  return xy(transform(midpoint));
+}
+function transformedPolylineNormal(basis,transformDirection){
+  if(transformDirection===identity)return basis.n;
+  // Transform the two in-plane directions so nonuniform scaling changes their normal correctly.
+  const a=transformDirection(basis.a),b=transformDirection(basis.b);
+  const aLength=Math.hypot(a.x,a.y,a.z),bLength=Math.hypot(b.x,b.y,b.z);
+  if(!aLength||!bLength||!Number.isFinite(aLength)||!Number.isFinite(bLength))return;
+  const normal=cross({x:a.x/aLength,y:a.y/aLength,z:a.z/aLength},
+    {x:b.x/bLength,y:b.y/bLength,z:b.z/bLength});
+  const length=Math.hypot(normal.x,normal.y,normal.z);
+  if(!length)return;
+  return {x:normal.x/length,y:normal.y/length,z:normal.z/length};
+}
 function compact(points,closed=false){const p=points.filter((v,i)=>!i||!eq(v,points[i-1]));if(closed&&p.length>1&&eq(p[0],p.at(-1)))p.pop();return p;}
+
+function continuousHatchPattern(record,groups,map){
+  const name=first(record,2,'').trim().toUpperCase(),ansi31=name==='ANSI31';
+  const tail={type:'HATCH pattern',groups};
+  if(!ansi31&&name!=='LINECRAFT_PARALLEL')throw Error('Unsupported HATCH pattern name.');
+  if(num(record,71,0)!==0||num(tail,76)!==(ansi31?1:0)||num(tail,77,0)!==0||num(tail,78)!==1||num(tail,79)!==0||first(tail,49)!==undefined)throw Error('Patterned HATCH requires one nonassociative, continuous, nondoubled line family.');
+  for(const code of [76,78,53,43,44,45,46,79])if(groups.filter(([group])=>group===code).length!==1)throw Error('Patterned HATCH has missing or duplicate line fields.');
+  if([75,52,41,77].some(code=>groups.filter(([group])=>group===code).length>1))throw Error('Patterned HATCH has duplicate pattern settings.');
+  const style=num(tail,75,0),pathFlags=num(record,92);
+  if(![0,1,2].includes(style)||style!==0&&!(pathFlags&1)&&!(style===1&&(pathFlags&16)))throw Error('Patterned HATCH boundary is inactive for its hatch style.');
+  const realized=num(tail,53),rotation=num(tail,52,0),scale=num(tail,41,1);
+  const delta=radians((realized-rotation-45)%360);
+  if(ansi31&&(!(scale>0)||Math.abs(Math.sin(delta))>1e-9||Math.cos(delta)<0))throw Error('ANSI31 HATCH has inconsistent angle or scale.');
+  const c=Math.cos(radians(realized)),s=Math.sin(radians(realized));
+  const offsetX=num(tail,45),offsetY=num(tail,46),pitch=Math.abs(c*offsetY-s*offsetX);
+  if(!(pitch>0&&Number.isFinite(pitch))||Math.abs(c*offsetX+s*offsetY)>1e-8*pitch)throw Error('Patterned HATCH needs finite positive perpendicular spacing.');
+  const zero=map({x:0,y:0}),x=map({x:1,y:0}),y=map({x:0,y:1});
+  const u={x:x.x-zero.x,y:x.y-zero.y},v={x:y.x-zero.x,y:y.y-zero.y};
+  const sx=Math.hypot(u.x,u.y),sy=Math.hypot(v.x,v.y);
+  if(!(sx>0&&sy>0)||Math.abs(sx-sy)>1e-10*Math.max(sx,sy)||Math.abs((u.x/sx)*(v.x/sy)+(u.y/sx)*(v.y/sy))>1e-10)throw Error('Patterned HATCH requires a uniform orthogonal XY transform.');
+  const transformedAngle=u.y===0&&v.x===0&&u.x>0&&v.y>0?realized:angle(Math.atan2(u.y*c+v.y*s,u.x*c+v.x*s));
+  const spacing=pitch*sx,basePitch=pitch/scale;
+  if(!(spacing>0&&Number.isFinite(spacing))||ansi31&&!(basePitch>0&&Number.isFinite(basePitch)))throw Error('Patterned HATCH spacing or scale is out of range.');
+  return{pattern:'parallel',angle:transformedAngle,spacing,origin:map({x:num(tail,43),y:num(tail,44)}),...(ansi31?{ansi31Pitch:basePitch}:{})};
+}
 
 // Deliberately bounded model-space subset. Header, edge and seed coordinates
 // share codes, so never read a circular boundary through a whole-record lookup.
@@ -618,25 +889,230 @@ function circularHatchBoundary(groups){
   return{center:{x:values.get(10),y:values.get(20),z:0},radius:values.get(40)};
 }
 
+function polylineLeavesSheet(points,project,arcElevation){
+  if(points.some(point=>point.z!==0))return true;
+  if(arcElevation===undefined)return false;
+  // A bulged segment can leave the sheet even when both of its endpoints lie on it.
+  return [[0,0],[1,0],[0,1]].some(([x,y])=>project({x,y,z:arcElevation}).z!==0);
+}
+
+function activeOwnedViewport(sourceLayout,viewports,records){
+  const pointers=sourceLayout.layout.groups.filter(([code])=>code===331);
+  if(pointers.length!==1)return;
+  const pointer=handleKey(pointers[0][1]);
+  const focused=viewports.filter(viewport=>viewport.groups.some(([code,value])=>code===68&&Number(value)===1));
+  if(!pointer||focused.length!==1)return;
+  const [viewport]=focused;
+  const handles=viewport.groups.filter(([code])=>code===5);
+  const owners=viewport.groups.filter(([code])=>code===330);
+  const statuses=viewport.groups.filter(([code])=>code===68);
+  if(handles.length!==1||handleKey(handles[0][1])!==pointer||
+     owners.length!==1||!sourceLayout.owner||handleKey(owners[0][1])!==handleKey(sourceLayout.owner)||
+     statuses.length!==1||statuses[0][1].trim()!=='1')return;
+  if(records.filter(record=>handleKey(first(record,5))===pointer).length===1)return viewport;
+}
+
+function viewportClipTargets(records){
+  const clips=new Map(),claims=new Map();
+  for(const viewport of records){
+    if(viewport.type!=='VIEWPORT'||!['ENTITIES','BLOCKS'].includes(viewport.section))continue;
+    const pointers=values(viewport,340).map(handleKey);
+    const flags=values(viewport,90);
+    const enabled=flags.some(raw=>{
+      const bits=Number(raw);
+      return Number.isInteger(bits)&&bits>=0&&bits<=0xffffffff&&(bits&NON_RECTANGULAR_VIEWPORT_CLIP)!==0;
+    });
+    if(enabled)clips.set(viewport,flags.length===1&&pointers.length===1?pointers[0]:null);
+    for(const pointer of new Set(pointers)){
+      if(/^[0-9A-F]+$/.test(pointer)&&/[1-9A-F]/.test(pointer))claims.set(pointer,claims.has(pointer)?null:viewport);
+    }
+  }
+  if(!clips.size)return clips;
+  const targets=new Map();
+  for(const record of records){
+    for(const [code,raw] of record.groups){
+      if(code!==5&&(record.type!=='DIMSTYLE'||code!==105))continue;
+      const handle=handleKey(raw);
+      if(clips.has(claims.get(handle)))targets.set(handle,targets.has(handle)?null:record);
+    }
+  }
+  for(const [viewport,pointer] of clips){
+    clips.set(viewport,claims.get(pointer)===viewport?targets.get(pointer):null);
+  }
+  return clips;
+}
+
+const inModelSpace=record=>record.section==='ENTITIES'&&first(record,67,'0').trim()!=='1'&&
+  (!first(record,410)||first(record,410).trim()==='Model');
+
+function legacyPaperPolylineSequences(records,sectionStarts,layouts){
+  const owners=new Set(layouts.map(layout=>handleKey(layout.owner)).filter(Boolean));
+  const sequences=new Map();
+  for(let index=0;index<records.length;index++){
+    const parent=records[index];
+    if(parent.type!=='POLYLINE'||!['ENTITIES','BLOCKS'].includes(parent.section)||
+       inModelSpace(parent)||!owners.has(handleKey(first(parent,330))))continue;
+    let end=index+1;
+    while(!sectionStarts.has(end)&&records[end]?.section===parent.section&&records[end].type==='VERTEX')end++;
+    if(end>index+1&&!sectionStarts.has(end)&&records[end]?.section===parent.section&&records[end].type==='SEQEND'){
+      sequences.set(parent,records.slice(index+1,end+1));
+    }
+    index=end-1;
+  }
+  return sequences;
+}
+
+function ownedPaperPolylineSequence(parent,layout,sequence){
+  if(!sequence||inModelSpace(parent))return;
+  const owner=handleKey(layout.owner),handles=values(parent,5),owners=values(parent,330);
+  const handle=handleKey(handles[0]);
+  const sameTab=record=>{
+    const tabs=values(record,410);
+    return tabs.length<=1&&(!tabs.length||tabs[0].trim()===layout.name);
+  };
+  if(!owner||!handle||handles.length!==1||owners.length!==1||handleKey(owners[0])!==owner||!sameTab(parent))return;
+  // Legacy children may name the POLYLINE or its paper block record.
+  if(sequence.every(record=>{
+    const links=values(record,330);
+    const link=handleKey(links[0]);
+    return links.length===1&&(link===handle||link===owner)&&sameTab(record)&&
+      (record.type!=='VERTEX'||Number(first(record,70,0))===0);
+  }))return sequence;
+}
+
+const legacyPaperPolylineFlags=flags=>[0,1,128,129].includes(flags);
+const hasNonzeroField=(record,codes)=>record.groups.some(([code,raw])=>
+  codes.includes(code)&&(!raw.trim()||Number(raw)!==0));
+const hasFiniteNonzeroField=(record,codes)=>record.groups.some(([code,raw])=>{
+  if(!codes.includes(code))return false;
+  const value=Number(raw);
+  return Number.isFinite(value)&&value!==0;
+});
+
+function lightweightClipPoints(target,paperFactor){
+  const count=num(target,90);
+  if(!Number.isInteger(count)||count<3||count>64||
+     hasNonzeroField(target,[38,39,40,41,42,43]))return;
+  const coordinates=target.groups.filter(([code])=>code===10||code===20);
+  if(coordinates.length!==count*2||
+     coordinates.some(([code,raw],index)=>code!==(index%2?20:10)||!raw.trim()))return;
+  return Array.from({length:count},(_,index)=>({
+    x:Number(coordinates[index*2][1])*paperFactor,
+    y:Number(coordinates[index*2+1][1])*paperFactor,
+  }));
+}
+
+function legacyClipPoints(target,layout,sequence,flags,paperFactor){
+  if(!legacyPaperPolylineFlags(flags)||values(target,70).length!==1||
+     hasNonzeroField(target,[10,20,30,38,39,40,41,42,43,75]))return;
+  const children=ownedPaperPolylineSequence(target,layout,sequence);
+  // A validated group ends with SEQEND. Use the preceding VERTEX records for the polygon.
+  if(!children||children.length<4||children.length>65)return;
+  const points=[];
+  for(const vertex of children.slice(0,-1)){
+    if(values(vertex,10).length!==1||values(vertex,20).length!==1||
+       hasNonzeroField(vertex,[30,40,41,42]))return;
+    points.push({x:num(vertex,10)*paperFactor,y:num(vertex,20)*paperFactor});
+  }
+  return points;
+}
+
+function paperViewportClip(target,viewport,layout,frame,paperFactor,sequence){
+  if(!['LWPOLYLINE','POLYLINE'].includes(target?.type)||inModelSpace(target))return;
+  const owner=handleKey(layout.owner);
+  const owned=record=>{
+    const owners=values(record,330),sheet=first(record,410)?.trim();
+    return owner&&owners.length===1&&handleKey(owners[0])===owner&&(!sheet||sheet===layout.name);
+  };
+  if(!owned(target)||!owned(viewport))return;
+  try{
+    const flags=num(target,70,0);
+    if(!Number.isInteger(flags)||!(flags&1)||!ocs(target).standard)return;
+    const points=target.type==='LWPOLYLINE'?lightweightClipPoints(target,paperFactor)
+      :legacyClipPoints(target,layout,sequence,flags,paperFactor);
+    if(!points)return;
+    const boundary=normalizeViewportBoundary(points),bounds=viewportFrameFromPoints(boundary);
+    if(['x','y','width','height'].every(key=>
+      Math.abs(frame[key]-bounds[key])<=1e-9*Math.max(1,Math.abs(bounds[key]))))return boundary;
+  }catch{
+    // A malformed clip falls back independently of the otherwise usable viewport.
+  }
+}
+
 /** Import model space; recursively expand ordinary INSERTs with bounded affine transformations. */
 export function importDXF(source,{sourceName='Imported DXF',createEditor=defaultCreateEditor,dwgMetadata=null,workBudget,signal}={}){
   const checkSignal=()=>{if(signal?.aborted)throw importControlError('IMPORT_ABORTED','Drawing import was canceled.','AbortError');};
   checkSignal();const maxUnits=workBudget===undefined?MAX_WORK_UNITS:workBudget?.maxUnits;
   if(!Number.isSafeInteger(maxUnits)||maxUnits<1||maxUnits>MAX_WORK_UNITS)throw importControlError('IMPORT_BUDGET_INVALID','Import work budget must be a positive safe integer at most 1000000.');
-  let workUnits=0;const spendWork=()=>{checkSignal();if(++workUnits>maxUnits)throw importControlError('IMPORT_WORK_LIMIT','Drawing import exceeded its work limit.');};
-  const {records,header}=readDXF(source),warnings=new Map(),unsupported=new Map(),entities=[],layers=new Map(),blocks=new Map(),styles=new Map(),dimStyles=new Map(),handleStyles=new Map(),imageResources=[],layouts=[];let currentPaperLayout=null;
+  let workUnits=0;const spendWork=(count=1)=>{checkSignal();workUnits+=count;if(workUnits>maxUnits)throw importControlError('IMPORT_WORK_LIMIT','Drawing import exceeded its work limit.');};
+  const {records,header,duplicateHeaderNames,sectionStarts}=parseDXFForImport(source),warnings=new Map(),unsupported=new Map(),entities=[],layers=new Map(),blocks=new Map(),styles=new Map(),dimStyles=new Map(),handleStyles=new Map(),imageResources=[],layouts=[];let currentPaperLayout=null;
+  const reportedPolylineWidths=new WeakSet();
+  const reportedPolylineThickness=new WeakSet();
+  const skippedPaperPolylines=new WeakSet();
+  const reportedSpatialModelPolylines=new WeakSet();
   const warn=(key,message)=>{const old=warnings.get(key);warnings.set(key,{message,count:(old?.count??0)+1});};
   const skip=(type,message)=>{unsupported.set(type,(unsupported.get(type)??0)+1);if(message)warn(type,message);};
   const hv=name=>header[name]?.[0]?.[1];
   // Declaration validity is checked before header entries can overwrite each other.
   const inputDXFVersion=header.$ACADVER?.find(([code])=>code===1)?.[1]??null;
   const ensureLayer=name=>{if(!layers.has(name))layers.set(name,{name,color:'#ffffff',lineweight:.25,visible:true,locked:false});return name;};
-  const linetypeFor=(record,entity=false)=>{const name=first(record,6,entity?'BYLAYER':'CONTINUOUS').trim().toUpperCase();if(entity&&['BYLAYER','BYBLOCK'].includes(name))return undefined;if(['CONTINUOUS','DASHED','HIDDEN','CENTER'].includes(name))return name.toLowerCase();warn('linetype','Unsupported custom linetypes import with continuous display; native pattern definitions are not copied.');return 'continuous';};
-  const safeName=(value,fallback='Standard')=>{const name=String(value??fallback).trim();if(!name||name.length>255||/[<>\/:;?*|=,\x00-\x1f]/.test(name)){warn('resource-name','Invalid resource names were replaced.');return fallback;}return name;};
+  const linetypeDefinitions=readSimpleLinetypes(records);
+  const linetypeFor=(record,entity=false,report=warn)=>{
+    const name=first(record,6,entity?'BYLAYER':'CONTINUOUS').trim().toUpperCase();
+    if(entity&&['BYLAYER','BYBLOCK'].includes(name))return {};
+    if(name==='CONTINUOUS'||Object.hasOwn(DXF_STOCK_LINETYPE_PATTERNS,name))return {linetype:name.toLowerCase()};
+    const definition=linetypeDefinitions.get(name);
+    if(definition){
+      report('retained-linetype','Custom linetypes are retained for exchange. Supported alternating patterns display in 2D model and sheet views.');
+      return {linetype:'continuous',dxfLinetype:definition.name};
+    }
+    report('linetype','Unsupported custom linetypes import with continuous display; native pattern definitions are not copied.');
+    return {linetype:'continuous'};
+  };
+  const safeName=(value,fallback='Standard',report=warn)=>{const name=String(value??fallback).trim();if(!name||name.length>255||/[<>\/:;?*|=,\x00-\x1f]/.test(name)){report('resource-name','Invalid resource names were replaced.');return fallback;}return name;};
+  const currentAnnotationStyle = (variable, valueCode, table) => {
+    const groups = header[variable]?.filter(([code]) => code !== 999);
+    if (!groups) return 'Standard';
+    if (groups.length !== 1 || groups[0][0] !== valueCode) {
+      warn(variable, `The source ${variable} declaration is malformed. New annotations use Standard.`);
+      return 'Standard';
+    }
+    const name = safeName(groups[0][1]);
+    if (table.has(name)) return name;
+    const folded = name.toUpperCase();
+    const matches = [...table.keys()].filter(styleName => styleName.toUpperCase() === folded);
+    if (matches.length === 1) return matches[0];
+    warn(variable, `The source ${variable} style could not be resolved. New annotations use Standard.`);
+    return 'Standard';
+  };
+  const optionalTextHeight = (raw, minimum) => {
+    if (raw === undefined || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(raw.trim())) return undefined;
+    const value = Number(raw);
+    return Number.isFinite(value) && value >= minimum ? value : undefined;
+  };
+  const textSizeGroups = header.$TEXTSIZE?.filter(([code]) => code !== 999);
+  const textSize = textSizeGroups?.length === 1 && textSizeGroups[0][0] === 40
+    ? optionalTextHeight(textSizeGroups[0][1], Number.MIN_VALUE) : undefined;
+  if (textSizeGroups && textSize === undefined) {
+    warn('$TEXTSIZE', 'The source $TEXTSIZE declaration is malformed. New text uses its style height or the default.');
+  }
   ensureLayer('0');styles.set('Standard',{name:'Standard',fontFamily:'Arial',defaultHeight:2.5,defaultRotation:0,widthFactor:1});
   for(const record of records.filter(r=>r.section==='TABLES')){
-    if(record.type==='LAYER'){const name=safeName(first(record,2),'0'),flags=num(record,70,0),source=colorSource(record);layers.set(name,{name,color:color(record)??aciColor(num(record,62,7)),...(source?{colorSource:source}:{}),lineweight:Math.max(0,num(record,370,25))/100,visible:num(record,62,7)>=0&&!(flags&1),locked:!!(flags&4),linetype:linetypeFor(record),plot:num(record,290,1)!==0});}
-    if(record.type==='STYLE'){const name=safeName(first(record,2)),file=first(record,3,'').toLowerCase().replace(/^.*[\\/]/,'');let fontFamily;try{fontFamily=canonicalFontFamily(file.replace(/\.ttf$/i,'').replace(/^times$/i,'Times New Roman').replace(/^technic_$/i,'Technic').replace(/^consola$/i,'Consolas').replace(/^segoeui$/i,'Segoe UI'));}catch{fontFamily=file.includes('arial')?'Arial':file.includes('consola')?'Consolas':file.includes('segoe')?'Segoe UI':'Arial';if(!/arial|consola|segoe/.test(file))warn('font','Unsupported source fonts use installed Arial; native font metrics are not retained.');}styles.set(name,{name,fontFamily,defaultHeight:num(record,40,0)>0?num(record,40):2.5,defaultRotation:0,widthFactor:num(record,41,1)});if(first(record,5))handleStyles.set(first(record,5).trim(),name);}
+    if(record.type==='LAYER'){const name=safeName(first(record,2),'0'),flags=num(record,70,0),source=colorSource(record);layers.set(name,{name,color:color(record)??aciColor(num(record,62,7)),...(source?{colorSource:source}:{}),lineweight:Math.max(0,num(record,370,25))/100,visible:num(record,62,7)>=0&&!(flags&1),locked:!!(flags&4),...linetypeFor(record),plot:num(record,290,1)!==0});}
+    if(record.type==='STYLE'){
+      const name=safeName(first(record,2)),file=first(record,3,'').toLowerCase().replace(/^.*[\\/]/,'');
+      let fontFamily;
+      try{fontFamily=canonicalFontFamily(file.replace(/\.ttf$/i,'').replace(/^times$/i,'Times New Roman').replace(/^technic_$/i,'Technic').replace(/^consola$/i,'Consolas').replace(/^segoeui$/i,'Segoe UI'));}
+      catch{fontFamily=file.includes('arial')?'Arial':file.includes('consola')?'Consolas':file.includes('segoe')?'Segoe UI':'Arial';if(!/arial|consola|segoe/.test(file))warn('font','Unsupported source fonts use installed Arial; native font metrics are not retained.');}
+      const rawFixedHeight=first(record,40),rawLastHeight=first(record,42);
+      const fixedHeight=optionalTextHeight(rawFixedHeight,0),lastHeight=optionalTextHeight(rawLastHeight,0);
+      if((rawFixedHeight!==undefined&&fixedHeight===undefined)||(rawLastHeight!==undefined&&lastHeight===undefined)){
+        warn('style-height','A source STYLE contains an invalid height. Usable text heights are retained.');
+      }
+      styles.set(name,{name,fontFamily,defaultHeight:fixedHeight||lastHeight||2.5,defaultRotation:0,widthFactor:num(record,41,1),
+        ...(fixedHeight?{dxfFixedHeight:true}:{}),...(lastHeight!==undefined?{dxfLastHeight:lastHeight}:{})});
+      if(first(record,5))handleStyles.set(first(record,5).trim(),name);
+    }
   }
   if(dwgMetadata!==null){
     if(!dwgMetadata||!Array.isArray(dwgMetadata.layers)||dwgMetadata.layers.length>100000)throw Error('Invalid trusted DWG layer metadata.');
@@ -648,6 +1124,7 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
     }
     if([...layers.keys()].some(name=>!seen.has(name)))throw Error('Converted drawing contains a layer absent from DWG source metadata.');
   }
+  const aboveLineTextStyles=new Set();
   dimStyles.set('Standard',{name:'Standard',textStyle:'Standard',textHeight:2.5,arrowSize:2.5,extensionOffset:1,extensionOvershoot:1.25,gap:1,precision:2,scale:1,prefix:'',suffix:''});
   for(const record of records.filter(r=>r.section==='TABLES'&&r.type==='DIMSTYLE')){
     const name=safeName(first(record,2)),post=decodeCADText(first(record,3,'<>'),true).text,parts=post.split('<>');let textStyle=handleStyles.get(first(record,340,'').trim())??'Standard';if(!styles.has(textStyle))textStyle='Standard';
@@ -659,23 +1136,87 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
     if(expectedLinear&&expectedLinear!==drawingLinear)warn('dimension-linear-display','Source dimension-specific linear format follows the drawing display format; geometric measurements are retained.');
     const physicalFactor=['engineering','architectural'].includes(expectedLinear)?({0:1,1:1,2:12,4:1/25.4,5:1/2.54,6:1/.0254})[Number(hv('$INSUNITS')??0)]??1:1;
     if(Math.abs(num(record,144,1)-physicalFactor)>1e-10*Math.max(1,Math.abs(physicalFactor)))warn('dimension-measurement-factor','Source alternate dimension measurement factor is not retained; dimensions measure their original definition geometry in the assigned drawing units.');
+    const movement=record.groups.filter(([code])=>code===279);
+    if(movement.length===1&&/^[012]$/.test(movement[0][1].trim()))unitOverrides.textMovement=Number(movement[0][1]);
+    else if(movement.length)warn('dimension-text-movement','Invalid dimension style text movement was disregarded.');
+    const aboveLine=first(record,77,'0').trim()==='1'&&[73,74].every(code=>first(record,code,'0').trim()==='0');
+    if(aboveLine&&(!movement.length||[0,1].includes(unitOverrides.textMovement)))aboveLineTextStyles.add(name);
+    else aboveLineTextStyles.delete(name);
     const tick=num(record,142,0);dimStyles.set(name,{name,textStyle,textHeight:num(record,140,2.5),arrowSize:tick>0?tick:num(record,41,2.5),...(tick>0?{arrowType:'architectural-tick'}:{}),extensionOffset:num(record,42,1),extensionOvershoot:num(record,44,1.25),gap:num(record,147,1),precision:dimensionPrecision,...unitOverrides,scale:num(record,40,1)||1,prefix:parts.length===2?parts[0]:'',suffix:parts.length===2?parts[1]:''});
   }
+  const currentTextStyle = currentAnnotationStyle('$TEXTSTYLE', 7, styles);
+  const selectedTextStyle = styles.get(currentTextStyle);
+  if (textSize !== undefined && !selectedTextStyle.dxfFixedHeight) selectedTextStyle.defaultHeight = textSize;
+  const currentDimStyle = currentAnnotationStyle('$DIMSTYLE', 2, dimStyles);
+  const scaledDimensionStyles = new Map();
+  const styleNameForScaledDimension = (name, scale) => {
+    if (scale === 1) return name;
+    const dimensionStyle = dimStyles.get(name), textStyle = styles.get(dimensionStyle.textStyle);
+    if (!textStyle.dxfFixedHeight) return name;
+    const key = JSON.stringify([name, scale]);
+    if (scaledDimensionStyles.has(key)) return scaledDimensionStyles.get(key);
+    const height = textStyle.defaultHeight * scale;
+    if (!Number.isFinite(height) || height <= 0) throw Error('Invalid fixed text height after coordinate scaling.');
+    // A block transform or paper-unit conversion changes physical lengths.
+    // Give the converted dimension a matching fixed STYLE without changing the original.
+    let textName = `ImportedFixedText${styles.size + 1}`;
+    while (styles.has(textName)) textName += 'x';
+    let dimensionName = `ImportedFixedDim${dimStyles.size + 1}`;
+    while (dimStyles.has(dimensionName)) dimensionName += 'x';
+    styles.set(textName, {...textStyle, name: textName, defaultHeight: height});
+    dimStyles.set(dimensionName, {...dimensionStyle, name: dimensionName, textStyle: textName});
+    scaledDimensionStyles.set(key, dimensionName);
+    return dimensionName;
+  };
   let current=null;
+  const seenBlockNames=new Set(),duplicateBlockNames=new Set();
   for(const record of records.filter(r=>r.section==='BLOCKS')){
-    if(record.type==='BLOCK'){current={name:first(record,2,'').trim(),base:xyz(record),flags:num(record,70,0),records:[]};blocks.set(current.name,current);}
+    if(record.type==='BLOCK'){
+      const name=first(record,2,'').trim(),folded=name.toUpperCase();
+      if(seenBlockNames.has(folded))duplicateBlockNames.add(folded);
+      seenBlockNames.add(folded);
+      current={name,base:xyz(record),flags:num(record,70,0),records:[],source:record};
+      blocks.set(name,current);
+    }
     else if(record.type==='ENDBLK')current=null;else current?.records.push(record);
   }
   const publish=entity=>{if(entities.length>=MAX_ENTITIES)throw Error('Imported drawing exceeds 100000 objects.');entities.push({id:`e${entities.length+1}`,...entity,...(currentPaperLayout?{layoutId:currentPaperLayout.id}:{})});};
-  const styleFor=(record,context)=>{const layer=ensureLayer(safeName(first(record,8,'0'),'0')==='0'&&context.layer?context.layer:safeName(first(record,8,'0'),'0')),ink=color(record,context.color),source=colorSource(record)??(num(record,62,256)===0?context.colorSource:undefined),linetype=linetypeFor(record,true);return{layer,...(ink?{color:ink,...(source?{colorSource:source}:{})}:{}),...(linetype?{linetype}:{}),...(num(record,370,-1)>=0?{lineweight:num(record,370)/100}:{})};};
-  const path=(points,closed,common)=>{const p=compact(points,closed);if(p.length<(closed?3:2))throw Error('Collapsed imported path.');if(p.every(v=>v.z===0))publish({...common,type:'PLINE',points:p.map(xy),closed});else publish({...common,type:'POLY3D',points:p,closed});};
-  const line=(a,b,common)=>{if(eq(a,b))throw Error('Collapsed imported line.');if(a.z===0&&b.z===0)publish({...common,type:'LINE',start:xy(a),end:xy(b)});else publish({...common,type:'POLY3D',points:[a,b],closed:false});};
-  const curve=(center,radius,start,sweep,isCircle,transform,common)=>{
+  const styleFor=(record,context,report=warn)=>{const layer=ensureLayer(safeName(first(record,8,'0'),'0',report)==='0'&&context.layer?context.layer:safeName(first(record,8,'0'),'0',report)),ink=color(record,context.color),source=colorSource(record)??(num(record,62,256)===0?context.colorSource:undefined),linetype=linetypeFor(record,true,report);return{layer,...(ink?{color:ink,...(source?{colorSource:source}:{})}:{}),...linetype,...(num(record,370,-1)>=0?{lineweight:num(record,370)/100}:{})};};
+  const entityLinetypeScale=record=>{
+    const scale=Number(first(record,48));
+    if(Number.isFinite(scale)&&scale>0&&scale!==1)return scale;
+  };
+  const path=(points,closed,common,{continuousLinetype,sourcePlane,explicit3D=false,dxfLinetypeScale}={})=>{
+    const p=compact(points,closed);
+    if(p.length<(closed?3:2))throw Error('Collapsed imported path.');
+    if(!explicit3D&&p.every(v=>v.z===0)){
+      const normal=sourcePlane?.normal;
+      const reversed=normal?.z===-1&&normal.x===0&&normal.y===0;
+      publish({...common,type:'PLINE',points:p.map(xy),closed,
+        ...(continuousLinetype!==undefined?{continuousLinetype}:{}),...(reversed?{dxfReversedExtrusion:true}:{}),
+        ...(dxfLinetypeScale!==undefined?{dxfLinetypeScale}:{})});
+      return false;
+    }
+    const fitsPlane=sourcePlane&&(sourcePlane.normal?polylineInObjectPlane(p,sourcePlane.normal,closed):
+      horizontalPolylineElevation(p)!==undefined);
+    const dxfPolyline2D=fitsPlane?sourcePlane:undefined;
+    publish({...common,type:'POLY3D',points:p,closed,...(dxfPolyline2D?{dxfPolyline2D}:{}),
+      ...(explicit3D&&continuousLinetype?{dxf3DContinuousLinetype:true}:{})});
+    return !dxfPolyline2D;
+  };
+  const line=(a,b,common,dxfLinetypeScale)=>{
+    if(eq(a,b))throw Error('Collapsed imported line.');
+    if(a.z===0&&b.z===0)publish({...common,type:'LINE',start:xy(a),end:xy(b),
+      ...(dxfLinetypeScale!==undefined?{dxfLinetypeScale}:{})});
+    else publish({...common,type:'POLY3D',points:[a,b],closed:false});
+  };
+  const curve=(center,radius,start,sweep,isCircle,transform,common,dxfLinetypeScale)=>{
     if(!(radius>0&&Number.isFinite(radius)))throw Error('Invalid curve radius.');
     const c=transform(center),ux=transform(add(center,{x:radius,y:0,z:0})),uy=transform(add(center,{x:0,y:radius,z:0})),u={x:ux.x-c.x,y:ux.y-c.y,z:ux.z-c.z},v={x:uy.x-c.x,y:uy.y-c.y,z:uy.z-c.z},ru=Math.hypot(u.x,u.y,u.z),rv=Math.hypot(v.x,v.y,v.z),orthogonal=Math.abs(u.x*v.x+u.y*v.y+u.z*v.z)<=1e-10*ru*rv;
     if(c.z===0&&u.z===0&&v.z===0&&Math.abs(ru-rv)<=1e-10*Math.max(ru,rv)&&orthogonal){
-      if(isCircle)publish({...common,type:'CIRCLE',center:xy(c),radius:ru});
-      else{const sign=u.x*v.y-u.y*v.x<0?-1:1;publish({...common,type:'ARC',center:xy(c),radius:ru,startAngle:angle(Math.atan2(u.y,u.x))+sign*start,sweepAngle:sign*sweep});}
+      const style=dxfLinetypeScale===undefined?common:{...common,dxfLinetypeScale};
+      if(isCircle)publish({...style,type:'CIRCLE',center:xy(c),radius:ru});
+      else{const sign=u.x*v.y-u.y*v.x<0?-1:1;publish({...style,type:'ARC',center:xy(c),radius:ru,startAngle:angle(Math.atan2(u.y,u.x))+sign*start,sweepAngle:sign*sweep});}
     }else if(ru>0&&rv>0&&Number.isFinite(ru)&&Number.isFinite(rv)&&Math.abs(ru-rv)<=1e-10*Math.max(ru,rv)&&orthogonal){
       const basis={center:c,radius:ru,xAxis:mul(u,1/ru),yAxis:mul(v,1/rv)};
       publish({...common,type:isCircle?'CIRCLE3D':'ARC3D',...basis,...(isCircle?{}:{startAngle:start,sweepAngle:sweep})});
@@ -684,11 +1225,150 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
       path(points,isCircle,common);warn('tessellated-curve','Nonuniformly scaled circles/arcs are polygonal approximations with at most 5-degree angular steps.');
     }
   };
+  const retainedBlocks=new Map(),examinedBlocks=new Map();
+  let retainedMemberCount=0;
+  const mtextSource=record=>record.groups.filter(([code])=>code===1||code===3).map(([,raw])=>raw).join('');
+  const hasByBlockRuns=parsed=>parsed.paragraphs.some(paragraph=>paragraph.runs.some(run=>run.colorSource==='byblock'));
+  const hasOpaqueData=record=>record.groups.some(([code])=>code===101||code===102||code===360||code>=1000);
+  const decodeAnnotation=(record,common,transform,{exactSource=false,expandedBlock=false,standaloneModelSpace=false,report=warn}={})=>{
+    const embedded=record.groups.findIndex(([code])=>code===101),main={...record,groups:embedded<0?record.groups:record.groups.slice(0,embedded)},basis=ocs(main),horizontal=num(main,72,0),vertical=num(main,73,0),anchor=record.type==='TEXT'&&first(main,11)!==undefined&&(![0,3,5].includes(horizontal)||vertical!==0)?xyz(main,11):xyz(main);
+    const directionIndex=main.groups.findLastIndex(([code])=>code===11),rotationIndex=main.groups.findLastIndex(([code])=>code===50),rotation=record.type==='MTEXT'?num(main,50,0):radians(num(main,50,0));
+    const explicitMtextDirection = record.type === 'MTEXT' && directionIndex > rotationIndex;
+    // Standalone MTEXT stores its insertion and explicit baseline in WCS.
+    const negativeZFrame = standaloneModelSpace && record.type === 'MTEXT'
+      && basis.n.x === 0 && basis.n.y === 0 && basis.n.z < 0;
+    const apply = negativeZFrame ? transform : point => transform(basis.point(point));
+    const inputDirection = explicitMtextDirection ? unit(xyz(main,11)) : {x:Math.cos(rotation),y:Math.sin(rotation),z:0};
+    // Convert a rotation-only baseline through the OCS. The omitted direction defaults to world +X.
+    const direction = negativeZFrame && !explicitMtextDirection && rotationIndex >= 0
+      ? basis.point(inputDirection) : inputDirection;
+    const sourceUp = negativeZFrame ? cross(basis.n,direction) : {x:-direction.y,y:direction.x,z:0};
+    const position = apply(anchor), tip = apply(add(anchor,direction)), up = apply(add(anchor,sourceUp));
+    if(position.z!==0||tip.z!==0||up.z!==0)throw Error('Non-XY text is unsupported.');const hScale=exactSource?1:Math.hypot(up.x-position.x,up.y-position.y),widthScale=exactSource?1:Math.hypot(tip.x-position.x,tip.y-position.y);
+    let style=safeName(first(main,7),'Standard',report);if(!styles.has(style)){style='Standard';report('missing-style','Missing annotation styles use Standard.');}
+    const sourceStyle=styles.get(style),factor=(record.type==='TEXT'?num(main,41,sourceStyle.widthFactor):sourceStyle.widthFactor)*widthScale/hScale;
+    if(Math.abs(factor-sourceStyle.widthFactor)>1e-12){let derived=`ImportedText${styles.size+1}`;while(styles.has(derived))derived+='x';styles.set(derived,{...sourceStyle,name:derived,widthFactor:factor});style=derived;}
+    const rawContent=record.type==='MTEXT'?mtextSource(main):first(main,1,'');
+    if(record.type==='TEXT'&&(horizontal!==0||vertical!==0))report('text-alignment','Source TEXT alignment uses the shared text-box metrics.');
+    if(Math.abs(widthScale-hScale)>1e-10*Math.max(widthScale,hScale))report('text-nonuniform','Nonuniform text scaling cannot retain native glyph proportions.');
+    const rotationRadians=exactSource?Math.atan2(direction.y,direction.x):Math.atan2(tip.y-position.y,tip.x-position.x);
+    const entity={...common,type:record.type,position:xy(position),height:num(main,40)*hScale,rotation:angle(rotationRadians),style};
+    if(record.type==='MTEXT'){
+      // Relative controls scale naturally with base height. Absolute height
+      // controls must follow a paper-unit/block scale exactly once.
+      const scaledRaw=exactSource?rawContent:scaleRichTextSource(rawContent,hScale);
+      const parsed=parseDXFRichText(scaledRaw,{...styles.get(style),height:entity.height});
+      if(!parsed.text.trim())throw Error('Empty imported text.');
+      entity.text=parsed.text;entity.richText={version:1,source:scaledRaw,attachment:num(main,71,1),lineSpacingStyle:num(main,73,1),lineSpacingFactor:num(main,44,1),...parsed.interpretation};
+      entity.width=Math.max(0,num(main,41,0))*widthScale;
+      if(entity.width===0){
+        entity.unboundedWidth=true;
+        entity.width=textLayout(entity,{textStyles:[styles.get(style)]}).width;
+      }
+      if (negativeZFrame) {
+        report('negative-z-mtext', 'Negative-Z MTEXT is imported as editable text with its text-up direction reversed.');
+      }
+      if (expandedBlock) {
+        const baselineX = (tip.x - position.x) / widthScale, baselineY = (tip.y - position.y) / widthScale;
+        const upX = (up.x - position.x) / hScale, upY = (up.y - position.y) / hScale;
+        if (baselineX * upY < baselineY * upX) {
+          report('mirrored-mtext-expanded', 'Mirrored block MTEXT is imported as rotated editable text, with changed glyph orientation.');
+        }
+      }
+      parsed.warnings.forEach(w=>report(`rich-${w}`,`MTEXT retains unsupported formatting source: ${w}.`));return{entity,byBlock:hasByBlockRuns(parsed)};
+    }
+    entity.text=decodeCADText(prepareDXFPercentControls(rawContent),false,{standaloneText:true}).text;
+    if(!entity.text.trim())throw Error('Empty imported text.');
+    const layout=textLayout(entity,{textStyles:[...styles.values()]}),c=Math.cos(radians(entity.rotation)),s=Math.sin(radians(entity.rotation));let dx=0,dy=0;
+    if(record.type==='TEXT'){dx=horizontal===1||horizontal===4?-layout.width/2:horizontal===2?-layout.width:0;dy=horizontal===4||vertical===2?-.325*entity.height:vertical===3?-entity.height:vertical===1?.35*entity.height:0;}
+    else{const attachment=num(main,71,1);dx=(attachment-1)%3===1?-entity.width/2:(attachment-1)%3===2?-entity.width:0;dy=Math.floor((attachment-1)/3)*layout.height/2;}
+    entity.position={x:entity.position.x+dx*c-dy*s,y:entity.position.y+dx*s+dy*c};return{entity};
+  };
+  const byBlockDefinition=block=>{
+    const name=block.name,members=block.records;
+    if(!retainedBlocks.has(name)&&(retainedBlocks.size>=MAX_BLOCK_DEFINITIONS||
+      retainedMemberCount+members.length>MAX_TOTAL_BLOCK_MEMBERS))return null;
+    if(examinedBlocks.has(name))return examinedBlocks.get(name);
+    examinedBlocks.set(name,null);
+    const owner=first(block.source,330)?.trim().toUpperCase();
+    if(duplicateBlockNames.has(name.toUpperCase())||block.flags!==0||!validLayerName(name)||block.base.z!==0||
+      !members.length||members.length>MAX_BLOCK_MEMBERS||hasOpaqueData(block.source)||
+      members.some(member=>!['MTEXT','LINE','CIRCLE','ARC','LWPOLYLINE'].includes(member.type)||hasOpaqueData(member)||
+        first(member,330)?.trim().toUpperCase()!==owner))return null;
+
+    const sources=members.map(member=>{
+      spendWork();
+      if(member.type!=='MTEXT')return {member};
+      const raw=mtextSource(member),rawColor=first(member,62,'256').trim(),hasRGB=first(member,420)!==undefined;
+      const entityByBlock=!hasRGB&&rawColor!==''&&Number(rawColor)===0;
+      return {member,rawColor,hasRGB,entityByBlock,possibleByBlock:entityByBlock||/\\C0+;/.test(raw)};
+    });
+    if(!sources.some(source=>source.possibleByBlock))return null;
+
+    // Collect diagnostics until an intact definition is used. Fallback
+    // expansion emits its own warnings for the instances it actually reads.
+    const diagnostics=[],report=(key,message)=>diagnostics.push([key,message]);
+    const local=p=>({x:p.x-block.base.x,y:p.y-block.base.y,z:p.z});
+    const entities=[];
+    let qualifies=false;
+    try{
+      for(const {member,rawColor,hasRGB,entityByBlock} of sources){
+        const layer=first(member,8,'0').trim();
+        if(!validLayerName(layer)||!ocs(member).standard)return null;
+        if(member.type!=='MTEXT'){
+          let geometry;
+          if (member.type === 'LINE') geometry = ownedPlanarLine(member, local, layer);
+          else if (member.type === 'LWPOLYLINE') geometry = ownedPlanarPolyline(member, local, layer);
+          else geometry = ownedPlanarCurve(member, local, layer);
+          if(!geometry)return null;
+          if (geometry.type === 'PLINE') spendWork(geometry.points.length);
+          entities.push({...styleFor(member,{layer:null,color:null},report),...geometry});
+          continue;
+        }
+        const common=styleFor(member,{layer:null,color:null},report);
+        if(!hasRGB){
+          if(layer==='0'&&Number(rawColor)===256)common.colorSource='bylayer';
+          if(layer!=='0'&&entityByBlock)common.colorSource='byblock';
+        }
+        const {entity,byBlock}=decodeAnnotation(member,common,local,{exactSource:true,report});
+        qualifies ||= entityByBlock||byBlock;
+        entities.push(entity);
+      }
+      if(!qualifies)return null;
+      const validationWork = entities.reduce((total, member) => total + (member.type === 'PLINE' ? member.points.length : 1), 0);
+      const candidate={definition:{name,base:xy(block.base),entities},diagnostics,validationWork};
+      examinedBlocks.set(name,candidate);
+      return candidate;
+    }catch(error){
+      if(fatalImportErrors.has(error))throw error;
+      return null;
+    }
+  };
+  const retainByBlockReference=(reference,block)=>{
+    const candidate=byBlockDefinition(block);
+    if(!candidate)return false;
+    const {definition,diagnostics,validationWork}=candidate;
+    if(reference.scale!==1||definition.entities.length>1){
+      spendWork(validationWork);
+      const names=new Set(definition.entities.filter(member=>member.type==='MTEXT').map(member=>member.style));
+      const textStyles=[...names].map(name=>styles.get(name));
+      try{expandedInsertEntities(reference,{blocks:[definition],textStyles});}
+      catch{return false;}
+    }
+    if(!retainedBlocks.has(block.name)){
+      retainedBlocks.set(block.name,definition);
+      retainedMemberCount+=definition.entities.length;
+      for(const [key,message] of diagnostics)warn(key,message);
+    }
+    publish(reference);
+    return true;
+  };
   const decodeRecords=(list,context={transform:identity,layer:null,color:null,circularHatchScale:1},depth=0,ancestry=[])=>{
     if(depth>16)throw Error('Block nesting exceeds 16 levels.');
+    const {transform,transformDirection=identity}=context;
     for(let i=0;i<list.length;i++){
       spendWork();const record=list[i];if(['VERTEX','SEQEND','ATTRIB','ATTDEF'].includes(record.type)){if(record.type==='ATTRIB'||record.type==='ATTDEF')skip(record.type,'Block attributes are not editable/imported annotations.');continue;}
-      const common=styleFor(record,context),transform=context.transform;
+      const common=styleFor(record,context);
       try{
         if(record.type==='LEADER'){
           if(num(record,72,0)!==0)throw Error('Spline leaders are unsupported.');const points=[];let p=null;for(const[c,raw]of record.groups){if(c===10){if(p)points.push(p);p={x:Number(raw),y:NaN,z:0};}else if(p&&c===20)p.y=Number(raw);else if(p&&c===30)p.z=Number(raw);}if(p)points.push(p);if(points.length!==num(record,76))throw Error('Leader vertex count is malformed.');const annotation=records.find(r=>first(r,5)===first(record,340)&&r.type==='MTEXT');if(!annotation)throw Error('Only text-annotated leaders are supported.');const primary=annotation.groups.findIndex(([c])=>c===101),a={...annotation,groups:primary<0?annotation.groups:annotation.groups.slice(0,primary)},content=decodeCADText(a.groups.filter(([c])=>c===1||c===3).map(([,v])=>v).join(''),true).text;if(/[\r\n]/.test(content))throw Error('Only single-line leader annotations are supported.');let style=safeName(first(a,7));if(!styles.has(style))style='Standard';const dim=dimStyles.get(safeName(first(record,3)))??dimStyles.get('Standard'),origin=transform({x:0,y:0,z:0}),up=transform({x:0,y:1,z:0}),scale=Math.hypot(up.x-origin.x,up.y-origin.y);publish({...common,type:'LEADER',points:points.map(p=>xy(transform(p))),text:content,style,height:num(a,40)*scale,arrowSize:dim.arrowSize*dim.scale*scale,arrowType:dim.arrowType??'closed-filled'});warn('leader-landing','Leader vertices and annotation text are editable; native automatic annotation gap/attachment is represented by the explicit Linecraft endpoint baseline.');continue;
@@ -699,10 +1379,10 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
           const def=records.find(item=>item.type==='IMAGEDEF'&&first(item,5)===first(record,340));if(!def)throw Error('IMAGE definition is missing.');const width=num(record,13,num(def,10)),height=num(record,23,num(def,20)),id=`image-${first(def,5,'resource')}`;let resource=imageResources.find(r=>r.id===id);if(!resource){const sourceName=first(def,1,'');resource={id,name:sourceName.replace(/^.*[\\/]/,'')||id,width,height,sourceName:sourceName||`${id}.jpg`};imageResources.push(resource);}
           const origin=transform(xyz(record)),zero=transform({x:0,y:0,z:0}),u=transform(mul(xyz(record,11),width)),v=transform(mul(xyz(record,12),height));publish({...common,type:'IMAGE',resourceId:id,position:xy(origin),uVector:{x:u.x-zero.x,y:u.y-zero.y},vVector:{x:v.x-zero.x,y:v.y-zero.y}});warn('image-sidecar','Raster images retain their placement and linked resource; the safe desktop resource resolver must supply the matching JPEG/PNG.');continue;
         }
-        if(record.type==='LINE'){line(transform(xyz(record)),transform(xyz(record,11)),common);continue;}
+        if(record.type==='LINE'){line(transform(xyz(record)),transform(xyz(record,11)),common,entityLinetypeScale(record));continue;}
         if(record.type==='CIRCLE'||record.type==='ARC'){
           const basis=ocs(record),apply=p=>transform(basis.point(p)),start=num(record,50,0),sweep=record.type==='CIRCLE'?360:((num(record,51)-start)%360+360)%360;
-          curve(xyz(record),num(record,40),start,sweep,record.type==='CIRCLE',apply,common);continue;
+          curve(xyz(record),num(record,40),start,sweep,record.type==='CIRCLE',apply,common,entityLinetypeScale(record));continue;
         }
         if(record.type==='ELLIPSE'){
           const center=xyz(record),major=xyz(record,11),normal=ocs(record).n,ratio=num(record,40),start=num(record,41,0),end=num(record,42,2*Math.PI);
@@ -732,21 +1412,46 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
             if(!(radius>0&&Number.isFinite(radius))||!Number.isFinite(center.x)||!Number.isFinite(center.y))throw Error('Circular HATCH transform is out of range.');
             publish({...common,type:'HATCH',boundary:{type:'CIRCLE',center,radius},pattern:'solid',angle:0,spacing:1,origin:center});warn('hatch-circle-import','Supported model-space circular solid hatches retain analytic nonassociative boundaries.');continue;
           }
-          if(num(record,70,0)!==1||num(record,91)!==1||!(num(record,92,0)&2))throw Error('Only solid hatches with one straight polyline boundary are supported.');
+          const solid=num(record,70,0);
+          if(![0,1].includes(solid)||num(record,91)!==1||!(num(record,92,0)&2))throw Error('Only hatches with one straight polyline boundary are supported here.');
           const begin=record.groups.findIndex(([code])=>code===92),end=record.groups.findIndex(([code],index)=>index>begin&&code===97),groups=record.groups.slice(begin+1,end<0?undefined:end),loop={type:'HATCH-boundary',groups};
           if(num(loop,73,0)!==1||groups.some(([code,raw])=>code===42&&Number(raw)!==0))throw Error('Open or curved hatch loops are unsupported.');
           const points=[];let vertex=null;for(const[code,raw]of groups){if(code===10){if(vertex)points.push(vertex);vertex={x:Number(raw),y:NaN,z:0};}else if(vertex&&code===20)vertex.y=Number(raw);}if(vertex)points.push(vertex);
           if(points.length!==num(loop,93)||points.length<3||points.length>4096)throw Error('Malformed hatch boundary or exceeds the 4096-vertex limit.');
           // Remove only exact zero-length source edges, before any OCS/block transform.
-          const boundary=compact(points,true),basis=ocs(record),elevation=num(record,30,0),polygon=boundary.map(p=>xy(transform(basis.point({...p,z:elevation}))));
-          triangulatePolygon(polygon);if(boundary.length!==points.length)warn('hatch-redundant-vertices','Exact duplicate adjacent/closing vertices were removed from straight solid HATCH boundaries; all other vertices were retained.');publish({...common,type:'HATCH',boundary:{type:'PLINE',points:polygon,closed:true},pattern:'solid',angle:0,spacing:1,origin:polygon[0]});warn('hatch-import','Supported solid hatches retain captured nonassociative boundaries.');continue;
+          const boundary=compact(points,true),basis=ocs(record),elevation=num(record,30,0);
+          const map=p=>xy(transform(basis.point({...p,z:elevation}))),polygon=boundary.map(map);
+          triangulatePolygon(polygon);
+          let settings={pattern:'solid',angle:0,spacing:1,origin:polygon[0]};
+          if(!solid){
+            if([91,92,97].some(code=>record.groups.filter(([group])=>group===code).length!==1))throw Error('Patterned HATCH requires exactly one declared and encoded loop.');
+            if(!basis.standard||elevation!==0||end<0||num(record,97)!==0)throw Error('Patterned HATCH requires a nonassociative +Z boundary at zero elevation.');
+            settings=continuousHatchPattern(record,record.groups.slice(end+1),map);
+          }
+          if(boundary.length!==points.length)warn('hatch-redundant-vertices',`Exact duplicate adjacent/closing vertices were removed from straight ${solid?'solid':'patterned'} HATCH boundaries; all other vertices were retained.`);
+          publish({...common,type:'HATCH',boundary:{type:'PLINE',points:polygon,closed:true},...settings});
+          if(solid)warn('hatch-import','Supported solid hatches retain captured nonassociative boundaries.');
+          else warn('hatch-pattern-import','Supported continuous patterned hatches retain captured nonassociative boundaries and pattern phase.');
+          continue;
         }
         if(record.type==='LWPOLYLINE'||record.type==='POLYLINE'){
           const flags=num(record,70,0),closed=!!(flags&1),basis=ocs(record),vertices=[];
+          let hasWidth;
           if(record.type==='LWPOLYLINE'){
+            hasWidth=hasFiniteNonzeroField(record,[40,41,43]);
             let vertex=null;for(const[code,raw]of record.groups){if(code===10){if(vertex)vertices.push(vertex);vertex={x:Number(raw),y:NaN,z:num(record,38,0),bulge:0};}else if(vertex&&code===20)vertex.y=Number(raw);else if(vertex&&code===42)vertex.bulge=Number(raw);}if(vertex)vertices.push(vertex);
           }else{
-            while(list[i+1]?.type==='VERTEX'){const child=list[++i];if(flags&64){vertices.push({record:child});}else{const p=xyz(child);if(!(flags&8))p.z=num(record,30,0);vertices.push({...p,bulge:num(child,42,0)});}}if(list[i+1]?.type==='SEQEND')i++;
+            const legacy2D=!(flags&(8|16|64));
+            hasWidth=legacy2D&&hasFiniteNonzeroField(record,[40,41]);
+            while(list[i+1]?.type==='VERTEX'){
+              const child=list[++i];
+              if(flags&64){vertices.push({record:child});continue;}
+              const p=xyz(child);
+              if(!(flags&8))p.z=num(record,30,0);
+              vertices.push({...p,bulge:num(child,42,0)});
+              if(legacy2D&&!hasWidth)hasWidth=hasFiniteNonzeroField(child,[40,41]);
+            }
+            if(list[i+1]?.type==='SEQEND')i++;
             if(flags&64){
               const points=vertices.filter(v=>!(num(v.record,70,0)&128)||num(v.record,70,0)&64).map(v=>transform(xyz(v.record))),faces=vertices.filter(v=>num(v.record,70,0)&128&&!(num(v.record,70,0)&64)).map(v=>[71,72,73,74].map(code=>Math.abs(num(v.record,code,0))-1).filter(index=>index>=0));
               publish({...common,type:'MESH',vertices:points,faces});continue;
@@ -754,14 +1459,61 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
             if(flags&16){skip('POLYLINE-mesh','Legacy rectangular polygon meshes are not decoded.');continue;}
           }
           if(vertices.some(v=>!['x','y','z','bulge'].every(key=>Number.isFinite(v[key]))))throw Error('Malformed polyline vertex.');
-          const apply=flags&8&&record.type==='POLYLINE'?transform:p=>transform(basis.point(p));
-          if(!vertices.some(v=>v.bulge)){path(vertices.map(apply),closed,common);continue;}
-          for(let n=0;n<(closed?vertices.length:vertices.length-1);n++){
-            const a=vertices[n],b=vertices[(n+1)%vertices.length],bulge=a.bulge;if(!bulge){line(apply(a),apply(b),common);continue;}
-            if(a.z!==b.z)throw Error('Nonplanar bulged path.');const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy);if(!d)throw Error('Collapsed bulged segment.');
-            const offset=d*(1-bulge*bulge)/(4*bulge),c={x:(a.x+b.x)/2-dy/d*offset,y:(a.y+b.y)/2+dx/d*offset,z:a.z};curve(c,d*(1+bulge*bulge)/(4*Math.abs(bulge)),angle(Math.atan2(a.y-c.y,a.x-c.x)),angle(4*Math.atan(bulge)),false,apply,common);
+          const legacy3D=record.type==='POLYLINE'&&!!(flags&8);
+          const hasThickness=!legacy3D&&hasFiniteNonzeroField(record,[39]);
+          const apply=legacy3D?transform:p=>transform(basis.point(p));
+          const bulged=vertices.some(vertex=>vertex.bulge);
+          const projected=currentPaperLayout||!bulged?vertices.map(apply):null;
+          if(currentPaperLayout){
+            const arc=vertices.find((vertex,index)=>vertex.bulge&&(closed||index+1<vertices.length));
+            if(polylineLeavesSheet(projected,apply,arc?.z)){
+              if(!skippedPaperPolylines.has(record)){
+                skippedPaperPolylines.add(record);
+                skip(record.type);
+                warn('paper-polyline-plane','Paper-space polylines outside the sheet plane were skipped.');
+              }
+              continue;
+            }
           }
-          warn('bulged-polyline','Bulged polylines import as individual analytic line/arc segments.');continue;
+          const entityCount=entities.length;
+          try{
+            if(!bulged){
+              const explicit3D=legacy3D&&!currentPaperLayout;
+              const continuousLinetype=!legacy3D||explicit3D?(flags&128)!==0:undefined;
+              const preservePlane=!currentPaperLayout&&!legacy3D&&
+                (record.type==='LWPOLYLINE'||(flags&6)===0);
+              const normal=preservePlane?transformedPolylineNormal(basis,transformDirection):undefined;
+              const standard=normal?.x===0&&normal.y===0&&normal.z===1;
+              const sourcePlane=normal?{continuousLinetype,...(standard?{}:{normal})}:undefined;
+              const dxfLinetypeScale=record.type==='LWPOLYLINE'||currentPaperLayout&&!legacy3D
+                ?entityLinetypeScale(record):undefined;
+              const normalizedSpatial=path(projected,closed,common,{continuousLinetype,sourcePlane,explicit3D,dxfLinetypeScale});
+              if(normalizedSpatial&&!legacy3D&&!currentPaperLayout&&!reportedSpatialModelPolylines.has(record)){
+                reportedSpatialModelPolylines.add(record);
+                warn('model-polyline-spatial','2D model polylines outside the XY plane were imported as 3D paths with their world coordinates.');
+                if(continuousLinetype)warn('model-polyline-generation','The continuous linetype setting was omitted from converted 2D model polylines.');
+              }
+              continue;
+            }
+            for(let n=0;n<(closed?vertices.length:vertices.length-1);n++){
+              const a=vertices[n],b=vertices[(n+1)%vertices.length],bulge=a.bulge;if(!bulge){line(apply(a),apply(b),common);continue;}
+              if(a.z!==b.z)throw Error('Nonplanar bulged path.');const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy);if(!d)throw Error('Collapsed bulged segment.');
+              const offset=d*(1-bulge*bulge)/(4*bulge),c={x:(a.x+b.x)/2-dy/d*offset,y:(a.y+b.y)/2+dx/d*offset,z:a.z};curve(c,d*(1+bulge*bulge)/(4*Math.abs(bulge)),angle(Math.atan2(a.y-c.y,a.x-c.x)),angle(4*Math.atan(bulge)),false,apply,common);
+            }
+            warn('bulged-polyline','Bulged polylines import as individual analytic line/arc segments.');continue;
+          }finally{
+            // A bulged path can publish a segment before a later segment is rejected.
+            // Repeated block instances share the same source record.
+            const published=entities.length>entityCount;
+            if(published&&hasWidth&&!reportedPolylineWidths.has(record)){
+              reportedPolylineWidths.add(record);
+              warn('polyline-geometric-width','Polyline geometric widths were omitted.');
+            }
+            if(published&&hasThickness&&!reportedPolylineThickness.has(record)){
+              reportedPolylineThickness.add(record);
+              warn('polyline-thickness','Polyline extrusion thickness was omitted.');
+            }
+          }
         }
         if(record.type==='3DFACE'||record.type==='SOLID'||record.type==='TRACE'){
           const basis=ocs(record),p=[10,11,12,13].map(code=>record.type==='3DFACE'?transform(xyz(record,code)):transform(basis.point(xyz(record,code))));
@@ -776,81 +1528,206 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
         }
         if(record.type==='INSERT'){
           const name=first(record,2,'').trim(),block=blocks.get(name);if(!block){skip('INSERT-missing','An INSERT references a missing block.');continue;}if(block.flags&4){skip('INSERT-xref','External reference files are not followed or loaded.');continue;}if(ancestry.includes(name))throw Error('Cyclic block references.');
-          const basis=ocs(record),position=basis.point(xyz(record)),sx=num(record,41,1),sy=num(record,42,1),sz=num(record,43,1),rotation=radians(num(record,50,0)),columns=num(record,70,1),rows=num(record,71,1);
+          const basis=ocs(record),position=basis.point(xyz(record)),sx=num(record,41,1),sy=num(record,42,1),sz=num(record,43,1),degrees=num(record,50,0),columns=num(record,70,1),rows=num(record,71,1);
           if(!sx||!sy||!sz||!Number.isInteger(columns)||!Number.isInteger(rows)||columns<1||rows<1||columns*rows>10000)throw Error('Invalid block scale or array.');
-          const c=Math.cos(rotation),s=Math.sin(rotation);
-          for(let row=0;row<rows;row++)for(let column=0;column<columns;column++){spendWork();
-            const apply=p=>{const x=(p.x-block.base.x)*sx+column*num(record,44,0),y=(p.y-block.base.y)*sy+row*num(record,45,0),z=(p.z-block.base.z)*sz;return transform(add(position,add(add(mul(basis.a,x*c-y*s),mul(basis.b,x*s+y*c)),mul(basis.n,z))));};
-            // Track exact admitted scale separately: subtracting transformed
-            // endpoints loses small radii at large insertion coordinates.
+          if(depth===0&&currentPaperLayout===null&&dwgMetadata===null&&basis.standard&&position.z===0&&
+            sx>0&&sx===sy&&sx===sz&&columns===1&&rows===1&&first(record,66,'0').trim()==='0'&&list[i+1]?.type!=='ATTRIB'&&
+            !hasOpaqueData(record)&&(first(record,420)!==undefined||num(record,62,256)!==0)){
+            const reference={...common,type:'INSERT',blockName:name,position:xy(position),scale:sx,rotation:degrees};
+            if(retainByBlockReference(reference,block))continue;
+          }
+          const rotation=radians(degrees),c=Math.cos(rotation),s=Math.sin(rotation);
+          const orient=(x,y,z)=>add(add(mul(basis.a,x*c-y*s),mul(basis.b,x*s+y*c)),mul(basis.n,z));
+          const applyDirection=p=>transformDirection(orient(p.x*sx,p.y*sy,p.z*sz));
+          for(let row=0;row<rows;row++)for(let column=0;column<columns;column++){
+            spendWork();
+            const apply=p=>{
+              const x=(p.x-block.base.x)*sx+column*num(record,44,0);
+              const y=(p.y-block.base.y)*sy+row*num(record,45,0);
+              const z=(p.z-block.base.z)*sz;
+              return transform(add(position,orient(x,y,z)));
+            };
+            // Preserve the admitted scale without subtracting offset endpoints.
             const circularHatchScale=basis.standard&&position.z===0&&block.base.z===0&&Math.abs(sx)===Math.abs(sy)?context.circularHatchScale*Math.abs(sx):undefined;
-            decodeRecords(block.records,{transform:apply,layer:common.layer,color:common.color??layers.get(common.layer)?.color,colorSource:common.colorSource??layers.get(common.layer)?.colorSource,circularHatchScale},depth+1,[...ancestry,name]);
+            decodeRecords(block.records,{transform:apply,transformDirection:applyDirection,
+              layer:common.layer,color:common.color??layers.get(common.layer)?.color,
+              colorSource:common.colorSource??layers.get(common.layer)?.colorSource,circularHatchScale},depth+1,[...ancestry,name]);
           }
           warn('block-expanded','Ordinary blocks are expanded into editable primitives; block identities and attributes are not retained.');continue;
         }
         if(record.type==='TEXT'||record.type==='MTEXT'){
-          const embedded=record.groups.findIndex(([code])=>code===101),main={...record,groups:embedded<0?record.groups:record.groups.slice(0,embedded)},basis=ocs(main),apply=p=>transform(basis.point(p)),horizontal=num(main,72,0),vertical=num(main,73,0),anchor=record.type==='TEXT'&&first(main,11)!==undefined&&(![0,3,5].includes(horizontal)||vertical!==0)?xyz(main,11):xyz(main),position=apply(anchor);
-          const directionIndex=main.groups.findLastIndex(([code])=>code===11),rotationIndex=main.groups.findLastIndex(([code])=>code===50),rotation=record.type==='MTEXT'?num(main,50,0):radians(num(main,50,0));
-          const direction=record.type==='MTEXT'&&directionIndex>rotationIndex?unit(xyz(main,11)):{x:Math.cos(rotation),y:Math.sin(rotation),z:0},tip=apply(add(anchor,direction)),up=apply(add(anchor,{x:-direction.y,y:direction.x,z:0}));
-          if(position.z!==0||tip.z!==0||up.z!==0)throw Error('Non-XY text is unsupported.');const hScale=Math.hypot(up.x-position.x,up.y-position.y),widthScale=Math.hypot(tip.x-position.x,tip.y-position.y);
-          let style=safeName(first(main,7));if(!styles.has(style)){style='Standard';warn('missing-style','Missing annotation styles use Standard.');}
-          const sourceStyle=styles.get(style),factor=(record.type==='TEXT'?num(main,41,sourceStyle.widthFactor):sourceStyle.widthFactor)*widthScale/hScale;
-          if(Math.abs(factor-sourceStyle.widthFactor)>1e-12){let derived=`ImportedText${styles.size+1}`;while(styles.has(derived))derived+='x';styles.set(derived,{...sourceStyle,name:derived,widthFactor:factor});style=derived;}
-          const rawContent=record.type==='MTEXT'?main.groups.filter(([code])=>code===1||code===3).map(([,raw])=>raw).join(''):first(main,1,''),decoded=decodeCADText(rawContent,record.type==='MTEXT');if(!decoded.text.trim())throw Error('Empty imported text.');
-          if(record.type==='TEXT'&&(horizontal!==0||vertical!==0))warn('text-alignment','Source TEXT alignment uses the shared text-box metrics.');
-          if(Math.abs(widthScale-hScale)>1e-10*Math.max(widthScale,hScale))warn('text-nonuniform','Nonuniform text scaling cannot retain native glyph proportions.');
-          const entity={...common,type:record.type,position:xy(position),text:decoded.text,height:num(main,40)*hScale,rotation:angle(Math.atan2(tip.y-position.y,tip.x-position.x)),style};
-          if(record.type==='MTEXT'){
-            entity.width=num(main,41)>0?num(main,41)*widthScale:Math.max(entity.height,decoded.text.length*entity.height*.6);
-            // Relative controls scale naturally with base height. Absolute height
-            // controls must follow a paper-unit/block scale exactly once.
-            const scaledRaw=rawContent.replace(/\\H([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*;/g,(_,n)=>`\\H${Number(n)*hScale};`),parsed=parseRichText(scaledRaw,{...styles.get(style),height:entity.height});entity.text=parsed.text;entity.richText={version:1,source:scaledRaw,attachment:num(main,71,1),lineSpacingStyle:num(main,73,1),lineSpacingFactor:num(main,44,1)};parsed.warnings.forEach(w=>warn(`rich-${w}`,`MTEXT retains unsupported formatting source: ${w}.`));publish(entity);continue;
+          const {entity,byBlock}=decodeAnnotation(record,common,transform,{
+            expandedBlock:depth>0&&dwgMetadata===null,
+            standaloneModelSpace:depth===0&&!currentPaperLayout&&dwgMetadata===null,
+          });
+          if(depth>0&&byBlock){
+            warn('rich-byblock-expanded','MTEXT ByBlock text uses adaptive ink after ordinary DXF block expansion removes the insertion context. The inline color code is retained.');
           }
-          const layout=textLayout(entity,{textStyles:[...styles.values()]}),c=Math.cos(radians(entity.rotation)),s=Math.sin(radians(entity.rotation));let dx=0,dy=0;
-          if(record.type==='TEXT'){dx=horizontal===1||horizontal===4?-layout.width/2:horizontal===2?-layout.width:0;dy=horizontal===4||vertical===2?-.325*entity.height:vertical===3?-entity.height:vertical===1?.35*entity.height:0;}
-          else{const attachment=num(main,71,1);dx=(attachment-1)%3===1?-entity.width/2:(attachment-1)%3===2?-entity.width:0;dy=Math.floor((attachment-1)/3)*layout.height/2;}
-          entity.position={x:entity.position.x+dx*c-dy*s,y:entity.position.y+dx*s+dy*c};publish(entity);continue;
+          publish(entity);continue;
         }
         if(record.type==='DIMENSION'){
-          const kind=({0:'linear',1:'aligned',3:'diameter',4:'radius',5:'angular'})[num(record,70)&7];if(!kind){const block=blocks.get(first(record,2,''));if(block){decodeRecords(block.records,context,depth+1,ancestry);warn('dimension-exploded','Unsupported dimension types import as cached picture primitives.');}else skip('DIMENSION','Dimension subtype has no supported definition or picture block.');continue;}
-          let style=safeName(first(record,3));if(!dimStyles.has(style))style='Standard';const origin=transform(xyz(record)),xAxis=transform(add(xyz(record),{x:1,y:0,z:0})),yAxis=transform(add(xyz(record),{x:0,y:1,z:0})),sx=Math.hypot(xAxis.x-origin.x,xAxis.y-origin.y),sy=Math.hypot(yAxis.x-origin.x,yAxis.y-origin.y);
-          if(origin.z!==0||xAxis.z!==0||yAxis.z!==0||Math.abs(sx-sy)>1e-10*Math.max(sx,sy))throw Error('Nonplanar/nonuniform dimension is unsupported.');
+          const flags=num(record,70),manualText=hasManualLinearDimensionText(flags);
+          const kind=({0:'linear',1:'aligned',3:'diameter',4:'radius',5:'angular'})[flags&7];
+          const obliqueGroups=record.groups.filter(([code])=>code===52);
+          let obliqueAngle, orientation=1;
+          if(obliqueGroups.length){
+            const value=obliqueGroups[0][1].trim();
+            obliqueAngle=Number(value);
+            if(obliqueGroups.length!==1||!value||!Number.isFinite(obliqueAngle)||!['linear','aligned'].includes(kind))throw importControlError('DXF_DIMENSION_OBLIQUE','DXF dimension group 52 requires one finite angle on a linear or aligned dimension.');
+            if(obliqueAngle!==0&&obliqueAngle%180===0)throw importControlError('DXF_DIMENSION_OBLIQUE','DXF dimension group 52 makes the extension lines parallel to the dimension line.');
+          }
+          if(!kind){const block=blocks.get(first(record,2,''));if(block){decodeRecords(block.records,context,depth+1,ancestry);warn('dimension-exploded','Unsupported dimension types import as cached picture primitives.');}else skip('DIMENSION','Dimension subtype has no supported definition or picture block.');continue;}
+          let style=safeName(first(record,3));if(!dimStyles.has(style)){
+            if(manualText)throw Error('Manual dimension text references a missing dimension style.');
+            style='Standard';
+          }
+          const textMovement=dimStyles.get(style).textMovement??0;
+          if(manualText&&textMovement!==2&&!aboveLineTextStyles.has(style))throw Error('Manual dimension text requires free movement (DIMTMOVE=2) or a supported above-line style with DIMTMOVE 0 or 1.');
+          const base=xyz(record), origin=transform(base),xAxis=transform(add(base,{x:1,y:0,z:0})),yAxis=transform(add(base,{x:0,y:1,z:0}));
+          const xVector={x:xAxis.x-origin.x,y:xAxis.y-origin.y,z:xAxis.z-origin.z}, yVector={x:yAxis.x-origin.x,y:yAxis.y-origin.y,z:yAxis.z-origin.z};
+          const sx=Math.hypot(xVector.x,xVector.y), sy=Math.hypot(yVector.x,yVector.y);
+          const planar=origin.z===0&&xAxis.z===0&&yAxis.z===0&&Math.abs(sx-sy)<=1e-10*Math.max(sx,sy);
+          if(obliqueAngle!==undefined||manualText){
+            const x=mul(xVector,1/sx),y=mul(yVector,1/sy);
+            if(!planar||!sx||!sy||Math.abs(x.x*y.x+x.y*y.y)>1e-10||num(record,210,0)!==0||num(record,220,0)!==0||num(record,230,1)<=0){
+              if(manualText)throw Error('Manual dimension text requires a +Z drawing plane and a uniform orthogonal transform.');
+              throw importControlError('DXF_DIMENSION_OBLIQUE','DXF dimension group 52 requires a +Z drawing plane and a uniform orthogonal transform.');
+            }
+            orientation=Math.sign(cross(x,y).z);
+          }
+          if(!planar)throw Error('Nonplanar/nonuniform dimension is unsupported.');
+          if(depth>0)style=styleNameForScaledDimension(style,sx);
+          else if(currentPaperLayout?.plotSettings.sourcePaperUnits==='in')style=styleNameForScaledDimension(style,25.4);
           const entity={...common,type:'DIMENSION',kind,placement:xy(origin),style,scale:sx};
-          if(['linear','aligned','angular'].includes(kind)){entity.p1=xy(transform(xyz(record,13)));entity.p2=xy(transform(xyz(record,14)));if(kind==='angular')entity.vertex=xy(transform(xyz(record,15)));if(kind==='linear')entity.axisAngle=num(record,50,0)+angle(Math.atan2(xAxis.y-origin.y,xAxis.x-origin.x));}
+          if(['linear','aligned','angular'].includes(kind)){entity.p1=xy(transform(xyz(record,13)));entity.p2=xy(transform(xyz(record,14)));if(kind==='angular')entity.vertex=xy(transform(xyz(record,15)));if(kind==='linear')entity.axisAngle=orientation*num(record,50,0)+angle(Math.atan2(xVector.y,xVector.x));}
           else{const opposite=transform(xyz(record,15)),center=kind==='radius'?origin:mul(add(origin,opposite),.5);entity.center=xy(center);entity.radius=Math.hypot(opposite.x-center.x,opposite.y-center.y);entity.placement=xy(opposite);}
+          if(obliqueAngle!==undefined)entity.obliqueAngle=orientation*obliqueAngle;
+          if(manualText){
+            entity.textMidpoint=manualDimensionText(record,transform);
+            if(textMovement===0&&!dimensionTextGuideOnLine(entity))throw Error('The DIMTMOVE=0 text guide must lie on the dimension line.');
+          }
           const override=decodeCADText(first(record,1,'')).text;if(override&&override!=='<>')entity.textOverride=override;publish(entity);warn('dimension-layout','Imported dimensions retain nonassociative definitions; native automatic label layout may differ.');continue;
         }
         if(record.type==='POINT'){skip('POINT','Standalone points are unsupported.');continue;}
         skip(record.type,`Unsupported ${record.type} objects were not imported.`);
       }catch(error){
         if(fatalImportErrors.has(error)||/nesting exceeds|Cyclic block|exceeds 100000/.test(error.message))throw error;
+        if(record.type==='DIMENSION'&&hasManualLinearDimensionText(Number(first(record,70))))throw importControlError('DXF_DIMENSION_TEXT_POSITION',`DXF manual dimension text could not be preserved. ${error.message}`);
+        if(record.type==='DIMENSION'&&record.groups.some(([code])=>code===52))throw importControlError('DXF_DIMENSION_OBLIQUE',`DXF dimension group 52 could not be preserved. ${error.message}`);
         skip(record.type,`Some ${record.type} objects cannot be represented: ${error.message}`);
       }
     }
   };
-  const modelRecords=records.filter(record=>record.section==='ENTITIES'&&first(record,67,'0').trim()!=='1'&&(!first(record,410)||first(record,410).trim()==='Model'));
+  const modelRecords=records.filter(inModelSpace);
   decodeRecords(modelRecords);
   // Paper geometry is owned by its persisted block record, including inactive
   // layouts stored in BLOCKS. Do not relocate it to Model or invent geometry.
   const layoutRecords=records.filter(r=>r.type==='LAYOUT').map(record=>{const split=record.groups.findIndex(([c,v])=>c===100&&v==='AcDbLayout'),plot={...record,groups:record.groups.slice(0,split)},layout={...record,groups:record.groups.slice(split+1)};return{record,plot,layout,name:first(layout,1,''),owner:layout.groups.filter(([c])=>c===330).at(-1)?.[1],order:num(layout,71,0)};}).filter(r=>r.name&&r.name!=='Model').sort((a,b)=>a.order-b.order);
+  const legacySequences=layoutRecords.length?legacyPaperPolylineSequences(records,sectionStarts,layoutRecords):new Map();
+  const isModelViewportId=id=>Number.isSafeInteger(id)&&id>1;
+  const clipTargets=dwgMetadata===null&&layoutRecords.length?viewportClipTargets(records):new Map();
+  let activePaperSource,activePaperId,activeModelViewportId;
+  const tileMode=header.$TILEMODE?.filter(([code])=>code!==999);
+  const explicitTileMode=dwgMetadata===null&&!duplicateHeaderNames.has('$TILEMODE')&&
+    tileMode?.length===1&&tileMode[0][0]===70?tileMode[0][1].trim():null;
+  if(explicitTileMode==='0'){
+    const blockRecords=records.filter(record=>record.section==='TABLES'&&record.type==='BLOCK_RECORD');
+    const activeBlocks=blockRecords.filter(record=>first(record,2,'').trim().toUpperCase()==='*PAPER_SPACE');
+    if(activeBlocks.length===1){
+      const handleOf=record=>first(record,5,'').trim().toUpperCase();
+      const activeOwner=handleOf(activeBlocks[0]);
+      const matchingLayouts=layoutRecords.filter(layout=>layout.owner?.trim().toUpperCase()===activeOwner);
+      if(activeOwner&&matchingLayouts.length===1&&blockRecords.filter(record=>handleOf(record)===activeOwner).length===1){
+        activePaperSource=matchingLayouts[0];
+      }
+    }
+  }
   for(const sourceLayout of layoutRecords){
-    const owned=records.filter(r=>['ENTITIES','BLOCKS'].includes(r.section)&&!['BLOCK','ENDBLK','VERTEX','SEQEND'].includes(r.type)&&(first(r,330)===sourceLayout.owner||first(r,410)===sourceLayout.name));
-    // Viewports are paper content even without a drawn paper-space entity;
-    // the overall navigation viewport still belongs to the layout itself.
-    if(!owned.length)continue;if(layouts.length>=32)throw Error('Imported drawing exceeds 32 paper layouts.');
+    const owned=records.filter(r=>['ENTITIES','BLOCKS'].includes(r.section)&&!['BLOCK','ENDBLK','VERTEX','SEQEND'].includes(r.type)&&
+      ((sourceLayout.owner&&first(r,330)===sourceLayout.owner)||first(r,410)===sourceLayout.name));
+    const paperRecords=owned.filter(r=>r.type!=='VIEWPORT'),viewports=owned.filter(r=>r.type==='VIEWPORT');
+    // The overall navigation viewport alone does not supply a model view.
+    if(!paperRecords.length&&!viewports.some(viewport=>isModelViewportId(num(viewport,69,1))))continue;
+    if(layouts.length>=32)throw Error('Imported drawing exceeds 32 paper layouts.');
+    const activeViewport=sourceLayout===activePaperSource?activeOwnedViewport(sourceLayout,viewports,records):null;
     const inch=num(sourceLayout.plot,72,1)===0,paperFactor=inch?25.4:1,sourceWidth=num(sourceLayout.plot,44,420),sourceHeight=num(sourceLayout.plot,45,297),media=first(sourceLayout.plot,4,''),canonical=/ARCH_D_\(36\.00_x_24\.00_Inches\)/i.test(media)&&Math.abs(sourceWidth-914.4)<.001&&Math.abs(sourceHeight-609.6)<.001;
-    const width=canonical?914.4:sourceWidth,height=canonical?609.6:sourceHeight,marginsMm={left:num(sourceLayout.plot,40,0),bottom:num(sourceLayout.plot,41,0),right:num(sourceLayout.plot,42,0),top:num(sourceLayout.plot,43,0)},originMm={x:num(sourceLayout.plot,46,0),y:num(sourceLayout.plot,47,0)},layout={id:`layout${layouts.length+1}`,name:safeName(sourceLayout.name,`Imported sheet ${layouts.length+1}`),paper:{size:'Custom',orientation:width>=height?'landscape':'portrait',widthMm:width,heightMm:height},entities:[],viewports:[],plotSettings:{marginsMm,originMm,renderOffsetMm:{x:marginsMm.left+originMm.x,y:marginsMm.bottom+originMm.y},sourcePaperUnits:inch?'in':'mm',sourceMediaMm:{width:sourceWidth,height:sourceHeight},deviceName:first(sourceLayout.plot,2,''),mediaName:media}};layouts.push(layout);currentPaperLayout=layout;
-    decodeRecords(owned.filter(r=>r.type!=='VIEWPORT'),{transform:p=>mul(p,paperFactor),layer:null,color:null});
-    for(const viewport of owned.filter(r=>r.type==='VIEWPORT')){
-      if(num(viewport,69,1)===1){warn('overall-paper-viewport','The overall paper navigation viewport is represented by the layout itself and written as one overall viewport on export.');continue;}
+    const width=canonical?914.4:sourceWidth,height=canonical?609.6:sourceHeight,marginsMm={left:num(sourceLayout.plot,40,0),bottom:num(sourceLayout.plot,41,0),right:num(sourceLayout.plot,42,0),top:num(sourceLayout.plot,43,0)},originMm={x:num(sourceLayout.plot,46,0),y:num(sourceLayout.plot,47,0)},layout={id:`layout${layouts.length+1}`,name:safeName(sourceLayout.name,`Imported sheet ${layouts.length+1}`),paper:{size:'Custom',orientation:width>=height?'landscape':'portrait',widthMm:width,heightMm:height},entities:[],viewports:[],plotSettings:{marginsMm,originMm,renderOffsetMm:{x:marginsMm.left+originMm.x,y:marginsMm.bottom+originMm.y},sourcePaperUnits:inch?'in':'mm',sourceMediaMm:{width:sourceWidth,height:sourceHeight},deviceName:first(sourceLayout.plot,2,''),mediaName:media}};currentPaperLayout=layout;
+    const paperContext={transform:p=>mul(p,paperFactor),layer:null,color:null};
+    const hasClips=viewports.some(viewport=>clipTargets.has(viewport)),consumedClips=new Set();
+    const owner=handleKey(sourceLayout.owner);
+    const sharedLayoutOwner=layoutRecords.some(layout=>layout!==sourceLayout&&handleKey(layout.owner)===owner);
+    const decodePaper=()=>{
+      const recordsForSheet=paperRecords.flatMap(record=>{
+        if(consumedClips.has(record))return [];
+        if(record.type!=='POLYLINE')return [record];
+        const flags=Number(first(record,70,0));
+        if(!legacyPaperPolylineFlags(flags)){
+          skip('POLYLINE','Unsupported legacy paper polyline type.');
+          return [];
+        }
+        const children=!sharedLayoutOwner&&ownedPaperPolylineSequence(record,sourceLayout,legacySequences.get(record));
+        if(children)return [record,...children];
+        skip('POLYLINE','A legacy paper polyline has no complete owned vertex sequence.');
+        return [];
+      });
+      decodeRecords(recordsForSheet,paperContext);
+    };
+    if(!hasClips)decodePaper();
+    for(const viewport of viewports){
+      const sourceViewportId=num(viewport,69,1);
+      if(sourceViewportId===1){warn('overall-paper-viewport','The overall paper navigation viewport is represented by the layout itself and written as one overall viewport on export.');continue;}
+      if(!paperRecords.length&&!isModelViewportId(sourceViewportId)){
+        skip('VIEWPORT','A paper viewport without a valid model viewport ID was skipped.');
+        continue;
+      }
       if(layout.viewports.length>=16)throw Error('Imported layout exceeds 16 model viewports.');
-      try{const center=xyz(viewport),w=num(viewport,40)*paperFactor,h=num(viewport,41)*paperFactor,viewHeight=num(viewport,45),normal=unit({x:num(viewport,16,0),y:num(viewport,26,0),z:num(viewport,36,1)}),yaw=angle(Math.atan2(normal.y,normal.x)),pitch=angle(Math.asin(normal.z)),roll=num(viewport,51,0),cy=Math.cos(radians(yaw)),sy=Math.sin(radians(yaw)),cp=Math.cos(radians(pitch)),sp=Math.sin(radians(pitch)),cr=Math.cos(radians(roll)),sr=Math.sin(radians(roll)),right={x:-sy*cr-cy*sp*sr,y:cy*cr-sy*sp*sr,z:cp*sr},up={x:-cy*sp*cr+sy*sr,y:-sy*sp*cr-cy*sr,z:cp*cr},target={x:num(viewport,17,0),y:num(viewport,27,0),z:num(viewport,37,0)},top=Math.abs(normal.x)<1e-12&&Math.abs(normal.y)<1e-12&&normal.z>0&&roll===0,modelCenter=top?add(target,{x:num(viewport,12,0),y:num(viewport,22,0),z:0}):add(target,add(mul(right,num(viewport,12,0)),mul(up,num(viewport,22,0)))),units=({0:'unitless',1:'in',2:'ft',4:'mm',5:'cm',6:'m'})[Number(hv('$INSUNITS'))]??'unitless',scaleDenominator=modelUnitMillimeters({units})*viewHeight/h;
-        const frame={x:center.x*paperFactor-w/2,y:center.y*paperFactor-h/2,width:w,height:h},frozenLayers=viewport.groups.filter(([c])=>c===331).map(([,handle])=>records.find(r=>r.type==='LAYER'&&first(r,5)===handle)).filter(Boolean).map(r=>safeName(first(r,2),'0')),view={id:`viewport-${first(viewport,5,`${layout.id}-${layout.viewports.length+1}`)}`,frame,modelCenter,scaleDenominator,locked:!!(num(viewport,90,0)&16384),frozenLayers,layer:ensureLayer(safeName(first(viewport,8,'0'),'0')),workspace:top?'2d':'3d',camera3d:{yaw:top?-90:yaw,pitch:top?90:pitch,roll,mode:top?'top':'custom',projection:'orthographic'},plotBorder:false};layout.viewports.push(view);
+      try{
+        const center=xyz(viewport),w=num(viewport,40)*paperFactor,h=num(viewport,41)*paperFactor,viewHeight=num(viewport,45);
+        const normal=unit({x:num(viewport,16,0),y:num(viewport,26,0),z:num(viewport,36,1)});
+        const yaw=angle(Math.atan2(normal.y,normal.x)),pitch=angle(Math.asin(normal.z)),roll=num(viewport,51,0);
+        const cy=Math.cos(radians(yaw)),sy=Math.sin(radians(yaw)),cp=Math.cos(radians(pitch)),sp=Math.sin(radians(pitch)),cr=Math.cos(radians(roll)),sr=Math.sin(radians(roll));
+        const right={x:-sy*cr-cy*sp*sr,y:cy*cr-sy*sp*sr,z:cp*sr};
+        const up={x:-cy*sp*cr+sy*sr,y:-sy*sp*cr-cy*sr,z:cp*cr};
+        const target={x:num(viewport,17,0),y:num(viewport,27,0),z:num(viewport,37,0)};
+        const viewCenter={x:num(viewport,12,0),y:num(viewport,22,0),z:0};
+        const top=Math.abs(normal.x)<1e-12&&Math.abs(normal.y)<1e-12&&normal.z>0&&roll===0;
+        const modelCenter=add(target,top?viewCenter:add(mul(right,viewCenter.x),mul(up,viewCenter.y)));
+        const units=({0:'unitless',1:'in',2:'ft',4:'mm',5:'cm',6:'m'})[Number(hv('$INSUNITS'))]??'unitless';
+        const scaleDenominator=modelUnitMillimeters({units})*viewHeight/h;
+        const frame={x:center.x*paperFactor-w/2,y:center.y*paperFactor-h/2,width:w,height:h},frozenLayers=viewport.groups.filter(([c])=>c===331).map(([,handle])=>records.find(r=>r.type==='LAYER'&&first(r,5)===handle)).filter(Boolean).map(r=>safeName(first(r,2),'0')),view={id:`viewport-${first(viewport,5,`${layout.id}-${layout.viewports.length+1}`)}`,frame,modelCenter,scaleDenominator,locked:!!(num(viewport,90,0)&16384),frozenLayers,layer:ensureLayer(safeName(first(viewport,8,'0'),'0')),workspace:top?'2d':'3d',camera3d:{yaw:top?-90:yaw,pitch:top?90:pitch,roll,mode:top?'top':'custom',projection:'orthographic'},plotBorder:false};
+        if(clipTargets.has(viewport)){
+          const target=clipTargets.get(viewport);
+          const boundary=!sharedLayoutOwner&&isModelViewportId(sourceViewportId)&&paperRecords.includes(target)
+            ?paperViewportClip(target,viewport,sourceLayout,frame,paperFactor,legacySequences.get(target)):null;
+          if(boundary){
+            view.boundary=boundary;
+            const outlineWarnings=[];
+            const {layer:clipLayer,color,colorSource,lineweight,linetype,dxfLinetype}=styleFor(target,paperContext,(...warning)=>outlineWarnings.push(warning));
+            const layerStyle=layers.get(clipLayer),plots=layerStyle.plot!==false;
+            const hasPattern=dxfLinetype||(!linetype&&layerStyle.dxfLinetype)||entityLinetypeScale(target)!==undefined;
+            if(!plots||clipLayer===view.layer&&!hasPattern){
+              consumedClips.add(target);
+              for(const warning of outlineWarnings)warn(...warning);
+              if(plots)Object.assign(view,{plotBorder:true,color,colorSource,lineweight,linetype});
+            }else warn('viewport-clip-outline','The viewport clip was restored and its plotted outline was retained as paper geometry.');
+          }else warn('viewport-clip','A viewport clipping boundary could not be restored. The viewport uses its rectangular frame. Any available outline follows ordinary paper import.');
+        }
+        layout.viewports.push(view);
+        if(viewport===activeViewport&&isModelViewportId(sourceViewportId))activeModelViewportId=view.id;
       }catch(error){skip('VIEWPORT',`A paper viewport could not be represented: ${error.message}`);}
     }
+    if(hasClips)decodePaper();
     currentPaperLayout=null;
+    if(paperRecords.length||layout.viewports.length){
+      layouts.push(layout);
+      if(sourceLayout===activePaperSource)activePaperId=layout.id;
+    }
   }
-  if(!entities.length&&!layouts.length)throw Error('The file has no supported model-space drawing geometry or paper layout content.');
+  if(!entities.length&&!layouts.length){
+    throw Object.assign(Error('The file has no supported model-space drawing geometry or paper layout content.'),{
+      code:'DXF_NO_EDITABLE_CONTENT',
+    });
+  }
   const units=({0:'unitless',1:'in',2:'ft',4:'mm',5:'cm',6:'m'})[Number(hv('$INSUNITS'))]??'unitless',rawPrecision=Number(hv('$LUPREC')??4),currentLayer=safeName(hv('$CLAYER'),'0');ensureLayer(currentLayer);
   const linearCode=Number(hv('$LUNITS')??2),angularCode=Number(hv('$AUNITS')??0),rawAngularPrecision=Number(hv('$AUPREC')??([1,4].includes(angularCode)?0:4)),precision=Number.isInteger(rawPrecision)&&rawPrecision>=0&&rawPrecision<=8?rawPrecision:4;
   const linearFormat=({2:'decimal',3:'engineering',4:'architectural'})[linearCode]??'decimal',angularFormat=({0:'decimal-degrees',1:'dms',3:'radians',4:'dms'})[angularCode]??'decimal-degrees';
@@ -859,10 +1736,39 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
   if(angularCode===4)warn('surveyor-bearings','Source survey bearings use degrees/minutes/seconds display; north/south bearing presentation is not retained.');
   const nativeAngularPrecision=Number.isInteger(rawAngularPrecision)&&rawAngularPrecision>=0&&rawAngularPrecision<=8?rawAngularPrecision:4;
   if(angularFormat==='dms'&&nativeAngularPrecision<4)warn('coarse-dms','Source degrees-only or degree/minute precision uses whole-second DMS display; geometric angles are retained.');
-  const unitSettings={units,precision,linearFormat,fractionPrecision:linearFormat==='architectural'?precision:4,angularInputUnit:angularCode===3?'radians':'degrees',angularFormat,angularPrecision:angularFormat==='dms'?Math.max(0,nativeAngularPrecision-4):nativeAngularPrecision};
-  const document={format:'Linecraft/1',dxfMetadata:{schemaVersion:1,inputVersion:inputDXFVersion},entities,layers:[...layers.values()],currentLayer,textStyles:[...styles.values()],dimStyles:[...dimStyles.values()],settings:unitSettings,workspace:entities.some(entity=>['MESH','POLY3D','CIRCLE3D','ARC3D'].includes(entity.type))?'3d':'2d',...(layouts.length?{layouts,activeSpace:'paper',activeLayoutId:layouts[0].id}:{}),...(imageResources.length?{imageResources,rasterSettings:{frame:num(records.find(record=>record.type==='RASTERVARIABLES')??{groups:[]},70,1)}}:{})};
+  const settings={units,precision,linearFormat,fractionPrecision:linearFormat==='architectural'?precision:4,angularInputUnit:angularCode===3?'radians':'degrees',angularFormat,angularPrecision:angularFormat==='dms'?Math.max(0,nativeAngularPrecision-4):nativeAngularPrecision,...(textSize!==undefined?{textSize}:{})};
+  const linetypeScale=header.$LTSCALE?.filter(([code])=>code!==999);
+  if(!duplicateHeaderNames.has('$LTSCALE')&&linetypeScale?.length===1&&linetypeScale[0][0]===40){
+    const scale=Number(linetypeScale[0][1]);
+    if(Number.isFinite(scale)&&scale>0&&scale!==1)settings.dxfGlobalLinetypeScale=scale;
+  }
+  const paperScale=header.$PSLTSCALE?.filter(([code])=>code!==999);
+  if(!duplicateHeaderNames.has('$PSLTSCALE')&&paperScale?.length===1&&paperScale[0][0]===70){
+    const token=paperScale[0][1].trim();
+    const mode=/^[+-]?\d+$/.test(token)?Number(token):NaN;
+    if(mode===0||mode===1)settings.dxfPaperLinetypeScale=mode;
+  }
+  // Keep viewport-only drawings on a visible paper sheet even if the header names Model.
+  const openModel=explicitTileMode==='1'&&entities.some(entity=>!entity.layoutId);
+  const layoutState=layouts.length?{
+    layouts,activeSpace:openModel||activeModelViewportId?'model':'paper',
+    activeLayoutId:openModel?null:(activePaperId??layouts[0].id),
+    ...(activeModelViewportId?{activeViewportId:activeModelViewportId}:{}),
+  }:{};
+  const document={format:'Linecraft/1',dxfMetadata:{schemaVersion:1,inputVersion:inputDXFVersion},entities,dxfLinetypes:[...linetypeDefinitions.values()],...(retainedBlocks.size?{blocks:[...retainedBlocks.values()]}:{}),layers:[...layers.values()],currentLayer,currentTextStyle,currentDimStyle,textStyles:[...styles.values()],dimStyles:[...dimStyles.values()],settings,workspace:entities.some(entity=>['MESH','POLY3D','CIRCLE3D','ARC3D'].includes(entity.type))?'3d':'2d',...layoutState,...(imageResources.length?{imageResources,rasterSettings:{frame:num(records.find(record=>record.type==='RASTERVARIABLES')??{groups:[]},70,1)}}:{})};
   checkSignal();const editor=createEditor();checkSignal();const accepted=editor.importJSON(JSON.stringify(document));checkSignal();if(!accepted.ok)throw Error(`Imported geometry did not pass document validation: ${accepted.message}`);
   const text=editor.serialize();checkSignal();if(new TextEncoder().encode(text).length>25*1024*1024)throw Error('Normalized drawing exceeds the 25MiB document limit.');
-  const report={sourceFormat:'DXF',inputDXFVersion,inputDXFVersionCoverage:'unverified',sourceName:String(sourceName).slice(0,1024),modelSourceEntities:modelRecords.filter(record=>!['VERTEX','SEQEND'].includes(record.type)).length,importedEntities:editor.state.entities.length,unsupportedByType:Object.fromEntries(unsupported),unsupportedEntities:[...unsupported.values()].reduce((sum,n)=>sum+n,0),warnings:[...warnings.values()],modelSpaceOnly:!layouts.length,paperLayouts:layouts.map(l=>({id:l.id,name:l.name,entities:editor.state.entities.filter(e=>e.layoutId===l.id).length,viewports:l.viewports.length,paper:l.paper,plotSettings:l.plotSettings})),sourceLayerStatesFromDWG:dwgMetadata!==null,sourceAssociationAdopted:false,originalFileWritten:false,scope:'Supported model and owned paper primitives with bounded ordinary block expansion, editable rich MTEXT and linked raster resources. Unsupported objects, missing image/font resources and rich-text layout limitations are reported; proprietary solids, xrefs and unrestricted native compatibility are not claimed.'};
+  const paperLayouts=editor.state.layouts.map(layout=>({
+    id:layout.id,name:layout.name,
+    entities:editor.state.entities.filter(entity=>entity.layoutId===layout.id).length,
+    viewports:layout.viewports.length,paper:layout.paper,plotSettings:layout.plotSettings,
+  }));
+  const report={sourceFormat:'DXF',inputDXFVersion,inputDXFVersionCoverage:'unverified',sourceName:String(sourceName).slice(0,1024),modelSourceEntities:modelRecords.filter(record=>!['VERTEX','SEQEND'].includes(record.type)).length,importedEntities:editor.state.entities.length,unsupportedByType:Object.fromEntries(unsupported),unsupportedEntities:[...unsupported.values()].reduce((sum,n)=>sum+n,0),warnings:[...warnings.values()],modelSpaceOnly:!paperLayouts.length,paperLayouts,sourceLayerStatesFromDWG:dwgMetadata!==null,sourceAssociationAdopted:false,originalFileWritten:false,
+    scope: 'Imports supported model-space and owned paper-space primitives, editable rich MTEXT, and linked raster resources. ' +
+      'For ordinary DXF, supported model-space references to qualifying planar blocks retain their shared definition with ByBlock MTEXT and eligible LINE, CIRCLE, ARC, and straight open or closed LWPOLYLINE members. ' +
+      'Other references can expand individually into editable primitives, with limitations reported. ' +
+      'The report flags unsupported objects, missing image or font resources, and rich-text layout limitations. ' +
+      'Scope excludes proprietary solids, external references, and unrestricted native compatibility.',
+  };
   checkSignal();return{text,report};
 }

@@ -1,0 +1,274 @@
+{
+  "format": "SyntheticStructuralImportResults/1",
+  "arithmetic": "Literal declared factors0.8*1*20=16PSF; projected dead7+2*sqrt(1+(6/12)^2), force rounded2decimals. No validator generated these result values.",
+  "records": [
+    {
+      "version": 1,
+      "kind": "linecraft-structural-roof-result",
+      "status": "calculation-only",
+      "exportHash": "94d6e32690b26f7dce74491757027b2d9fbcf6508a574fc34cd3925e57714be7",
+      "source": {
+        "documentHash": "653c5c959e611157eed8efd398fbb6e9d853cc37bb041c80412ed125d96feeb6",
+        "architectureHash": "7ee793bb9d72304ae5eb80d0885a1d3ba08376966249459fdf5b094a740e8b8e"
+      },
+      "regionId": "roof-region-a86b994aba5e27129d3d83af",
+      "engine": {
+        "id": "synthetic-literal-import-reference",
+        "version": "test-only",
+        "sourceCommit": "1111111111111111111111111111111111111111",
+        "roofLiveSHA256": "2222222222222222222222222222222222222222222222222222222222222222"
+      },
+      "calculationBoundsPSF": {
+        "min": 12,
+        "max": 20
+      },
+      "calculationPrecision": {
+        "factorDecimals": 3,
+        "loadDecimals": 6
+      },
+      "calculations": [
+        {
+          "faceId": "joined-main-0-1",
+          "pitchRisePer12": 8,
+          "memberTributaryAreaSF": 100,
+          "F": 8,
+          "R1": 0.8,
+          "R2": 1,
+          "L0PSF": 20,
+          "LrPSF": 16
+        },
+        {
+          "faceId": "joined-main-0-2",
+          "pitchRisePer12": 8,
+          "memberTributaryAreaSF": 100,
+          "F": 8,
+          "R1": 0.8,
+          "R2": 1,
+          "L0PSF": 20,
+          "LrPSF": 16
+        },
+        {
+          "faceId": "joined-main-2-1",
+          "pitchRisePer12": 6,
+          "memberTributaryAreaSF": 100,
+          "F": 6,
+          "R1": 0.8,
+          "R2": 1,
+          "L0PSF": 20,
+          "LrPSF": 16
+        },
+        {
+          "faceId": "joined-main-2-2",
+          "pitchRisePer12": 6,
+          "memberTributaryAreaSF": 100,
+          "F": 6,
+          "R1": 0.8,
+          "R2": 1,
+          "L0PSF": 20,
+          "LrPSF": 16
+        }
+      ],
+      "warnings": [
+        "Synthetic declared arithmetic only; no external engine execution or structural approval."
+      ]
+    },
+    {
+      "version": 2,
+      "kind": "linecraft-structural-roof-assignment-result",
+      "status": "calculation-only",
+      "exportHash": "6b140cadfa43b70e495274f2cc65224723b24a583093652014b4a7619901ad86",
+      "source": {
+        "documentHash": "653c5c959e611157eed8efd398fbb6e9d853cc37bb041c80412ed125d96feeb6",
+        "architectureHash": "7ee793bb9d72304ae5eb80d0885a1d3ba08376966249459fdf5b094a740e8b8e"
+      },
+      "regionId": "roof-region-ce6b4970cb76733873d0e013",
+      "engine": {
+        "id": "synthetic-literal-import-reference",
+        "version": "test-only",
+        "sourceCommit": "1111111111111111111111111111111111111111",
+        "roofLiveSHA256": "2222222222222222222222222222222222222222222222222222222222222222"
+      },
+      "calculationBoundsPSF": {
+        "min": 12,
+        "max": 20
+      },
+      "calculationPrecision": {
+        "factorDecimals": 3,
+        "loadDecimals": 6,
+        "forceDecimals": 2
+      },
+      "calculations": [
+        {
+          "assignmentId": "member-a",
+          "memberLabel": "Independent member",
+          "faceId": "joined-main-2-1",
+          "pitchRisePer12": 6,
+          "projectedTributaryAreaSF": 100,
+          "F": 6,
+          "R1": 0.8,
+          "R2": 1,
+          "L0PSF": 20,
+          "LrPSF": 16,
+          "deadLoadProjectedPSF": 9.236068,
+          "deadLoadPounds": 923.61,
+          "roofLivePounds": 1600
+        },
+        {
+          "assignmentId": "member-b",
+          "memberLabel": "Independent member",
+          "faceId": "joined-main-0-1",
+          "pitchRisePer12": 8,
+          "projectedTributaryAreaSF": 75,
+          "F": 8,
+          "R1": 0.8,
+          "R2": 1,
+          "L0PSF": 20,
+          "LrPSF": 16,
+          "deadLoadProjectedPSF": 0,
+          "deadLoadPounds": 0,
+          "roofLivePounds": 1200
+        }
+      ],
+      "warnings": [
+        "Synthetic declared arithmetic only; no external engine execution or structural approval."
+      ]
+    },
+    {
+      "version": 3,
+      "kind": "linecraft-structural-roof-boundary-result",
+      "status": "calculation-only",
+      "exportHash": "160ac70b5b9d2bb91f79b128f8850b75f3d93d6e4c0475d9505e3ba3b6f5c650",
+      "source": {
+        "documentHash": "653c5c959e611157eed8efd398fbb6e9d853cc37bb041c80412ed125d96feeb6",
+        "architectureHash": "7ee793bb9d72304ae5eb80d0885a1d3ba08376966249459fdf5b094a740e8b8e"
+      },
+      "regionId": "roof-region-ce6b4970cb76733873d0e013",
+      "engine": {
+        "id": "synthetic-literal-import-reference",
+        "version": "test-only",
+        "sourceCommit": "1111111111111111111111111111111111111111",
+        "roofLiveSHA256": "2222222222222222222222222222222222222222222222222222222222222222"
+      },
+      "calculationBoundsPSF": {
+        "min": 12,
+        "max": 20
+      },
+      "calculationPrecision": {
+        "factorDecimals": 3,
+        "loadDecimals": 6,
+        "forceDecimals": 2
+      },
+      "calculations": [
+        {
+          "assignmentId": "member-a",
+          "memberLabel": "Independent member",
+          "faceId": "joined-main-2-1",
+          "pitchRisePer12": 6,
+          "projectedTributaryAreaSF": 100,
+          "F": 6,
+          "R1": 0.8,
+          "R2": 1,
+          "L0PSF": 20,
+          "LrPSF": 16,
+          "deadLoadProjectedPSF": 9.236068,
+          "deadLoadPounds": 923.61,
+          "roofLivePounds": 1600
+        },
+        {
+          "assignmentId": "member-b",
+          "memberLabel": "Independent member",
+          "faceId": "joined-main-0-1",
+          "pitchRisePer12": 8,
+          "projectedTributaryAreaSF": 75,
+          "F": 8,
+          "R1": 0.8,
+          "R2": 1,
+          "L0PSF": 20,
+          "LrPSF": 16,
+          "deadLoadProjectedPSF": 0,
+          "deadLoadPounds": 0,
+          "roofLivePounds": 1200
+        }
+      ],
+      "warnings": [
+        "Synthetic declared arithmetic only; no external engine execution or structural approval."
+      ]
+    },
+    {
+      "version": 3,
+      "kind": "linecraft-structural-roof-boundary-result",
+      "status": "calculation-only",
+      "exportHash": "28febd800c24b01666e85d2824f39037dbfd175176cc807134cbd87f3dd04d18",
+      "source": {
+        "documentHash": "883a8209e5e7ca73a6117f9a4e66f66cf2c3939c9e950a28ed122349c5a3a82c",
+        "architectureHash": "01b57ceb201a48031ae400460eda042489fd016145a43911860179fadd0f37f9"
+      },
+      "regionId": "roof-region-338c37ca070a8b90e5aab3ca",
+      "engine": {
+        "id": "synthetic-literal-import-reference",
+        "version": "test-only",
+        "sourceCommit": "1111111111111111111111111111111111111111",
+        "roofLiveSHA256": "2222222222222222222222222222222222222222222222222222222222222222"
+      },
+      "calculationBoundsPSF": {
+        "min": 12,
+        "max": 20
+      },
+      "calculationPrecision": {
+        "factorDecimals": 3,
+        "loadDecimals": 6,
+        "forceDecimals": 2
+      },
+      "calculations": [
+        {
+          "assignmentId": "member-a",
+          "memberLabel": "Independent member",
+          "faceId": "roof-face-3-1",
+          "pitchRisePer12": 6,
+          "projectedTributaryAreaSF": 40,
+          "F": 6,
+          "R1": 0.8,
+          "R2": 1,
+          "L0PSF": 20,
+          "LrPSF": 16,
+          "deadLoadProjectedPSF": 9.236068,
+          "deadLoadPounds": 369.44,
+          "roofLivePounds": 640
+        },
+        {
+          "assignmentId": "member-b",
+          "memberLabel": "Independent member",
+          "faceId": "roof-face-3-1",
+          "pitchRisePer12": 6,
+          "projectedTributaryAreaSF": 40,
+          "F": 6,
+          "R1": 0.8,
+          "R2": 1,
+          "L0PSF": 20,
+          "LrPSF": 16,
+          "deadLoadProjectedPSF": 0,
+          "deadLoadPounds": 0,
+          "roofLivePounds": 640
+        },
+        {
+          "assignmentId": "member-c",
+          "memberLabel": "Explicit independent area",
+          "faceId": "roof-face-1-1",
+          "pitchRisePer12": 8,
+          "projectedTributaryAreaSF": 75,
+          "F": 8,
+          "R1": 0.8,
+          "R2": 1,
+          "L0PSF": 20,
+          "LrPSF": 16,
+          "deadLoadProjectedPSF": 0,
+          "deadLoadPounds": 0,
+          "roofLivePounds": 1200
+        }
+      ],
+      "warnings": [
+        "Synthetic declared arithmetic only; no external engine execution or structural approval."
+      ]
+    }
+  ]
+}

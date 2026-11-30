@@ -1628,6 +1628,456 @@
     "scope": "Declared version only: parse/import, native persistence, undo/redo, staged revisions and scripting token. General HEADER preservation and all version coverage remain unverified.",
     "writerProfileUnchanged": "AC1027"
   },
+  "currentLayerExchangePacket": {
+    "id": "LC-DXF-CURRENT-LAYER",
+    "state": "validated in an isolated continuation candidate",
+    "test": "tests/dxf-current-layer.test.mjs",
+    "scope": "Ordinary DXF exchange of the current named layer. AC1018 import, command editing, Undo/Redo, native reopen, AC1027 export and semantic reopen verified with synthetic model/paper geometry. Layer 0 remains implicit.",
+    "independentReader": "ezdxf 1.4.3: layer, units, coordinates and generated handles/owners verified; zero audit errors or repairs.",
+    "autoCAD": "AutoCAD LT 2027 X.118.0.0 Core Console: read-only synthetic AC1027 open verified the current layer, inch units, model edit and paper sentinel. Interactive and installed Linecraft behavior remain unqualified."
+  },
+  "currentTextStyleExchangePacket": {
+    "id": "LC-DXF-CURRENT-TEXT-STYLE",
+    "state": "validated in an isolated continuation candidate",
+    "test": "tests/dxf-current-text-style.test.mjs",
+    "scope": "Resolves a valid group 7 HEADER $TEXTSTYLE against the imported STYLE table. New TEXT uses its supported font and the imported document retains the selected style through Undo/Redo, native reopen and AC1027 exchange. Malformed or unresolved values use Standard with a warning.",
+    "independentReader": "ezdxf 1.4.3: style, font reference, inch units, both model TEXT definitions and unique handles verified; zero audit errors or repairs.",
+    "autoCAD": "AutoCAD LT 2027 X.118.0.0 Core Console: read-only synthetic AC1027 open verified current STYLE, units and both model TEXT definitions. Interactive, plotting device and installed Linecraft behavior remain unqualified."
+  },
+  "currentDimensionStyleExchangePacket": {
+    "id": "LC-DXF-CURRENT-DIMENSION-STYLE",
+    "state": "validated in an isolated continuation candidate",
+    "test": "tests/dxf-current-dimension-style.test.mjs",
+    "scope": "Resolves a valid group 2 HEADER $DIMSTYLE against the imported DIMSTYLE table. A new DIMLINEAR uses the named style and retains definition points, measurement and label through Undo/Redo, native reopen and AC1027 exchange. Malformed or unresolved values use Standard with a warning.",
+    "independentReader": "ezdxf 1.4.3: active style, inch units, 48-inch measurement, model owner and owned dimension picture label verified. Zero audit errors or repairs.",
+    "autoCAD": "AutoCAD LT 2027 X.118.0.0 Core Console: read-only AC1027 open verified current DIMSTYLE, inch units and the model dimension definition with a valid depiction block. Full dimension coverage and release readiness are pending."
+  },
+  "textHeightExchangePacket": {
+    "id": "LC-DXF-TEXT-HEIGHT",
+    "state": "validated in an isolated continuation candidate",
+    "test": "tests/dxf-text-height.test.mjs",
+    "scope": "AC1018 import, editable default-height TEXT, Undo/Redo, native reopen and AC1027 export/reopen. Fixed STYLE height takes precedence. The active variable height uses HEADER $TEXTSIZE where available. Ordinary DXF export synchronizes group 42 for the active variable style with the new-text default, while the native save retains the imported last-used value.",
+    "independentReader": "ezdxf 1.4.3: two AC1027 files verified active style, both height fields, inch units, literal-percent and control text, model owner, coordinates and generated handles. Zero audit errors or repairs.",
+    "autoCAD": "AutoCAD LT 2027 X.118.0.0 Core Console: two read-only synthetic AC1027 opens verified style heights, model TEXT and inch units, including the restored variable default. Dimension regeneration, interactive native editing and installed Linecraft qualification are pending."
+  },
+  "fixedDimensionHeightRegenerationPacket": {
+    "id": "LC-DXF-FIXED-DIMENSION-HEIGHT",
+    "state": "validated in an isolated continuation candidate",
+    "test": "tests/dxf-dimension-fixed-height.test.mjs",
+    "scope": "Model dimension labels honor fixed STYLE height separately from DIMTXT and DIMSCALE. Native editing, Undo/Redo, DXF picture and reimport retain label height. Regressions cover physical block and paper-inch transforms, clipboard conflict handling and near-vertical aligned dimensions.",
+    "independentReader": "ezdxf 1.4.3: model dimension style references, definitions, picture labels, extension lines and ownership verified. A second fixture verified scaled and flattened block height. Zero audit errors or repairs.",
+    "autoCAD": "AutoCAD LT 2027 X.118.0.0 Core Console reapplied each named DIMSTYLE and regenerated three model dimensions on a read-only synthetic copy. Both fixed labels remained 5 at DIMSCALE 1 and 2. The variable label remained 4 with DIMTXT 2 and DIMSCALE 2. Definition points and extension lines matched. Interactive and installed Linescraft qualification remain pending."
+  },
+  "dimensionLayoutRegenerationPacket": {
+    "id": "LC-DXF-DIMENSION-LAYOUT",
+    "state": "validated in an isolated continuation candidate",
+    "test": "tests/dxf-dimension-layout.test.mjs",
+    "scope": "Fitting closed-filled arrows on model-space linear and aligned dimensions. The dimension line meets the arrow bases, the cached label uses a nominal DIMGAP baseline, and DXF DIMENSION has a separate middle-center reference. Legacy crowded, tick and paper layout paths remain in use.",
+    "independentReader": "ezdxf 1.4.3: checked model dimension definitions, picture ownership, line endpoints, arrow vertices and both label anchors with zero audit errors or repairs.",
+    "autoCAD": "AutoCAD LT 2027 X.118.0.0 Core Console matched trimmed endpoints and arrow geometry on three regenerated model-space dimensions. Native Arial baseline and midpoint residuals were at most 0.096 and 0.053 model inches respectively. Native crowded, rotated, paper and annotative cases remain outside this evidence."
+  },
+  "crowdedDimensionFitPacket": {
+    "id": "LC-DXF-DIMENSION-FIT",
+    "state": "validated in an isolated continuation candidate",
+    "test": "tests/dxf-dimension-fit.test.mjs",
+    "scope": "Automatic placement for horizontal model-space linear/aligned dimensions with closed-filled arrows. Separately fits above-line text and arrows, follows the second origin for outside text, and derives dimension-line tails while preserving the editable definition.",
+    "independentReader": "ezdxf 1.4.3 reopened both exports, 58 cases in total, with zero audit errors or repairs and verified ownership, cached line geometry, style references, ordered origins and label anchors.",
+    "autoCAD": "AutoCAD LT 2027 X.118.0.0 reproduced all 58 placement choices under the tested default fit settings. Maximum horizontal midpoint residual was 0.233 model inches and maximum text-side tail residual was 0.466 inches. Font-dependent text transitions and other native fit settings remain outside this evidence."
+  },
+  "rotatedDimensionFitPacket": {
+    "id": "LC-DXF-ROTATED-DIMENSION-FIT",
+    "state": "validated in an isolated continuation candidate",
+    "test": "tests/dxf-dimension-fit.test.mjs",
+    "scope": "Model-space linear and aligned closed-arrow dimensions use their local axes for fit at any orientation. Reversed origins still direct an outside label to the second definition point. Vertical text uses the upward reading direction.",
+    "independentReader": "ezdxf 1.4.3 verified the AC1027 definitions, ordered origins, model and picture ownership, arrow vertices and label anchors for sixteen dimensions. Both baseline and final exports audited with zero errors or repairs.",
+    "autoCAD": "AutoCAD LT 2027 X.118.0.0 Core Console matched fit and label side on fifteen of sixteen regenerated cases. At the exact 6.25-inch cutoff rotated ten degrees, AutoCAD moved the arrows outside while Linecraft treats projection roundoff as fitting. The tests do not establish all native fit settings or physical plotting behavior."
+  },
+  "obliqueDimensionExtensionPacket": {
+    "id": "LC-DXF-DIMENSION-GROUP-52",
+    "state": "validated in an isolated continuation candidate",
+    "test": "tests/dxf-dimension-oblique.test.mjs",
+    "scope": "Ordinary DXF round trips a relative group 52 angle for supported planar linear and aligned dimensions. It retains the original projected measurement, renders oblique extensions, preserves explicit perpendicular values, and handles uniform rotated and reflected transforms. Malformed or unrepresentable declarations refuse partial import.",
+    "independentReader": "ezdxf 1.4.3 verified all seven AC1027 definitions, model and picture ownership, group 52 presence and values, extension endpoints, arrow tips and projected measurements. Zero audit errors or repairs.",
+    "autoCAD": "AutoCAD LT 2027 X.118.0.0 Core Console verified the exact seven-case export on open, REGEN and after five native DIMEDIT Oblique operations. The maximum measured extension coordinate difference was 0.000469 inches in this model fixture. Other dimension styles, interactive editing and physical plot verification remain separate."
+  },
+  "dimensionTextPositionPacket": {
+    "id": "LC-DXF-DIMENSION-TEXT-POSITION",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-dimension-text-position.test.mjs",
+    "scope": "Ordinary DXF retains explicit text positions for supported +Z planar linear and aligned dimensions. Free movement (DIMTMOVE=2) preserves the midpoint; the above-line move-line style (0) retains the on-line guide and line placement; the above-line leader style (1) derives its two strokes within the dimension picture. Linecraft reports unsupported placements, orientation and entity style overrides explicitly. Leader fit near the cutoff uses Linecraft font metrics."
+  },
+  "hatchParallelPacket": {
+    "id": "LC-DXF-HATCH-PARALLEL",
+    "state": "isolated continuation candidate",
+    "test": "tests/hatch-pattern-dxf.test.mjs",
+    "scope": "Ordinary DXF round trips supported nonassociative ANSI31 and Linecraft parallel hatches with one closed straight boundary and one continuous +Z line family. Pattern line direction, perpendicular spacing and phase follow the shared MOVE geometry. Multiple families, holes, curved patterned boundaries, dashed patterns and nonuniform transforms remain outside the supported import scope."
+  },
+  "mtextUnboundedPacket": {
+    "id": "LC-DXF-MTEXT-UNBOUNDED",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-text-percent.test.mjs",
+    "scope": "DXF MTEXT with zero or omitted reference width measures its content without automatic wrapping and exports reference width zero. A width property or grip edit can create an explicit wrap width. TEXT and MTEXT retain their separate rules for percent and symbol controls. Ordinary TEXT import consumes unknown or terminal percent prefixes, interprets supported short decimal controls, and reports blank text and nonprintable ASCII controls. Ordinary MTEXT preserves its raw source and retains the tested literal unknown pairs."
+  },
+  "layerZeroStraightPolylineExplicitLinetypePacket": {
+    "id": "LC-DXF-LWPOLYLINE-STRAIGHT-LAYER-ZERO-EXPLICIT-LINETYPE",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "Eligible straight layer-0 open and closed LWPOLYLINE block members retain a supported explicit linetype independently of the INSERT pattern or insertion-layer pattern. Inherited paint and lineweight stay independent, and DXF export preserves explicit group 6 even for Continuous. Custom, scaled or conflicting patterns use fallback."
+  },
+  "layerZeroStraightPolylineZeroVertexTagsPacket": {
+    "id": "LC-DXF-LWPOLYLINE-STRAIGHT-LAYER-ZERO-ZERO-VERTEX-TAGS",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "Eligible straight layer-0 open and closed LWPOLYLINE members tolerate explicit zero start width, end width and bulge in each vertex's field sequence. DXF export omits these defaults and preserves ordered geometry and inherited stroke styles. Nonzero, duplicate or misplaced vertex fields use fallback."
+  },
+  "namedLayerStraightPolylineZeroVertexTagsPacket": {
+    "id": "LC-DXF-LWPOLYLINE-STRAIGHT-NAMED-LAYER-ZERO-VERTEX-TAGS",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "Eligible straight named-layer open and closed LWPOLYLINE members tolerate explicit zero start width, end width and bulge on each vertex in coordinate and field order. Export omits these zero defaults. Nonzero, duplicate or misplaced vertex fields use fallback."
+  },
+  "namedLayerStraightPolylineByBlockPaintWeightPacket": {
+    "id": "LC-DXF-LWPOLYLINE-STRAIGHT-NAMED-LAYER-BYBLOCK-PAINT-LINEWEIGHT",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "Eligible straight open and closed named-layer LWPOLYLINE members preserve ByBlock paint and lineweight independently. Each property uses the INSERT override or its layer fallback, while ByLayer uses the member layer. ByBlock linetype, the member layer's visibility and ordered topology survive DXF exchange."
+  },
+  "namedLayerStraightPolylineByBlockLinetypePacket": {
+    "id": "LC-DXF-LWPOLYLINE-STRAIGHT-NAMED-LAYER-BYBLOCK-LINETYPE",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "Eligible straight open and closed named-layer LWPOLYLINE members retain group 6 BYBLOCK in their MTEXT block. The pattern uses the INSERT override or its layer fallback. ByLayer uses the polyline layer, and its paint, weight, visibility and topology stay independent."
+  },
+  "layerZeroStraightPolylineByBlockLinetypePacket": {
+    "id": "LC-DXF-LWPOLYLINE-STRAIGHT-LAYER-ZERO-BYBLOCK-LINETYPE",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "Eligible straight open and closed layer-0 LWPOLYLINE members preserve group 6 BYBLOCK in their MTEXT block. The pattern uses the INSERT override or its layer fallback and stays independent of paint, lineweight and topology. ByLayer uses the insertion-layer pattern."
+  },
+  "layerZeroStraightPolylineExplicitColorPacket": {
+    "id": "LC-DXF-LWPOLYLINE-STRAIGHT-LAYER-ZERO-EXPLICIT-COLOR",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "Eligible straight open and closed layer-0 LWPOLYLINE members can retain explicit true color or adaptive ACI 7 alongside a standard explicit, ByLayer or ByBlock lineweight and ByLayer linetype. Paint stays independent of insertion color and DXF preserves groups 62, 370 and 420 as applicable."
+  },
+  "layerZeroStraightPolylineWeightPacket": {
+    "id": "LC-DXF-LWPOLYLINE-STRAIGHT-LAYER-ZERO-LINEWEIGHT",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "Eligible straight open and closed layer-0 LWPOLYLINE members retain an explicit standard, ByLayer or ByBlock lineweight alongside either inherited paint. ByLayer uses insertion-layer weight. ByBlock uses the INSERT override or its layer fallback. The ByLayer linetype, shared definition and ordered vertices survive DXF exchange."
+  },
+  "layerZeroStraightPolylinePaintPacket": {
+    "id": "LC-DXF-LWPOLYLINE-STRAIGHT-LAYER-ZERO-PAINT",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "Eligible straight open and closed layer-0 LWPOLYLINE members with explicit standard lineweight and ByLayer linetype preserve ByLayer or ByBlock paint in their qualifying MTEXT block. ByLayer uses the insertion-layer color. ByBlock uses the INSERT color or its layer fallback. The explicit lineweight remains independent and DXF preserves paint and topology."
+  },
+  "namedLayerStraightOpenPolylineBlockPacket": {
+    "id": "LC-DXF-LWPOLYLINE-STRAIGHT-OPEN-NAMED-LAYER-BLOCK",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "An eligible straight open named-layer LWPOLYLINE at zero elevation stays owned by its qualifying ByBlock MTEXT block. Two-vertex and longer paths preserve their ordered vertices without a closing edge. Explicit zero and omitted flags import as open and export with group 70 set to zero. Supported stroke styles and rotated uniformly scaled references round trip through DXF. Widths, bulges, linetype generation and nonplanar geometry continue through fallback."
+  },
+  "namedLayerStraightClosedPolylineBlockPacket": {
+    "id": "LC-DXF-LWPOLYLINE-STRAIGHT-CLOSED-NAMED-LAYER-BLOCK",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "An eligible straight closed named-layer LWPOLYLINE at zero elevation stays owned by its qualifying ByBlock MTEXT block. Ordered vertices, closure, ByLayer or supported explicit stroke styles and rotated uniformly scaled references survive DXF exchange. Vertex widths, bulges and nonplanar geometry continue through fallback."
+  },
+  "namedLayerPlanarArcByBlockPaintWeightPacket": {
+    "id": "LC-DXF-ARC-NAMED-LAYER-BYBLOCK-PAINT-LINEWEIGHT",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "An eligible named-layer ARC preserves ByBlock paint and lineweight independently. Each ByBlock property uses the INSERT style or its layer fallback, while ByLayer uses the member layer. The ARC retains its named layer visibility, wrapped sweep and independently inherited linetype."
+  },
+  "namedLayerPlanarArcByBlockLinetypePacket": {
+    "id": "LC-DXF-ARC-NAMED-LAYER-BYBLOCK-LINETYPE",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "An eligible named-layer ARC preserves group 6 BYBLOCK with the INSERT pattern or its layer fallback, while ByLayer uses the member layer pattern. The ARC keeps its wrapped sweep, paint, weight and layer visibility."
+  },
+  "layerZeroPlanarArcByBlockLinetypePacket": {
+    "id": "LC-DXF-ARC-LAYER-ZERO-BYBLOCK-LINETYPE",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "An eligible layer-0 ARC preserves group 6 BYBLOCK, uses the INSERT pattern or its layer fallback, and keeps the wrapped sweep and independent paint and weight. ByLayer linetype follows the effective insertion layer."
+  },
+  "layerZeroPlanarArcExplicitColorPacket": {
+    "id": "LC-DXF-ARC-LAYER-ZERO-EXPLICIT-COLOR",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "An eligible layer-0 ARC preserves true color or adaptive ACI 7 independently of INSERT paint, with explicit, ByLayer or ByBlock lineweight. DXF exchange keeps the color encoding, weight, wrapped sweep and shared block owner."
+  },
+  "layerZeroPlanarArcWeightPacket": {
+    "id": "LC-DXF-ARC-LAYER-ZERO-INHERITED-LINEWEIGHT",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "An eligible layer-0 planar ARC keeps ByLayer or ByBlock paint with explicit, ByLayer or ByBlock lineweight. ByLayer weight follows the INSERT layer, while ByBlock uses the reference override or insertion-layer fallback. The owned ARC preserves its sweep and groups 62 and 370."
+  },
+  "layerZeroPlanarArcPaintPacket": {
+    "id": "LC-DXF-ARC-LAYER-ZERO-INHERITED-COLOR",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "An eligible layer-0 planar ARC with explicit standard lineweight preserves ByLayer or ByBlock color through block transforms and DXF exchange. ByLayer uses the effective layer, while ByBlock starts with the INSERT override."
+  },
+  "planarArcBlockMemberPacket": {
+    "id": "LC-DXF-ARC-PLANAR-BLOCK-MEMBER",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "An eligible standard-XY ARC on a named layer remains in a shared ByBlock MTEXT definition. Keep its positive sweep through wrapped group 50/51 angles, transforms, rendering and DXF exchange. Ordinary named-layer styles are supported."
+  },
+  "namedLayerByBlockCircleColorPacket": {
+    "id": "LC-DXF-CIRCLE-NAMED-LAYER-BYBLOCK-COLOR",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "An eligible named-layer CIRCLE preserves group 62 value 0 and uses explicit INSERT color or insertion-layer paint. ByLayer color stays on the member layer. The circle retains independent linetype, weight, geometry and visibility."
+  },
+  "namedLayerByBlockCircleLineweightPacket": {
+    "id": "LC-DXF-CIRCLE-NAMED-LAYER-BYBLOCK-LINEWEIGHT",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "An eligible named-layer CIRCLE preserves group 370 value -2 and follows the INSERT weight or insertion layer. ByLayer weight follows the circle's own layer. Paint, linetype, geometry and shared block ownership remain independent."
+  },
+  "namedLayerByBlockCircleLinetypePacket": {
+    "id": "LC-DXF-CIRCLE-NAMED-LAYER-BYBLOCK-LINETYPE",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "An eligible named-layer CIRCLE preserves group 6 BYBLOCK and uses the INSERT linetype or its insertion layer fallback. ByLayer linetype follows the member layer. The circle keeps its own layer, color, weight and visibility."
+  },
+  "layerZeroByBlockCircleLinetypePacket": {
+    "id": "LC-DXF-CIRCLE-LAYER-ZERO-BYBLOCK-LINETYPE",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "An eligible layer-0 CIRCLE preserves group 6 BYBLOCK and draws with the INSERT linetype or the effective layer fallback. Default and explicit ByLayer follow the effective layer. The circle keeps its owned geometry and independent color and lineweight."
+  },
+  "layerZeroExplicitCircleColorInheritedWeightPacket": {
+    "id": "LC-DXF-CIRCLE-LAYER-ZERO-EXPLICIT-COLOR-INHERITED-WEIGHT",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "An eligible layer-0 CIRCLE preserves true color or adaptive ACI 7 with explicit, ByLayer or ByBlock lineweight. DXF exchange retains the independent color and weight fields and the shared block owner."
+  },
+  "layerZeroExplicitCircleColorPacket": {
+    "id": "LC-DXF-CIRCLE-LAYER-ZERO-EXPLICIT-COLOR",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "An eligible layer-0 CIRCLE with an explicit standard lineweight preserves true color or adaptive ACI 7 independently of INSERT paint. DXF exchange preserves the separate color fields and the circle's own weight."
+  },
+  "layerZeroByBlockCircleInheritedWeightPacket": {
+    "id": "LC-DXF-CIRCLE-LAYER-ZERO-BYBLOCK-COLOR-INHERITED-WEIGHT",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "An eligible layer-0 CIRCLE retains ByBlock paint with explicit, ByLayer or ByBlock weight. ByLayer weight follows the effective INSERT layer, ByBlock weight follows the reference override with layer fallback, and the shared block preserves groups 62 and 370."
+  },
+  "layerZeroByBlockCircleColorPacket": {
+    "id": "LC-DXF-CIRCLE-LAYER-ZERO-BYBLOCK-COLOR",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "An eligible layer-0 CIRCLE with explicit standard lineweight preserves ByBlock paint. It draws with the INSERT color or its effective layer color, keeps its own weight, and exports group 62 value 0."
+  },
+  "layerZeroByBlockCircleWeightPacket": {
+    "id": "LC-DXF-CIRCLE-LAYER-ZERO-BYBLOCK-LINEWEIGHT",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "An eligible layer-0 CIRCLE with ByLayer paint retains explicit ByBlock lineweight. Its weight uses the INSERT override or effective insertion layer. Its color stays ByLayer and group 370 preserves -2 on DXF export."
+  },
+  "layerZeroByLayerCircleWeightPacket": {
+    "id": "LC-DXF-CIRCLE-LAYER-ZERO-BYLAYER-LINEWEIGHT",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "An eligible layer-0 CIRCLE with ByLayer paint accepts omitted or explicit ByLayer lineweight. It follows the effective INSERT layer weight, preserves group 370 value -1 on export, and retains the same owned geometry, paint, and pattern."
+  },
+  "layerZeroByLayerCirclePacket": {
+    "id": "LC-DXF-CIRCLE-LAYER-ZERO-BYLAYER-COLOR",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "An eligible layer-0 CIRCLE with ByLayer paint and an explicit standard lineweight stays owned by the retained MTEXT block. It draws in the effective insertion layer color and preserves the circle's own weight, geometry and DXF groups 62 and 370."
+  },
+  "planarCircleBlockMemberPacket": {
+    "id": "LC-DXF-PLANAR-CIRCLE-BLOCK-MEMBER",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "An eligible planar CIRCLE on a named layer stays in a shared ByBlock MTEXT definition. The local center, radius, layer and supported ordinary styling survive native persistence, per-INSERT rendering and DXF exchange."
+  },
+  "namedLayerByBlockLineweightPacket": {
+    "id": "LC-DXF-LINE-NAMED-LAYER-BYBLOCK-LINEWEIGHT",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "An eligible owned planar LINE on a named layer preserves group 370 value -2 for ByBlock lineweight. The weight follows the INSERT override or its layer, while default or explicit ByLayer follows the member layer. The LINE keeps its own layer and independent paint and pattern."
+  },
+  "layerZeroByBlockLinetypePacket": {
+    "id": "LC-DXF-LINE-LAYER-ZERO-BYBLOCK-LINETYPE",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "An eligible owned layer-0 planar LINE preserves group 6 BYBLOCK and uses the INSERT pattern or its layer fallback. Default or explicit ByLayer uses the effective layer pattern. The existing color and lineweight modes retain their separate meanings."
+  },
+  "namedLayerByBlockLinetypePacket": {
+    "id": "LC-DXF-LINE-NAMED-LAYER-BYBLOCK-LINETYPE",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "An eligible owned planar LINE on a named layer preserves group 6 BYBLOCK. Its effective pattern follows the INSERT linetype, falling back to the INSERT layer. The LINE keeps its own layer, color and lineweight."
+  },
+  "layerZeroExplicitLineColorPacket": {
+    "id": "LC-DXF-LINE-LAYER-ZERO-EXPLICIT-COLOR",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "Eligible owned layer-0 planar LINEs preserve explicit RGB or adaptive ACI 7 independently of INSERT paint. The effective layer remains the INSERT layer, and the validated lineweight modes are preserved. DXF export retains the owned LINE's true-color or ACI group."
+  },
+  "layerZeroByBlockLinePacket": {
+    "id": "LC-DXF-LINE-LAYER-ZERO-BYBLOCK",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "Eligible owned layer-0 planar LINEs retain group 62 value 0. Their effective layer follows the INSERT, their color follows its explicit or inherited paint, and their ByLayer, ByBlock or explicit lineweight retains its own meaning."
+  },
+  "layerZeroLineweightPacket": {
+    "id": "LC-DXF-LINE-LAYER-ZERO-LINEWEIGHT",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "Eligible owned layer-0 planar LINEs with ByLayer color distinguish ByLayer and ByBlock lineweight. Default or explicit ByLayer follows the effective layer and exports group 370 value -1. ByBlock follows explicit INSERT lineweight with layer fallback and exports -2. Existing explicit weights and unmarked native layer-0 inheritance remain supported."
+  },
+  "layerZeroByLayerLinePacket": {
+    "id": "LC-DXF-LINE-LAYER-ZERO-BYLAYER",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "An eligible owned planar LINE on layer 0 with ByLayer color and an explicit standard lineweight follows the effective INSERT layer color. It retains group 62 value 256 against explicit INSERT paint and uses ordinary ByLayer paint in expanded display geometry. Unsupported layer-0 color and lineweight modes retain the existing fallback."
+  },
+  "namedLayerByBlockLinePacket": {
+    "id": "LC-DXF-LINE-NAMED-LAYER-BYBLOCK",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "An eligible retained planar LINE on a named layer preserves DXF ACI 0 and inherits the INSERT color, with visibility and non-color properties on its own layer. The LINE stays uncolored in the shared definition, and DXF export preserves the owner and group 62 value 0."
+  },
+  "planarLineBlockMemberPacket": {
+    "id": "LC-DXF-PLANAR-LINE-BLOCK-MEMBER",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-planar-line-block-member.test.mjs",
+    "scope": "Eligible ByBlock MTEXT definitions retain supported planar LINE members on named layers in source order. Local endpoints, built-in linetype, standard lineweight, and ByLayer, true color or adaptive ACI 7 color semantics survive exchange. Unsupported LINE attributes or geometry retain the existing whole-definition fallback."
+  },
+  "mtextMultipleBlockMembersPacket": {
+    "id": "LC-DXF-MTEXT-MULTIPLE-BLOCK-MEMBERS",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-mtext-multiple-block-members.test.mjs",
+    "scope": "Eligible flat MTEXT-only block definitions retain all members in source order when at least one member uses entity or inline ByBlock color. Per-member styles, layers and rich source survive exchange. Existing definition and member bounds apply, and unsupported companions keep expansion and its diagnostics."
+  },
+  "mtextNamedLayerByBlockPacket": {
+    "id": "LC-DXF-MTEXT-NAMED-LAYER-BYBLOCK",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-mtext-named-layer-byblock.test.mjs",
+    "scope": "Eligible nonzero-layer MTEXT block members preserve entity-level ByBlock color and their named layer, including members without an inline ByBlock override. Base and inline ByBlock use the insertion paint, inline ByLayer and visibility follow the named member layer, and exchange retains group 62 value 0 for the owned member."
+  },
+  "mtextLayerZeroColorPacket": {
+    "id": "LC-DXF-MTEXT-LAYER-ZERO-COLOR",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-mtext-layer-zero-color.test.mjs",
+    "scope": "Eligible DXF block MTEXT on layer 0 preserves explicit entity RGB, explicit and default entity ByLayer, and entity ByBlock. Base and inline colors resolve through the effective insertion and layer, while legacy unmarked native layer-0 members continue to inherit ByBlock."
+  },
+  "mtextUniformBlockScalePacket": {
+    "id": "LC-DXF-MTEXT-UNIFORM-BLOCK-SCALE",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-mtext-uniform-block-scale.test.mjs",
+    "scope": "Eligible ByBlock MTEXT definitions retain references with equal positive DXF scale on all three axes. Native expansion scales absolute inline height once and keeps relative and literal escapes intact. Nonuniform transformations and invalid scaled geometry retain existing diagnostics."
+  },
+  "mtextBlockOwnershipPacket": {
+    "id": "LC-DXF-MTEXT-BLOCK-OWNERSHIP",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-mtext-block-ownership.test.mjs",
+    "scope": "Ordinary modelspace unit-scale DXF references to a named, planar single-MTEXT definition preserve the shared block when the child has a named layer and active ByBlock runs. Source ownership must be consistent; attributes, nonuniform transformations, and unsupported definitions retain existing diagnostics and expansion behavior."
+  },
+  "mtextInlineByBlockColorPacket": {
+    "id": "LC-DXF-MTEXT-INLINE-BYBLOCK-COLOR",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-mtext-inline-byblock-color.test.mjs",
+    "scope": "MTEXT \\C0 uses adaptive drawing ink outside a block insertion and the effective insertion color inside a supported block. Text, underline and overline preserve independent ByLayer and explicit color scopes. Linecraft block definitions and insertion colors export with the exact rich source. Ordinary DXF import that expands a block explicitly reports loss of its ByBlock color context."
+  },
+  "mtextInlineByLayerColorPacket": {
+    "id": "LC-DXF-MTEXT-INLINE-BYLAYER-COLOR",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-mtext-inline-bylayer-color.test.mjs",
+    "scope": "MTEXT \\C256 resolves the active run and its decorations from the entity's layer, including adaptive ACI 7 and live layer edits. Entity color, scoped formatting, exact rich source and plot color modes are preserved."
+  },
+  "mtextInlineIndexedColorPacket": {
+    "id": "LC-DXF-MTEXT-INLINE-INDEXED-COLOR",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-mtext-inline-indexed-color.test.mjs",
+    "scope": "Named ACI indices 1 through 7 in MTEXT \\C scope color through nested groups and paragraphs. Text and decorations preserve exact inline source. ACI 7 follows the document's existing screen and plot color behavior. Extended indices and invalid operands retain the inline-color diagnostic."
+  },
+  "mtextInlineTrueColorPacket": {
+    "id": "LC-DXF-MTEXT-INLINE-TRUE-COLOR",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-mtext-inline-true-color.test.mjs",
+    "scope": "Explicit decimal MTEXT \\c controls from 0 through 16777215 map to RGB for text and underline or overline. Formatting groups, paragraph carryover, source, and plot color modes are preserved. Unsupported indexed \\C and invalid color controls retain the inline-color diagnostic."
+  },
+  "mtextEmptyGroupEncodedClosePacket": {
+    "id": "LC-DXF-MTEXT-EMPTY-GROUP-ENCODED-CLOSE",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-mtext-empty-group-encoded-close.test.mjs",
+    "scope": "Before a following encoded MTEXT brace, a single empty group with a raw opening and encoded closing brace preserves an even encoded or mixed slash run and scopes formatting like the raw control. Exact rich source and prior saved interpretation are preserved. Fully encoded and encoded-open forms retain their established import behavior."
+  },
+  "mtextEmptyGroupBracesPacket": {
+    "id": "LC-DXF-MTEXT-EMPTY-GROUP-BRACES",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-mtext-empty-group-braces.test.mjs",
+    "scope": "An even run containing encoded backslashes before raw empty groups and an encoded brace retains the literal slash pairs and existing formatting scope. Exact rich source and previously saved interpretation are preserved. Odd runs, encoded or nonempty groups, and paragraph operands stay outside this rule."
+  },
+  "mtextComposedParagraphPacket": {
+    "id": "LC-DXF-MTEXT-COMPOSED-PARAGRAPH",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-mtext-composed-paragraph.test.mjs",
+    "scope": "A contiguous run containing Unicode-encoded backslashes before a separately encoded uppercase P applies the ordinary MTEXT slash-pair and paragraph rules. Linecraft preserves the original rich source, established raw-only behavior, and saved interpretation. Separated runs, direct tails and lowercase letter p are separate."
+  },
+  "mtextMixedSlashBracesPacket": {
+    "id": "LC-DXF-MTEXT-MIXED-SLASH-BRACES",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-mtext-mixed-slash-braces.test.mjs",
+    "scope": "Immediately adjacent mixtures of raw and Unicode-encoded backslashes before an encoded MTEXT brace use the total slash count for literal braces and balanced formatting groups. Exact rich source and prior native interpretation are retained. Separated runs and other Unicode operands are outside this result."
+  },
+  "mtextEncodedSlashBracesPacket": {
+    "id": "LC-DXF-MTEXT-ENCODED-SLASH-BRACES",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-mtext-encoded-slash-braces.test.mjs",
+    "scope": "Contiguous encoded backslashes before an encoded brace match raw formatting controls. Each earlier slash pair contributes one literal slash. An odd trailing slash escapes the brace and an even run leaves a formatting delimiter. The exact rich source and saved interpretation survive editing and exchange. Raw mixtures and gaps in the encoded run are separate."
+  },
+  "mtextEncodedBracesPacket": {
+    "id": "LC-DXF-MTEXT-ENCODED-BRACES",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-mtext-encoded-braces.test.mjs",
+    "scope": "DXF MTEXT treats Unicode-encoded braces after odd raw backslash runs as group delimiters and after even runs as literal braces. It retains the exact rich source and uses the existing group balance and nesting limits. Previously saved native files retain their stored interpretation. Encoded backslashes adjacent to braces are separate."
+  },
+  "mtextEncodedParagraphPacket": {
+    "id": "LC-DXF-MTEXT-ENCODED-PARAGRAPH",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-mtext-encoded-paragraph.test.mjs",
+    "scope": "Ordinary DXF MTEXT interprets U+0050 after even raw backslashes as a paragraph break with the preceding literal slashes retained. The original rich source persists. Odd raw runs and prior native documents retain their own interpretation. Encoded backslashes, lowercase letter p, intervening groups and brace operands are separate cases."
+  },
+  "mtextEncodedBackslashPacket": {
+    "id": "LC-DXF-MTEXT-ENCODED-BACKSLASH",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-mtext-encoded-backslash.test.mjs",
+    "scope": "Ordinary DXF MTEXT interprets contiguous Unicode-encoded backslashes followed immediately by a supported non-ASCII glyph operand and preserves the exact original rich source. Native CAD round trips can rewrite this form, including the two-backslash case measured here. Mixed raw escapes, formatting boundaries and ASCII glyph operands are separate."
+  },
+  "mtextUnicodeBackslashPacket": {
+    "id": "LC-DXF-MTEXT-UNICODE-BACKSLASH",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-mtext-unicode-backslash.test.mjs",
+    "scope": "Direct non-ASCII Unicode glyph escapes following raw backslash pairs retain their literal slash and decoded glyph in MTEXT. The source and decode behavior persist through edits and exchange. ASCII formatting escapes, encoded backslash runs and empty-group boundary cases require separate handling."
+  },
+  "mtextLowercaseUnicodePacket": {
+    "id": "LC-DXF-MTEXT-LOWERCASE-UNICODE",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-mtext-lowercase-unicode.test.mjs",
+    "scope": "Ordinary DXF MTEXT decodes direct lowercase Unicode escapes in rich content and keeps malformed lowercase sequences visible. The imported interpretation is preserved with the exact rich source through editing and exchange. Previously stored rich source keeps its existing interpretation. Unicode-like sequences behind literal backslashes have separate receiving-CAD cases outside this result."
+  },
+  "escapedDecimalTextPacket": {
+    "id": "LC-DXF-TEXT-ESCAPED-DECIMAL",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-escaped-decimal.test.mjs",
+    "scope": "Direct DXF Unicode digit escapes can join raw digits in an ordinary TEXT decimal percent operand. The decoder consumes up to three decoded digits and applies the existing warning for nonprintable ASCII controls. MTEXT retains original formatting source and displays the tested decimal digits literally. Nested Unicode escapes that encode the introducing backslash are outside this result."
+  },
+  "arialC1TextPacket": {
+    "id": "LC-DXF-TEXT-ARIAL-C1",
+    "state": "isolated continuation candidate",
+    "test": "tests/dxf-c1-decimal.test.mjs",
+    "scope": "Ordinary Arial TEXT gives decoded C1 scalars U+0080 through U+009F no glyph or layout width. Editable content, native persistence and DXF continue to retain the scalar. AutoCAD LT's Simplex SHX produced different glyph bounds for the same values. Ordinary Linecraft import uses its documented Arial fallback for unsupported SHX styles, so that appearance falls outside this compatibility result."
+  },
   "captureValidationPacket": {
     "id": "LC-DXF-ACYCLIC-CAPTURE-VALIDATOR",
     "version": "1.36.1-beta.32",
@@ -1883,5 +2333,1613 @@
     "implementationReady": false,
     "attachmentEnabled": false,
     "remaining": "Retained-authority session resume, unknown prepare/adopt resolution, production preload/output integration and actual desktop qualification."
+  },
+  "acquisitionIntentPacket": {
+    "id": "LC-DXF-ACQUISITION-INTENT-RESOLUTION",
+    "status": "implemented-source-only",
+    "version": "1.36.1-beta.56",
+    "scope": "Bounded pre-await acquisition identity and exact prepared/adopted/released phase resolution; no chooser/adoption replay, actual existing-editor history commit before finish, complete original metadata and late-edit protection.",
+    "record": "docs/DXF-ACQUISITION-INTENT.md",
+    "tests": [
+      "tests/dxf-acquisition-intent.test.mjs"
+    ],
+    "focusedPublic": {
+      "tests": 50,
+      "pass": 50,
+      "affectedTests": 460,
+      "affectedPass": 460,
+      "unchangedOriginalRecoveryTests": 30,
+      "unchangedCheckpointPairTests": 42
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Retained-authority session resume, production preload/output integration and actual desktop qualification."
+  },
+  "retainedAuthorityPacket": {
+    "id": "LC-DXF-RETAINED-AUTHORITY-REBIND",
+    "status": "implemented-source-only",
+    "version": "1.36.1-beta.57",
+    "scope": "Development reload witness retains a validated complete current/saved checkpoint pair and exact main owner/association/queue epoch; one guarded rebind and read-only lost-confirmation acknowledgment preserve dirty state without replaying acquisition or file effects.",
+    "record": "docs/DXF-RETAINED-AUTHORITY.md",
+    "tests": [
+      "tests/dxf-retained-authority.test.mjs"
+    ],
+    "focusedPublic": {
+      "tests": 47,
+      "pass": 47,
+      "affectedTests": 444,
+      "affectedPass": 444,
+      "unchangedCheckpointPairTests": 42
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Remaining bound output integration, production bridge attachment, and actual desktop/native/client qualification. Pending/unknown transactions and packaged rebind remain unsupported."
+  },
+  "boundPDFPacket": {
+    "id": "LC-DXF-BOUND-PDF-OUTPUT",
+    "status": "implemented-source-only",
+    "version": "1.36.1-beta.58",
+    "scope": "Bound current Plot uses captured main accepted native text/title; saved Publish uses main chooser-selected stable native reads. Internal guards cover validation, build, isolated rendering, destination dispatch and rename retries. Exact renderer leases preserve full local metadata and quarantine unknown publication even alongside late edits.",
+    "record": "docs/DXF-BOUND-PDF.md",
+    "tests": [
+      "tests/dxf-bound-pdf.test.mjs"
+    ],
+    "focusedPublic": {
+      "tests": 50,
+      "pass": 50,
+      "affectedBeforeLastTwoAcceptanceCases": 231,
+      "affectedPass": 231
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Remaining bound clipboard/image/structural routes, production bridge attachment and actual native/PDF/client/daily-use qualification."
+  },
+  "boundGeometryClipboardPacket": {
+    "id": "LC-DXF-BOUND-GEOMETRY-CLIPBOARD",
+    "status": "implemented-source-only",
+    "version": "1.36.1-beta.59",
+    "scope": "Bound geometry clipboard derives selected geometry and resources from exact accepted main native authority. Exact renderer intent and action leases protect copy/cut/paste, native publication certainty, original-editor history and late edits or metadata.",
+    "record": "docs/DXF-BOUND-CLIPBOARD.md",
+    "tests": [
+      "tests/dxf-bound-clipboard.test.mjs",
+      "tests/dxf-renderer-synchronization.test.mjs"
+    ],
+    "focusedPublic": {
+      "tests": 53,
+      "pass": 53
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Bound text/image/structural routes, production bridge attachment and actual native/client/daily-use qualification."
+  },
+  "boundImageResourcePacket": {
+    "id": "LC-DXF-BOUND-IMAGE-RESOURCE",
+    "status": "implemented-source-only",
+    "version": "1.36.1-beta.60",
+    "scope": "Bound image resolution derives resource identity from accepted main native authority, reads a bounded stable handle, and applies a verified result through the original renderer editor with exact leases, metadata/transient guards, Undo and normal binding synchronization.",
+    "record": "docs/DXF-BOUND-IMAGE.md",
+    "tests": [
+      "tests/dxf-bound-image.test.mjs"
+    ],
+    "focusedPublic": {
+      "tests": 57,
+      "pass": 57
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Bound focused-text and structural routes, production bridge attachment and actual native/client/daily-use qualification."
+  },
+  "boundFocusedTextPacket": {
+    "id": "LC-DXF-BOUND-FOCUSED-TEXT",
+    "status": "partial-source-only",
+    "version": "1.36.1-beta.61",
+    "scope": "Partial focused-text prerequisite: bound plain-text Copy/Cut/Paste on supported editable text inputs and textareas, with accepted authority, bounded verified clipboard transport, original-field guards and native editing history retention. Bound Undo/Redo and unsupported controls remain refused and unfinished.",
+    "record": "docs/DXF-BOUND-TEXT.md",
+    "tests": [
+      "tests/dxf-bound-text.test.mjs"
+    ],
+    "focusedPublic": {
+      "tests": 78,
+      "pass": 78
+    },
+    "isolatedHiddenDOM": {
+      "checks": 9,
+      "pass": 9,
+      "transport": "synthetic authority and clipboard; real DOM/native edit primitives"
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Exact-target native text Undo/Redo; number/select/contenteditable and other unsupported controls; remaining structural/output prerequisites, production attachment and native/client/daily-use qualification."
+  },
+  "boundStructuralRequestLoadPacket": {
+    "id": "LC-DXF-BOUND-STRUCTURAL-REQUEST-LOAD",
+    "status": "reviewed-source-only",
+    "version": "1.36.1-beta.62",
+    "scope": "Bound structural request loading from accepted main authority, with stable bounded JSON reads, existing protocol1/2/3 validation and preservation of later structural drafts, original native editor and baseline.",
+    "record": "docs/DXF-BOUND-STRUCTURAL-LOAD.md",
+    "tests": [
+      "tests/dxf-bound-structural-load.test.mjs"
+    ],
+    "focusedPublic": {
+      "tests": 72,
+      "pass": 72
+    },
+    "adjacentPublic": {
+      "tests": 42,
+      "pass": 42
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Bound structural export/result import, partial focused text, production attachment and native/client/daily-use qualification."
+  },
+  "boundStructuralRequestExportPacket": {
+    "id": "LC-DXF-BOUND-STRUCTURAL-REQUEST-EXPORT",
+    "status": "reviewed-source-only",
+    "version": "1.36.1-beta.63",
+    "scope": "Bound structural request export from accepted main authority and explicit validated options, guarded create-only JSON publication, exact request acknowledgment and preservation of later drafts/native history/baseline.",
+    "record": "docs/DXF-BOUND-STRUCTURAL-EXPORT.md",
+    "tests": [
+      "tests/dxf-bound-structural-export.test.mjs"
+    ],
+    "focusedPublic": {
+      "tests": 74,
+      "pass": 74
+    },
+    "adjacentPublic": {
+      "tests": 114,
+      "pass": 114
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Bound structural result import, partial focused text, production attachment and native/client/daily-use qualification."
+  },
+  "boundStructuralResultImportPacket": {
+    "id": "LC-DXF-BOUND-STRUCTURAL-RESULT-IMPORT",
+    "status": "reviewed-source-only",
+    "version": "1.36.1-beta.64",
+    "scope": "Bound structural result import from accepted native authority and exact captured source request, stable bounded JSON reading, independent result/verification validation and preservation of later drafts/results/native history/baseline.",
+    "record": "docs/DXF-BOUND-STRUCTURAL-IMPORT.md",
+    "tests": [
+      "tests/dxf-bound-structural-import.test.mjs"
+    ],
+    "focusedPublic": {
+      "tests": 90,
+      "pass": 90
+    },
+    "adjacentPublic": {
+      "tests": 66,
+      "pass": 66
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Partial focused text, production attachment and native/client/daily-use qualification."
+  },
+  "layerNameHistoryCandidate": {
+    "status": "partial-source-candidate",
+    "version": "1.36.1-beta.65",
+    "scope": "Single isolated Add layer name document with accepted main history authorization, exact lifetime/focus/revision guards and native history preservation. Other controls and production attachment remain unfinished.",
+    "record": "docs/DXF-LAYER-NAME-HISTORY.md",
+    "sourceChecks": {
+      "existingText": 78,
+      "mainHistory": 13
+    },
+    "nativeIntegration": {
+      "passed": 25,
+      "total": 26,
+      "retainedFailure": "Single-step undo grouping expectation; separately validated native parity, not a 26/26 relabel."
+    },
+    "clipboardGuardChecks": {
+      "latest": 2,
+      "passed": 2
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Final source gate; other text controls; Windows IME/OS clipboard/accessibility; production attachment and integrated native/client/daily-use qualification."
+  },
+  "annotationHistoryCandidate": {
+    "status": "partial-source-candidate",
+    "version": "1.36.1-beta.66",
+    "scope": "Isolated annotation textarea reuses the original-document history boundary while preserving TEXT, MTEXT, LEADER, rich source, Apply/Cancel, command and drawing history semantics. Other controls and production attachment remain unfinished.",
+    "record": "docs/DXF-ANNOTATION-HISTORY.md",
+    "sourceChecks": {
+      "existingAffected": 91,
+      "annotationOwnerRouting": 12
+    },
+    "nativeIntegration": {
+      "passed": 33,
+      "total": 34,
+      "retainedFailure": "Tab after Apply reached body; explicit wrap repair separately checked."
+    },
+    "nativeFollowup": {
+      "passed": 7,
+      "total": 7
+    },
+    "newLeaderCommand": {
+      "passed": 1,
+      "total": 1
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Final source gate; remaining actual text controls and Windows IME/OS clipboard/accessibility; production attachment and integrated native/client/daily-use qualification."
+  },
+  "commandHistoryCandidate": {
+    "status": "partial-source-candidate",
+    "version": "1.36.1-beta.67",
+    "scope": "Actual command combobox uses one original isolated input with same-document suggestions, native draft history, exact main authority and guarded empty-command CAD history. Other focused controls and production attachment remain unfinished.",
+    "record": "docs/DXF-COMMAND-HISTORY.md",
+    "sourceChecks": {
+      "existingAffected": 103,
+      "commandOwnerRouting": 19
+    },
+    "nativeIntegration": {
+      "passed": 24,
+      "total": 25,
+      "retainedFailure": "Recall fixture bypassed application command recall."
+    },
+    "nativeFollowup": {
+      "passed": 6,
+      "total": 8,
+      "retainedFailures": [
+        "Restored initial TEXT invalidated assumed empty count; actual LINE undo occurred.",
+        "Unseeded initial pointer did not establish movement."
+      ]
+    },
+    "nativeTargetedFinal": {
+      "passed": 3,
+      "total": 3
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Final source gate; actual remaining focused controls and Windows IME/OS clipboard/accessibility; production attachment and integrated native/client/daily-use qualification.",
+    "nativeMenuCorrection": {
+      "passed": 1,
+      "total": 1
+    },
+    "nativeInvocations": 5,
+    "evidenceLimit": "Third targeted run original detailed JSON/source map overwritten during accidental repeated fourth run; stdout, runner identity and process/lock receipts retained. Fourth repetition is not additional qualification."
+  },
+  "referenceSearchHistoryCandidate": {
+    "status": "partial-source-candidate",
+    "version": "1.36.1-beta.68",
+    "scope": "Actual command reference search keeps one original type=search input and native history across parent-owned query/category result rerenders, with exact modal/session authority and guarded Run command focus. Other focused controls and production attachment remain unfinished.",
+    "record": "docs/DXF-REFERENCE-SEARCH-HISTORY.md",
+    "sourceChecks": {
+      "existingAffected": 122,
+      "referenceSearchGuards": 20
+    },
+    "nativeInvocations": 3,
+    "nativeReachedRuns": 2,
+    "nativeLaunchFailures": 1,
+    "nativeInitial": {
+      "passed": 11,
+      "total": 18,
+      "limits": "Rapid requests conservatively refused before bridge; native clear fixture missed glyph."
+    },
+    "nativeTargeted": {
+      "passed": 7,
+      "total": 7,
+      "sourceChanged": false,
+      "fixture": "Witnessed input-event quiescence >220ms and actual native clear glyph position; exact asynchronous cause not established."
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Source gate; other focused controls and unrestricted rapid input, Windows IME/OS clipboard/accessibility; production attachment and broader native/client/daily-use qualification."
+  },
+  "layoutNameHistoryCandidate": {
+    "status": "partial-source-candidate",
+    "version": "1.36.1-beta.69",
+    "scope": "Actual page-setup layout name uses one original native input with independent history, exact modal/editor/layout/drawing snapshot and guarded Apply. Parent paper controls retain validation and millimeter semantics. Other focused controls and production attachment remain unfinished.",
+    "record": "docs/DXF-LAYOUT-NAME-HISTORY.md",
+    "sourceChecks": {
+      "initial": {
+        "passed": 30,
+        "total": 31
+      },
+      "final": {
+        "passed": 31,
+        "total": 31
+      },
+      "existingAffected": 248
+    },
+    "nativeIntegration": {
+      "passed": 20,
+      "total": 21,
+      "retainedFailure": "Fixture expected reopening during an active lease; actual guard refused."
+    },
+    "nativeTargetedAttempt2": {
+      "passed": 0,
+      "total": 1,
+      "retainedFailure": "History bridge not entered; complete entry blockers not observed in this attempt."
+    },
+    "nativeTargetedAttempt3": {
+      "passed": 1,
+      "total": 1,
+      "observedPrerequisite": "fontRefresh true before admission, then settled; stale reply quarantined and new draft Apply refused."
+    },
+    "repairs": {
+      "lateDrawingApply": 1,
+      "pendingCloseFixture": 2
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Final source gate; actual viewport-custom-scale and remaining focused controls; unrestricted rapid-input, OS clipboard, Windows IME/accessibility; production attachment and integrated native/client/daily-use qualification."
+  },
+  "viewportScaleHistoryCandidate": {
+    "status": "partial-source-candidate",
+    "version": "1.36.1-beta.70",
+    "scope": "Actual custom viewport scale uses one original native input with independent history, exact modal/editor/layout/viewport/drawing snapshot and guarded Apply. Existing scale parsing, preview and standard picker semantics are preserved. Other focused controls and production attachment remain unfinished.",
+    "record": "docs/DXF-VIEWPORT-SCALE-HISTORY.md",
+    "sourceChecks": {
+      "focused": {
+        "passed": 41,
+        "total": 41
+      },
+      "existingAffected": 279
+    },
+    "nativeAttempt1": {
+      "passed": 1,
+      "total": 25,
+      "retainedFailure": "Invalid fixture viewport selection; intended editing paths unreached, apparent locked refusal not independently qualified."
+    },
+    "nativeAttempt2": {
+      "passed": 25,
+      "total": 25,
+      "pageErrors": 0,
+      "correction": "Select actual VIEWPORT proxy and assert exact selected viewport; product source map unchanged469."
+    },
+    "repairs": {
+      "viewportSelectionFixture": 1
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Final source gate; actual new-text-style-name and remaining focused controls; unrestricted rapid input, OS clipboard, Windows IME/accessibility; production attachment and integrated native/client/daily-use qualification."
+  },
+  "textStyleNameHistoryCandidate": {
+    "status": "partial-source-candidate",
+    "version": "1.36.1-beta.71",
+    "scope": "Actual new text-style name uses one original native input with independent history, exact settings draft/editor/modal/drawing owner and guarded Create/Apply. Shared settings context preserves late edits and retained failed-load drafts. Other focused controls and production attachment remain unfinished.",
+    "record": "docs/DXF-TEXT-STYLE-NAME-HISTORY.md",
+    "sourceChecks": {
+      "initial": {
+        "passed": 52,
+        "total": 56,
+        "failure": "Overbroad VM function extraction included unrelated font code."
+      },
+      "final": {
+        "passed": 59,
+        "total": 59
+      },
+      "existingAffected": 320
+    },
+    "nativeBaseline": {
+      "passed": 1,
+      "total": 1,
+      "sourceFiles": 471,
+      "observation": "Enter submits Settings without creating typed name."
+    },
+    "nativeAttempt1": {
+      "passed": 28,
+      "total": 29,
+      "retainedFailure": "Old input.isConnected incorrectly treated as iframe attachment; final Apply in that case unreached."
+    },
+    "nativeTargetedAttempt2": {
+      "passed": 1,
+      "total": 1,
+      "pageErrors": 0,
+      "correction": "Verify old owner/live/snapshot/frame and distinct sole new child, then final Apply; unchanged473-file product source."
+    },
+    "repairs": {
+      "failedChildDraftPreservation": 1,
+      "presetRefusalIndicator": 1,
+      "sourceHarnessSlice": 1,
+      "nativeRetirementFixture": 1,
+      "implementationPreparation": 1,
+      "legacyHostLayout": 1
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Final source gate; actual new-dim-style-name with independent lifetimes under shared settings ownership, remaining focused controls; unrestricted input/OS clipboard/IME/accessibility; production attachment and integrated native/client/daily-use qualification.",
+    "legacyNative": {
+      "passed": 1,
+      "total": 1,
+      "inputWidth": 210.25,
+      "hostWidth": 210.25,
+      "bridgeAttached": false
+    },
+    "correctedBoundNative": {
+      "passed": 2,
+      "total": 2,
+      "frameWidth": 210.25,
+      "inputWidth": 210,
+      "scope": "Corrected wrapper geometry, native history, retirement, fresh lifetime and exact Apply."
+    },
+    "finalHTMLProvenance": "Initial integrated pair unchanged; final host display:flex amendment verified separately by legacy1/1 and bound2/2. Initial129-stage gate retained; final gate required."
+  },
+  "dimStyleNameHistoryCandidate": {
+    "status": "partial-source-candidate",
+    "version": "1.36.1-beta.72",
+    "scope": "Actual dimension-style name has independent original native history under stable shared Settings draft ownership. Each name Create consumes only its own lifetime; peer history and failed-child drafts survive. Exact owner, peer-context and accepted-main guards cover Create and Apply. Production attachment and remaining controls are unfinished.",
+    "record": "docs/DXF-DIM-STYLE-NAME-HISTORY.md",
+    "sourceChecks": {
+      "dimensionNames": {
+        "passed": 46,
+        "total": 46
+      },
+      "textNames": {
+        "passed": 59,
+        "total": 59
+      },
+      "existingAffected": 320
+    },
+    "nativeBound": {
+      "passed": 32,
+      "total": 32,
+      "pageErrors": 0
+    },
+    "nativeLegacy": {
+      "passed": 2,
+      "total": 2,
+      "pageErrors": 0,
+      "bridgePresent": false
+    },
+    "repairs": {},
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Final source gate; actual dimension prefix with exact selected staged-style ownership, remaining focused controls; unrestricted input/OS clipboard/IME/accessibility; production attachment and integrated native/client/daily-use qualification."
+  },
+  "dimPrefixHistoryCandidate": {
+    "status": "partial-source-candidate",
+    "version": "1.36.1-beta.73",
+    "scope": "Actual dimension label prefix has independent original native history tied to shared Settings owner and exact staged style object/name. Dimension transitions replace only prefix; text Create and redraw preserve history. Three-field guards retain peers and reject stale context. Production attachment and remaining controls are unfinished.",
+    "record": "docs/DXF-DIM-PREFIX-HISTORY.md",
+    "sourceChecks": {
+      "prefix": {
+        "passed": 46,
+        "total": 46
+      },
+      "pairedNames": {
+        "passed": 105,
+        "total": 105
+      },
+      "directlyAffectedLifecycle": {
+        "passed": 106,
+        "total": 106
+      }
+    },
+    "nativeBound": {
+      "passed": 25,
+      "total": 25,
+      "pageErrors": 0
+    },
+    "nativeLegacy": {
+      "passed": 7,
+      "total": 7,
+      "pageErrors": 0,
+      "bridgePresent": false
+    },
+    "nativeInvocations": 3,
+    "reachedNativeRuns": 2,
+    "failures": [
+      "Restricted invocation1 failed before launch; zero matching workers and matching native lock release verified; unchanged runtime passed elevated invocation2."
+    ],
+    "repairs": {},
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Final source gate; actual dimension suffix and remaining focused controls; unrestricted input/OS clipboard/IME/accessibility; production attachment and integrated native/client/daily-use qualification."
+  },
+  "dimSuffixHistoryCandidate": {
+    "status": "partial-source-candidate",
+    "version": "1.36.1-beta.74",
+    "scope": "Actual dimension suffix has independent original history alongside prefix and both names, bound to exact selected staged-style object/name. Paired property retirement and four-field guards preserve peers, retry and delayed edits. Keyboard traversal remains reachable during neighbor loading/failure. Remaining fields and production/native qualification are unfinished.",
+    "record": "docs/DXF-DIM-SUFFIX-HISTORY.md",
+    "sourceChecks": {
+      "combinedFocusedAndLifecycle": {
+        "passed": 319,
+        "total": 319
+      },
+      "suffixCases": 62,
+      "prefixCases": 46,
+      "nameCases": 105,
+      "lifecycleCases": 106
+    },
+    "nativeBaseline": {
+      "legacy": 7,
+      "bound": 7
+    },
+    "nativeBound": {
+      "passed": 30,
+      "total": 30,
+      "pageErrors": 0
+    },
+    "nativeLegacy": {
+      "passed": 7,
+      "total": 7,
+      "pageErrors": 0,
+      "bridgePresent": false
+    },
+    "nativeInvocations": 4,
+    "reachedNativeRuns": 4,
+    "repairs": {
+      "reverseFocusFallback": 1
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Final source gate; actual optional dimension tick-width quantity input and remaining focused controls; unrestricted input/OS clipboard/IME/accessibility; production attachment and integrated native/client/daily-use qualification."
+  },
+  "dimTickWidthHistoryCandidate": {
+    "status": "partial-source-candidate",
+    "version": "1.36.1-beta.75",
+    "scope": "Actual optional tick-width quantity has independent native history alongside four Settings originals, with exact staged-style ownership, frozen exact-number metadata and monotonic metadata guards. Blank inheritance, parsing units and existing validation are preserved. Remaining fields and production/native qualification are unfinished.",
+    "record": "docs/DXF-DIM-TICK-WIDTH-HISTORY.md",
+    "sourceChecks": {
+      "currentFocusedAndLifecycle": {
+        "passed": 373,
+        "total": 373
+      },
+      "tickWidthCases": 54,
+      "peerCases": 213,
+      "lifecycleCases": 106,
+      "initialIncorrectTestExpectation": 1,
+      "correctedTickAndLifecycle": 160
+    },
+    "nativeBaseline": {
+      "legacy": 11,
+      "bound": 11
+    },
+    "nativeBound": {
+      "passed": 35,
+      "total": 35,
+      "pageErrors": 0
+    },
+    "nativeLegacy": {
+      "passed": 11,
+      "total": 11,
+      "pageErrors": 0,
+      "bridgePresent": false
+    },
+    "nativeHeldUnits": {
+      "passed": 2,
+      "total": 2,
+      "pageErrors": 0
+    },
+    "nativeInvocations": 5,
+    "reachedNativeRuns": 5,
+    "repairs": {
+      "sourceTestExpectation": 1,
+      "heldUnitCoverage": 1
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Final source gate; remaining focused quantity controls including actual dimension arrow-size; unrestricted input/OS clipboard/IME/accessibility; production attachment and integrated native/client/daily-use qualification."
+  },
+  "dimArrowSizeHistoryCandidate": {
+    "status": "partial-source-candidate",
+    "version": "1.36.1-beta.76",
+    "scope": "Actual explicit dimension arrow/tick-size original has independent history alongside five Settings originals. Exact staged-style ownership, independent quantity metadata revisions and combined pre/post-capture guards preserve positive parsing, precision and pending changes. Neighbor traversal terminates during missing/loading/failed children. Remaining controls and full production/native qualification are unfinished.",
+    "record": "docs/DXF-DIM-ARROW-SIZE-HISTORY.md",
+    "sourceChecks": {
+      "currentPassingCases": 431,
+      "arrowSizeCases": 58,
+      "peerCases": 267,
+      "lifecycleCases": 106,
+      "initialMissingFixtureFormatter": 1,
+      "correctedArrowCases": 58
+    },
+    "nativeBaseline": {
+      "legacy": 11,
+      "bound": 11
+    },
+    "nativeBound": {
+      "passed": 41,
+      "total": 41,
+      "pageErrors": 0
+    },
+    "nativeNeighbors": {
+      "passed": 2,
+      "total": 2,
+      "pageErrors": 0
+    },
+    "nativeLegacy": {
+      "passed": 11,
+      "total": 11,
+      "pageErrors": 0,
+      "bridgePresent": false
+    },
+    "nativeInvocations": 5,
+    "reachedNativeRuns": 5,
+    "repairs": {
+      "openingAnchor": 1,
+      "quantityFormatterFixture": 1
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Remaining focused quantity controls including actual dimension text gap; unrestricted input/OS clipboard/IME/accessibility; production attachment and integrated native/client/daily-use qualification."
+  },
+  "dimGapHistoryCandidate": {
+    "status": "partial-source-candidate",
+    "version": "1.36.1-beta.77",
+    "scope": "Actual nonnegative dimension text-gap original has independent history alongside six Settings originals. Zero remains explicit and valid; exact staged-style ownership and three independent quantity metadata revisions guard capture and pending actions. Directional traversal terminates even when all quantity children are unavailable. Remaining controls and full production/native qualification are unfinished.",
+    "record": "docs/DXF-DIM-GAP-HISTORY.md",
+    "sourceChecks": {
+      "passed": 493,
+      "total": 493,
+      "gapCases": 62,
+      "peerCases": 325,
+      "lifecycleCases": 106
+    },
+    "nativeBaseline": {
+      "legacy": 11,
+      "bound": 11
+    },
+    "nativeBound": {
+      "passed": 45,
+      "total": 45,
+      "pageErrors": 0
+    },
+    "nativeNeighbors": {
+      "passed": 2,
+      "total": 2,
+      "pageErrors": 0
+    },
+    "nativeLegacy": {
+      "passed": 11,
+      "total": 11,
+      "pageErrors": 0,
+      "bridgePresent": false
+    },
+    "nativeInvocations": 5,
+    "reachedNativeRuns": 5,
+    "repairs": {},
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Remaining focused quantity controls including actual dimension extension offset; unrestricted input/OS clipboard/IME/accessibility; production attachment and integrated native/client/daily-use qualification."
+  },
+  "dimExtensionOffsetHistoryCandidate": {
+    "status": "partial-source-candidate",
+    "version": "1.36.1-beta.78",
+    "scope": "Actual nonnegative dimension extension-offset original has independent history alongside seven Settings originals. Zero remains explicit and valid; exact staged-style ownership and four independent quantity metadata revisions guard capture and pending actions. Directional traversal terminates even when all quantity children are unavailable. Remaining controls and full production/native qualification are unfinished.",
+    "record": "docs/DXF-DIM-EXTENSION-OFFSET-HISTORY.md",
+    "sourceChecks": {
+      "passed": 558,
+      "total": 558,
+      "extensionOffsetCases": 65,
+      "peerCases": 387,
+      "lifecycleCases": 106
+    },
+    "nativeBaseline": {
+      "legacy": 11,
+      "bound": 11
+    },
+    "nativeBound": {
+      "passed": 49,
+      "total": 49,
+      "pageErrors": 0
+    },
+    "nativeNeighbors": {
+      "passed": 2,
+      "total": 2,
+      "pageErrors": 0
+    },
+    "nativeLegacy": {
+      "passed": 11,
+      "total": 11,
+      "pageErrors": 0,
+      "bridgePresent": false
+    },
+    "nativeInvocations": 6,
+    "reachedNativeRuns": 6,
+    "repairs": {
+      "privateBaselinePreparation": 1,
+      "privateBaselineHookTimeout": 1,
+      "product": 0
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Remaining focused quantity controls including actual dimension extension overshoot; unrestricted input/OS clipboard/IME/accessibility; production attachment and integrated native/client/daily-use qualification."
+  },
+  "dimExtensionOvershootHistoryCandidate": {
+    "status": "partial-source-candidate",
+    "version": "1.36.1-beta.79",
+    "scope": "Actual nonnegative dimension extension-overshoot original has independent history alongside eight Settings originals. Zero remains explicit and valid; exact staged-style ownership and five independent quantity metadata revisions guard capture and pending actions. Directional traversal terminates even when all quantity children are unavailable. Remaining controls and full production/native qualification are unfinished.",
+    "record": "docs/DXF-DIM-EXTENSION-OVERSHOOT-HISTORY.md",
+    "sourceChecks": {
+      "passed": 626,
+      "total": 626,
+      "extensionOvershootCases": 68,
+      "peerCases": 452,
+      "lifecycleCases": 106
+    },
+    "nativeBaseline": {
+      "legacy": 11,
+      "bound": 11
+    },
+    "nativeBound": {
+      "passed": 53,
+      "total": 53,
+      "pageErrors": 0
+    },
+    "nativeNeighbors": {
+      "passed": 2,
+      "total": 2,
+      "pageErrors": 0
+    },
+    "nativeLegacy": {
+      "passed": 11,
+      "total": 11,
+      "pageErrors": 0,
+      "bridgePresent": false
+    },
+    "nativeInvocations": 5,
+    "reachedNativeRuns": 5,
+    "repairs": {
+      "receiptWrite": 1,
+      "preparationPath": 1,
+      "testCleanupAnchor": 1,
+      "product": 0,
+      "gateExecutionEnvironment": 1
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Remaining focused quantity controls including actual dimension style scale; unrestricted input/OS clipboard/IME/accessibility; production attachment and integrated native/client/daily-use qualification.",
+    "gateExecutionNote": "First restricted source gate failed at unchanged create-only recovery stage21/30 because filesystem link was denied with EPERM; unchanged stage passed30/30 under reviewed elevation. Complete source gate retry required; no product or assertion changes."
+  },
+  "dimScaleHistoryCandidate": {
+    "status": "partial-source-candidate",
+    "version": "1.36.1-beta.80",
+    "scope": "Actual dimensionless native-number scale original supports guarded Undo/Redo beside nine Settings originals, preserving browser validation and exact staged-style ownership. Separate numeric edit/constraint stamps protect private invalid input, peers and capture; clipboard stays refused without observable ranges. Production attachment and remaining qualification are unfinished.",
+    "record": "docs/DXF-DIM-SCALE-HISTORY.md",
+    "sourceChecks": {
+      "passed": 767,
+      "total": 767,
+      "scaleCases": 63,
+      "peerCases": 520,
+      "lifecycleCases": 106,
+      "boundTextCases": 78
+    },
+    "nativeBaseline": {
+      "legacy": 20,
+      "bound": 20
+    },
+    "nativeBound": {
+      "passed": 40,
+      "total": 40,
+      "pageErrors": 0
+    },
+    "nativeNeighbors": {
+      "passed": 2,
+      "total": 2,
+      "pageErrors": 0
+    },
+    "nativeLegacy": {
+      "passed": 20,
+      "total": 20,
+      "pageErrors": 0,
+      "bridgePresent": false
+    },
+    "nativeInvocations": 5,
+    "reachedNativeRuns": 5,
+    "repairs": {
+      "implementationPreparationAnchor": 1,
+      "diagnosticQuoting": 1,
+      "product": 0
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Remaining controls including dimension precision and numeric clipboard; unrestricted input/OS clipboard/IME/accessibility; production attachment and integrated native/client/daily-use qualification."
+  },
+  "dimPrecisionHistoryCandidate": {
+    "status": "partial-source-candidate",
+    "version": "1.36.1-beta.81",
+    "scope": "Actual bounded-integer dimension precision original supports guarded Undo/Redo beside ten Settings originals. Native bounds0..8/step1/valueAsNumber, two independent numeric edit/constraint stamps, five length metadata stamps, exact ownership and directional traversal are preserved. Numeric clipboard and production/native/client qualification remain unfinished.",
+    "record": "docs/DXF-DIM-PRECISION-HISTORY.md",
+    "sourceChecks": {
+      "passed": 839,
+      "total": 839,
+      "precisionCases": 72,
+      "peerCases": 583,
+      "lifecycleCases": 106,
+      "boundTextCases": 78
+    },
+    "nativeBaseline": {
+      "legacy": 23,
+      "bound": 23
+    },
+    "nativeBound": {
+      "passed": 45,
+      "total": 45,
+      "pageErrors": 0
+    },
+    "nativeNeighbors": {
+      "passed": 2,
+      "total": 2,
+      "pageErrors": 0
+    },
+    "nativeLegacy": {
+      "passed": 23,
+      "total": 23,
+      "pageErrors": 0,
+      "bridgePresent": false
+    },
+    "nativeInvocations": 5,
+    "reachedNativeRuns": 5,
+    "repairs": {
+      "product": 0,
+      "reviewFixtureEndpoint": 1
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Remaining controls including dimension text height and numeric clipboard; unrestricted input/OS clipboard/IME/accessibility; production attachment and integrated native/client/daily-use qualification.",
+    "sourceGateRuns": 2
+  },
+  "dimTextHeightHistoryCandidate": {
+    "status": "partial-source-candidate",
+    "version": "1.36.1-beta.82",
+    "scope": "Actual dimension text-height length original supports guarded text actions and Undo/Redo beside eleven Settings originals. Positive finite length parsing, rounded-display exact metadata, six independent length stamps, both numeric stamps, exact ownership and separate select boundaries are preserved. Numeric clipboard and production/native/client qualification remain unfinished.",
+    "record": "docs/DXF-DIM-TEXT-HEIGHT-HISTORY.md",
+    "sourceChecks": {
+      "passed": 915,
+      "total": 915,
+      "textHeightCases": 76,
+      "peerCases": 655,
+      "lifecycleCases": 106,
+      "boundTextCases": 78
+    },
+    "nativeBaseline": {
+      "legacy": 16,
+      "bound": 16
+    },
+    "nativeBound": {
+      "passed": 59,
+      "total": 59,
+      "pageErrors": 0
+    },
+    "nativeNeighbors": {
+      "passed": 2,
+      "total": 2,
+      "pageErrors": 0
+    },
+    "nativeLegacy": {
+      "passed": 16,
+      "total": 16,
+      "pageErrors": 0,
+      "bridgePresent": false
+    },
+    "nativeInvocations": 5,
+    "reachedNativeRuns": 5,
+    "repairs": {
+      "reviewNumericPeerCoverage": 1,
+      "product": 0
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Remaining text-style controls and numeric clipboard; unrestricted input/OS clipboard/IME/accessibility; production attachment and integrated native/client/daily-use qualification."
+  },
+  "textStyleHeightHistoryCandidate": {
+    "status": "partial-source-candidate",
+    "version": "1.36.1-beta.83",
+    "scope": "Actual text-style default-height formatted length original supports guarded text actions and Undo/Redo beside twelve Settings originals. Exact selected TEXT-style object/name, positive finite drawing validation, rounded-display metadata, seven length stamps, both numeric stamps, font refresh and separate keyboard boundaries are preserved. Numeric clipboard and production/native/client qualification remain unfinished.",
+    "record": "docs/DXF-TEXT-STYLE-HEIGHT-HISTORY.md",
+    "sourceChecks": {
+      "passed": 952,
+      "total": 952,
+      "heightCases": 83,
+      "textNameLifecycleCases": 59,
+      "retainedPassingCases": 810,
+      "correctedTestExpectations": true
+    },
+    "nativeBaseline": {
+      "legacy": 16,
+      "bound": 16
+    },
+    "nativeBound": {
+      "passed": 63,
+      "total": 63,
+      "pageErrors": 0
+    },
+    "nativeNeighbors": {
+      "passed": 2,
+      "total": 2,
+      "pageErrors": 0
+    },
+    "nativeLegacy": {
+      "passed": 16,
+      "total": 16,
+      "pageErrors": 0,
+      "bridgePresent": false
+    },
+    "nativeInvocations": 5,
+    "reachedNativeRuns": 5,
+    "repairs": {
+      "descriptorTestEndpoint": 1,
+      "textNameLifecycleExpectation": 1,
+      "reviewNumericPeerAndTwelvePeerCoverage": 1,
+      "product": 0
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Remaining text-style controls and numeric clipboard; unrestricted input/OS clipboard/IME/accessibility; production attachment and integrated native/client/daily-use qualification."
+  },
+  "textStyleRotationHistoryCandidate": {
+    "status": "partial-source-candidate",
+    "version": "1.36.1-beta.84",
+    "scope": "Actual TEXT-style default-rotation formatted angle original supports guarded text actions/history beside thirteen originals. Exact selected TEXT ownership, independent degree metadata, current angular parsing, signed finite remainder semantics and bounded height/rotation traversal are preserved. Numeric clipboard and production/native/client qualification remain unfinished.",
+    "record": "docs/DXF-TEXT-STYLE-ROTATION-HISTORY.md",
+    "sourceChecks": {
+      "passed": 235,
+      "total": 235,
+      "rotationCases": 93,
+      "heightCases": 83,
+      "textNameCases": 59,
+      "correctedTestFixture": true
+    },
+    "nativeBaseline": {
+      "legacy": 19,
+      "bound": 19
+    },
+    "nativeBound": {
+      "passed": 69,
+      "total": 69,
+      "pageErrors": 0
+    },
+    "nativeNeighbors": {
+      "passed": 3,
+      "total": 3,
+      "pageErrors": 0
+    },
+    "nativeLegacy": {
+      "passed": 19,
+      "total": 19,
+      "pageErrors": 0,
+      "bridgePresent": false
+    },
+    "nativeInvocations": 9,
+    "reachedNativeRuns": 8,
+    "nativeFailedRuns": 2,
+    "nativePrerequisiteFailures": 1,
+    "repairs": {
+      "sourceFixtureReader": 1,
+      "reviewAngularUnitsDuplicateCasesAndNativeRetirement": 1,
+      "nativePeerCaptureReadiness": 1,
+      "nativeDiagnosticSyntax": 1,
+      "productEarlyFactoryFailure": 1
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Remaining text-style controls and numeric clipboard; unrestricted input/OS clipboard/IME/accessibility; production attachment and integrated native/client/daily-use qualification."
+  },
+  "textStyleWidthHistoryCandidate": {
+    "status": "partial-source-candidate",
+    "version": "1.36.1-beta.85",
+    "scope": "Actual TEXT width-factor native-number original with exact TEXT ownership, guarded history, third numeric stamp, fifteen Settings originals and finite height/rotation/width traversal. Browser constraints and finite core range0.01-100 remain distinct. Numeric clipboard and full qualification remain unfinished.",
+    "record": "docs/DXF-TEXT-STYLE-WIDTH-HISTORY.md",
+    "sourceChecks": {
+      "total": 231,
+      "widthCases": 79,
+      "rotationCases": 93,
+      "textNameCases": 59,
+      "compositeFocused": true,
+      "gateRequired": true
+    },
+    "nativeBaseline": {
+      "legacy": 24,
+      "bound": 24
+    },
+    "nativeBound": {
+      "distinctPassed": 57,
+      "initialPassed": 50,
+      "initialTotal": 51,
+      "correctedAndNew": 6,
+      "fontRefresh": 1,
+      "pageErrors": 0
+    },
+    "nativeLegacy": {
+      "passed": 24,
+      "total": 24,
+      "bridgePresent": false
+    },
+    "nativeInvocations": 6,
+    "reachedNativeRuns": 6,
+    "nativeFailedRuns": 1,
+    "nativePrerequisiteFailures": 0,
+    "runtimeRepairApproaches": 0,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Remaining parent controls and numeric clipboard; unrestricted input/OS clipboard/IME/accessibility; production attachment and integrated native/client/daily-use qualification."
+  },
+  "gridSpacingHistoryCandidate": {
+    "status": "partial-source-candidate",
+    "version": "1.36.1-beta.86",
+    "scope": "Actual fixed grid-spacing native-number original under exact shared Settings ownership, adaptive disabled-state parity, fourth numeric stamp and sixteen originals. Positive finite core validation and existing non-Apply invalid-grid behavior remain. Numeric clipboard and broader qualification unfinished.",
+    "record": "docs/DXF-GRID-SPACING-HISTORY.md",
+    "sourceChecks": {
+      "passed": 260,
+      "total": 260,
+      "gridCases": 88,
+      "widthCases": 79,
+      "rotationCases": 93,
+      "gateRequired": true
+    },
+    "nativeBaseline": {
+      "legacy": 29,
+      "bound": 30
+    },
+    "nativeBound": {
+      "passed": 49,
+      "total": 49,
+      "additionalLoadingRace": 1,
+      "pageErrors": 0
+    },
+    "nativeLegacy": {
+      "passed": 29,
+      "total": 29,
+      "bridgePresent": false
+    },
+    "nativeInvocations": 5,
+    "reachedNativeRuns": 5,
+    "nativeFailedRuns": 0,
+    "nativePrerequisiteFailures": 0,
+    "runtimeRepairApproaches": 0,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Remaining parent controls and numeric clipboard; unrestricted input/OS clipboard/IME/accessibility; production attachment and integrated native/client/daily-use qualification."
+  },
+  "linearPrecisionHistoryCandidate": {
+    "status": "partial-source-candidate",
+    "version": "1.36.1-beta.87",
+    "scope": "Actual linear decimal precision native integer original under exact shared Settings ownership, architectural disabled parity, explicit preset writes and guarded native history; seventeen originals and five numeric stamps. Invalid precision refuses style mutation before capture. Production and broader qualification unfinished.",
+    "record": "docs/DXF-LINEAR-PRECISION-HISTORY.md",
+    "sourceChecks": {
+      "passed": 199,
+      "total": 199,
+      "linearCases": 111,
+      "gridCases": 88,
+      "gateRequired": true
+    },
+    "nativeBaseline": {
+      "legacyPassed": 25,
+      "legacyTotal": 26,
+      "keyboardCorrection": 1,
+      "boundPassed": 26,
+      "boundTotal": 27,
+      "boundPageErrors": 1
+    },
+    "nativeBound": {
+      "passed": 45,
+      "total": 45,
+      "mainPassed": 41,
+      "mainTotal": 43,
+      "targetedPassed": 4,
+      "targetedTotal": 4,
+      "pageErrors": 0
+    },
+    "nativeLegacy": {
+      "passed": 26,
+      "total": 26,
+      "bridgePresent": false
+    },
+    "nativeInvocations": 7,
+    "reachedNativeRuns": 6,
+    "nativeFailedRuns": 3,
+    "nativePrerequisiteFailures": 1,
+    "productRepairApproaches": {
+      "invalidPrecisionStyleMutation": 1,
+      "presetHistoryEffect": 1
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Angular precision and remaining parent controls/numeric clipboard; unrestricted input/OS clipboard/IME/accessibility; production attachment and integrated native/client/daily-use qualification."
+  },
+  "angularPrecisionHistoryCandidate": {
+    "status": "partial-source-candidate",
+    "version": "1.36.1-beta.88",
+    "scope": "Actual angular precision native integer under exact shared Settings ownership, enabled across Angular formats, explicit dual-owner preset preflight and guarded native history; eighteen originals and six numeric stamps. Invalid unit precision refuses style mutation before capture. Production and broader qualification unfinished.",
+    "record": "docs/DXF-ANGULAR-PRECISION-HISTORY.md",
+    "sourceChecks": {
+      "passed": 222,
+      "total": 222,
+      "angularCases": 111,
+      "linearCases": 111,
+      "gateRequired": true
+    },
+    "nativeBaseline": {
+      "unqualifiedLegacyPassed": 19,
+      "unqualifiedLegacyTotal": 33,
+      "correctedLegacyPassed": 33,
+      "correctedLegacyTotal": 33,
+      "boundAssertionsPassed": 35,
+      "boundTotal": 35,
+      "boundPageErrors": 1
+    },
+    "nativeBound": {
+      "passed": 51,
+      "total": 51,
+      "pageErrors": 0
+    },
+    "nativeLegacy": {
+      "passed": 35,
+      "total": 35,
+      "pageErrors": 0,
+      "bridgePresent": false,
+      "invalidTextAndDimCreateVerified": true
+    },
+    "nativeInvocations": 5,
+    "reachedNativeRuns": 5,
+    "failedNativeRuns": 2,
+    "nativePrerequisiteFailures": 0,
+    "productRepairApproaches": {
+      "invalidAngularStyleMutation": 1
+    },
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Remaining parent edit surfaces and unsupported numeric clipboard; actual keyboard/default input, OS clipboard/IME/accessibility; production attachment and integrated native/client/daily-use qualification."
+  },
+  "structuralLabelHistoryCandidate": {
+    "status": "partial-source-candidate",
+    "version": "1.36.1-beta.89",
+    "scope": "Actual structural comparison member-label original with exact session/editor/accepted-source lifetime, explicit request/reset replacement, snapshot and busy adapters, guarded native history and retained late edits. Production/full focused-text and broader qualification unfinished.",
+    "record": "docs/DXF-STRUCTURAL-LABEL-HISTORY.md",
+    "sourceChecks": {
+      "newLabelPassed": 29,
+      "newLabelTotal": 29,
+      "existingStructuralFirstPassed": 194,
+      "existingStructuralFirstTotal": 236,
+      "failedCasesRechecked": 42,
+      "targetedReportedEntriesPassed": 43,
+      "gateRequired": true,
+      "guardRefinementChecksPassed": 10,
+      "guardRefinementChecksTotal": 10
+    },
+    "nativeBaseline": {
+      "legacyPassed": 18,
+      "legacyTotal": 18,
+      "boundPassed": 17,
+      "boundTotal": 18,
+      "failedPremiseRetained": true
+    },
+    "nativeBound": {
+      "passed": 35,
+      "total": 35,
+      "pageErrors": 0,
+      "unqualifiedFirstPassed": 0,
+      "unqualifiedFirstTotal": 31,
+      "mainPassed": 31,
+      "mainTotal": 31,
+      "finalTargetedPassed": 7,
+      "finalTargetedTotal": 7,
+      "intermediateTargetedPassed": 4,
+      "method": "35distinct: main31 plus final7 with3 overlaps; final changed guard qualified in targeted7"
+    },
+    "nativeLegacy": {
+      "passed": 18,
+      "total": 18,
+      "pageErrors": 0,
+      "bridgePresent": false
+    },
+    "nativeInvocations": 7,
+    "reachedNativeRuns": 7,
+    "failedNativeRuns": 2,
+    "nativePrerequisiteFailures": 0,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Structural area/dynamic rows and other parent fields; full focused-text/default-path qualification, production attachment and desktop import/native Save/reopen/create-only original recovery; full architecture/native/client/daily use.",
+    "queuedInvalidationRepairApproaches": 2,
+    "sourceGateInvocations": 2
+  },
+  "parentEditDispatchCandidate": {
+    "status": "partial-source-candidate",
+    "version": "1.36.1-beta.90",
+    "scope": "Parent document binding-aware editing capture before modal/busy returns, shared parent composition eligibility and exact existing guarded action dispatch. Child routes, empty-command CAD history and geometry clipboard preserved within measured private scope; full focused-text/native/production qualification unfinished.",
+    "record": "docs/DXF-PARENT-EDIT-DISPATCH.md",
+    "focusedPassed": 17,
+    "focusedTotal": 17,
+    "candidateDistinctNativeChecks": 25,
+    "nativeEvidenceMethod": "Main21 passing checks of22, stable-selection Cut1, unsupported controls1, final geometry controls2. Versioned runs, not one25-case final run. Same app and dispatcher hashes in all candidate/legacy/missing snapshots.",
+    "nativeInvocations": 10,
+    "legacyPassed": 2,
+    "legacyTotal": 2,
+    "missingBridgePassed": 4,
+    "missingBridgeTotal": 4,
+    "uncontainedBoundary": "Direct raw document.execCommand undo mutates parent history outside declared application actions; no complete native-default/IME qualification. No such unguarded raw parent history call was added to production.",
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Complete application focused-text/default boundary qualification, production bridge attachment and actual desktop DXF native Save/reopen/create-only recovery; full architecture/client/daily use."
+  },
+  "desktopBoundAdapterCandidate": {
+    "version": "1.36.1-beta.91",
+    "status": "partial-source-candidate-native-disk-unqualified",
+    "scope": "Explicit development-only default-off coherent bound desktop adapter and recovery action route, with pre-adoption legacy effect refusal. Source-qualified; native disk milestone remains unqualified after malformed private input.",
+    "record": "docs/DXF-DESKTOP-BOUND-ADAPTER.md",
+    "focusedPassed": 26,
+    "focusedTotal": 26,
+    "nativeInvocations": 3,
+    "nativeQualifiedDistinctCases": 2,
+    "preloadUnmodified": true,
+    "defaultOff": true,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Correct literal fixture UTF-8 input under existing encoding-repair approach; preserve cumulative attempts and qualify actual DXF import/native Save/reopen/create-only original recovery on a later admitted run.",
+    "controlledNativeDiskDistinctQualified": 13,
+    "controlledNativeDiskQualified": true,
+    "nativeDiskScope": "Separate beta91 controlled hidden/offscreen owned-file qualification; no physical/installed/client claim"
+  },
+  "structuralAreaHistoryCandidate": {
+    "version": "1.36.1-beta.92",
+    "status": "partial-reviewed-candidate-native-scoped",
+    "scope": "Structural comparison-area isolated numeric original, exact source/session/selected-target admission, peer stamps and structural snapshots, guarded native history, fresh request/reload lifetimes and late-intent preservation; numeric clipboard refused. Full production qualification unfinished.",
+    "record": "docs/DXF-STRUCTURAL-AREA-HISTORY.md",
+    "nativeBoundDistinctQualified": 9,
+    "nativeLegacyQualified": 1,
+    "nativeInvocations": 5,
+    "failedReachedNativeRuns": 1,
+    "sourceGatePending": true,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Dynamic structural schedule rows and actual broader focused/default input, production attachment, full architecture/native/client/daily-use qualification."
+  },
+  "assignmentAreaHistoryCandidate": {
+    "version": "1.36.1-beta.93",
+    "status": "partial-native-scoped-source-gate-pending",
+    "scope": "Dynamic explicit assignment projectedTributaryAreaSF isolated history; exact row object/ID/source/editor/catalog/assignment-owner/face/mode lifetime, preserved connected child across peer rebuilds, guarded numeric history and child-aware exchange snapshots. Production and broader qualification remain unfinished.",
+    "record": "docs/DXF-ASSIGNMENT-AREA-HISTORY.md",
+    "nativeBoundDistinctQualified": 11,
+    "nativeLegacyQualified": 1,
+    "nativeInvocations": 5,
+    "failedReachedNativeRuns": 1,
+    "sourceGatePending": true,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Dynamic assignment Member / check name original and remaining focused/default controls; full architecture/production/native/client/daily-use qualification."
+  },
+  "assignmentLabelHistoryCandidate": {
+    "version": "1.36.1-beta.94",
+    "status": "partial-native-scoped-source-gate-pending",
+    "scope": "Dynamic assignment memberLabel isolated text history; exact row object/ID/source/editor/catalog/assignment-owner lifetime, connected dual-original card preservation, guarded text clipboard/history and child-aware exchange snapshots. Production and broader qualification remain unfinished.",
+    "record": "docs/DXF-ASSIGNMENT-LABEL-HISTORY.md",
+    "nativeBoundDistinctQualified": 12,
+    "nativeLegacyQualified": 1,
+    "nativeInvocations": 5,
+    "failedReachedNativeRuns": 0,
+    "sourceGatePending": true,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Dynamic declared dead-load Item label original with exact row/item identity, then remaining focused/default controls; full architecture/production/native/client/daily-use qualification."
+  },
+  "deadLoadLabelHistoryCandidate": {
+    "version": "1.36.1-beta.95",
+    "status": "partial-native-scoped-source-gate-pending",
+    "scope": "Nested declared dead-load Item label isolated text history; exact row/item identity and unambiguous schedule membership, connected line/name/area preservation through index shifts, bounded reorder retirement, guarded text clipboard/history and child-aware exchange snapshots. Production and broader qualification remain unfinished.",
+    "record": "docs/DXF-DEAD-LOAD-LABEL-HISTORY.md",
+    "nativeBoundDistinctQualified": 13,
+    "nativeLegacyQualified": 1,
+    "nativeInvocations": 5,
+    "failedReachedNativeRuns": 0,
+    "sourceGatePending": true,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Nested declared Dead load (PSF) number original with exact row/item identity and retained label/line histories, then remaining focused/default controls; full architecture/production/native/client/daily-use qualification."
+  },
+  "deadLoadPsfHistoryCandidate": {
+    "version": "1.36.1-beta.96",
+    "status": "partial-native-scoped-source-gate-pending",
+    "scope": "Nested declared Dead load (PSF) numeric history; exact unique row/item lifetime, both connected label/PSF originals and line/name/area preservation, explicit zero/blank/bad-input distinctions, guarded numeric dispatch and child-aware exchange snapshots. Production and broader qualification unfinished.",
+    "record": "docs/DXF-DEAD-LOAD-PSF-HISTORY.md",
+    "nativeBoundDistinctQualified": 13,
+    "nativeLegacyQualified": 1,
+    "nativeInvocations": 5,
+    "failedReachedNativeRuns": 0,
+    "sourceGatePending": true,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Structural boundary World X text original with exact local boundary-draft/source/row/face ownership, then remaining focused/default controls; full architecture/production/native/client/daily-use qualification."
+  },
+  "boundaryXHistoryCandidate": {
+    "version": "1.36.1-beta.97",
+    "status": "partial-native-scoped-source-gate-pending",
+    "scope": "Boundary World X isolated text history bound to exact local draft/row/face/source/owner; explicit nested-modal dispatch confinement, guarded Y/parser/vertex context, local coordinate semantics and separate text/vertex/CAD history. Narrow qualification only; broader production/client prerequisites unfinished.",
+    "record": "docs/DXF-BOUNDARY-X-HISTORY.md",
+    "nativeBoundDistinctQualified": 10,
+    "nativeLegacyQualified": 1,
+    "nativeInvocations": 5,
+    "failedReachedNativeRuns": 2,
+    "sourceGatePending": true,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Boundary World Y text original with exact local draft/source/row/face ownership and paired X context, plus deferred X lost-reply qualification; full architecture/production/native/client/daily-use qualification."
+  },
+  "boundaryYHistoryCandidate": {
+    "version": "1.36.1-beta.98",
+    "status": "partial-native-scoped-source-gate-pending",
+    "scope": "Paired boundary World Y isolated text history with symmetric exact X/Y ownership, readiness and held-peer context; independent connected histories, local coordinate parsing and separate text/vertex/CAD history. Narrow qualification only; production/client prerequisites unfinished.",
+    "record": "docs/DXF-BOUNDARY-Y-HISTORY.md",
+    "nativeBoundDistinctQualified": 14,
+    "nativeLegacyQualified": 1,
+    "nativeInvocations": 5,
+    "failedReachedNativeRuns": 2,
+    "sourceGatePending": true,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Exact boundary commit identity and production attachment prerequisites; Y stale-reply native qualification remains; full architecture/production/native/client/daily-use qualification."
+  },
+  "boundaryCommitHistoryCandidate": {
+    "version": "1.36.1-beta.99",
+    "status": "partial-native-scoped-source-gate-pending",
+    "scope": "Exact local boundary commit transaction with unique captured row, owner/source identity and overwritten-boundary-field baseline; late edits preserved, SVG-only commit independent of text birth, guarded UI/action readiness. Narrow qualification; broader production/client prerequisites unfinished.",
+    "record": "docs/DXF-BOUNDARY-COMMIT.md",
+    "nativeBoundDistinctQualified": 9,
+    "nativeLegacyQualified": 1,
+    "nativeInvocations": 3,
+    "failedReachedNativeRuns": 1,
+    "sourceGatePending": true,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Architecture wall-thickness original and exact dialog/selection/source lifetime for Add/Convert/Apply, then remaining supported controls; inherited Y stale-reply native and full architecture/production/native/client/daily-use qualification remain."
+  },
+  "archWallThicknessHistoryCandidate": {
+    "version": "1.36.1-beta.100",
+    "scope": "Independent architecture wall-thickness original, exact source/dialog/load ownership, guarded Add Convert Apply, retained reopen and controlled native history.",
+    "record": "docs/DXF-ARCH-WALL-THICKNESS-HISTORY.md",
+    "status": "native-scoped-source-gate-pending",
+    "nativeBoundDistinctQualified": 6,
+    "nativeLegacyQualified": 1,
+    "sourceGatePending": true,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Architecture wall base elevation original, remaining controls and complete production/native/client qualification; inherited Y stale-reply gap unchanged."
+  },
+  "archWallBaseHistoryCandidate": {
+    "version": "1.36.1-beta.101",
+    "scope": "Independent architecture wall-base original with symmetric thickness/base ownership and native history peer guards, both-ready geometry consumers and preserved current-unit/base-top validation.",
+    "record": "docs/DXF-ARCH-WALL-BASE-HISTORY.md",
+    "status": "native-scoped-source-gate-pending",
+    "nativeBoundDistinctQualified": 8,
+    "nativeLegacyQualified": 1,
+    "sourceGatePending": true,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Architecture bearing/wall-top original and remaining full architecture/production/native/client qualification; inherited stale-Y gap unchanged."
+  },
+  "archWallBearingHistoryCandidate": {
+    "version": "1.36.1-beta.102",
+    "scope": "Independent architecture bearing/wall-top original, symmetric three-field peer histories and readiness, retained drafts and all existing geometry validation.",
+    "record": "docs/DXF-ARCH-WALL-BEARING-HISTORY.md",
+    "status": "native-scoped-source-gate-pending",
+    "nativeBoundDistinctQualified": 9,
+    "nativeLegacyQualified": 1,
+    "sourceGatePending": true,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Next concrete architecture coordinate original; complete architecture/production/native/client qualification and inherited gaps remain."
+  },
+  "archWallStartXHistoryCandidate": {
+    "version": "1.36.1-beta.103",
+    "scope": "Independent Add-only architecture Start X original, separate Add-draft lifetime, reciprocal property-original peer guards and preserved Convert/Apply access.",
+    "record": "docs/DXF-ARCH-WALL-START-X-HISTORY.md",
+    "status": "native-scoped-source-gate-pending",
+    "nativeBoundDistinctQualified": 10,
+    "nativeLegacyQualified": 1,
+    "sourceGatePending": true,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Start Y Add-only original, remaining coordinates and full architecture/production/native/client qualification; inherited gaps and counters unchanged."
+  },
+  "archWallStartYHistoryCandidate": {
+    "version": "1.36.1-beta.104",
+    "scope": "Independent Add-only architecture Start Y original, preserved paired coordinate draft histories, reciprocal X1/property peer guards and independent Convert/Apply access.",
+    "record": "docs/DXF-ARCH-WALL-START-Y-HISTORY.md",
+    "status": "native-scoped-source-gate-pending",
+    "nativeBoundDistinctQualified": 11,
+    "nativeLegacyQualified": 1,
+    "sourceGatePending": true,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "End X Add-only original with reciprocal five-peer guards; remaining controls/full architecture/production/native/client qualification; inherited gaps and counters unchanged."
+  },
+  "archWallEndXHistoryCandidate": {
+    "version": "1.36.1-beta.105",
+    "scope": "Independent Add-only architecture End X original, preserved three-coordinate draft histories, reciprocal X1/Y1/property peer guards and independent Convert/Apply access.",
+    "record": "docs/DXF-ARCH-WALL-END-X-HISTORY.md",
+    "status": "native-scoped-source-gate-pending",
+    "nativeBoundDistinctQualified": 12,
+    "nativeLegacyQualified": 1,
+    "sourceGatePending": true,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "End Y Add-only original with reciprocal six-peer guards; remaining controls/full architecture/production/native/client qualification; inherited gaps and counters unchanged."
+  },
+  "archWallEndYHistoryCandidate": {
+    "version": "1.36.1-beta.106",
+    "scope": "Independent Add-only architecture End Y original, preserved four-coordinate draft histories, reciprocal X1/Y1/X2/property guards and independent Convert/Apply access.",
+    "record": "docs/DXF-ARCH-WALL-END-Y-HISTORY.md",
+    "status": "native-scoped-source-gate-pending",
+    "nativeBoundDistinctQualified": 13,
+    "nativeLegacyQualified": 1,
+    "sourceGatePending": true,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Shared junction X selected-node original with reciprocal seven-peer guards; remaining controls/full architecture/production/native/client qualification; inherited gaps and counters unchanged."
+  },
+  "archNodeXHistoryCandidate": {
+    "version": "1.36.1-beta.107",
+    "scope": "Selected shared-junction X original with exact unique node ownership, retained same-target X/Y drafts, seven reciprocal peers, independent Add/Convert/Apply and atomic Move.",
+    "record": "docs/DXF-ARCH-NODE-X-HISTORY.md",
+    "status": "native-scoped-source-gate-pending",
+    "nativeBoundDistinctQualified": 15,
+    "nativeLegacyQualified": 1,
+    "sourceGatePending": true,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Shared junction Y selected-node original paired with X and reciprocal eight-peer guards; other controls/full architecture/production/native/client qualification, inherited gaps and counters unchanged."
+  },
+  "archNodeYHistoryCandidate": {
+    "version": "1.36.1-beta.108",
+    "scope": "Selected shared-junction Y original paired with X, independent retained coordinate drafts, eight reciprocal peers and exact atomic Move.",
+    "record": "docs/DXF-ARCH-NODE-Y-HISTORY.md",
+    "status": "native-scoped-source-gate-pending",
+    "nativeBoundDistinctQualified": 17,
+    "nativeLegacyQualified": 1,
+    "sourceGatePending": true,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Opening station arch-opening-station is a host-wall-bound Add Opening draft; other controls/full architecture/production/native/client qualification and all inherited gaps/counters remain."
+  },
+  "archNodeYTabNavigationCandidate": {
+    "version": "1.36.1-beta.109",
+    "scope": "Existing junction X/Y Tab callbacks choose eligible coordinate, Retry, Move or adjacent parent control without geometry/history changes.",
+    "record": "docs/DXF-ARCH-NODE-Y-HISTORY.md",
+    "status": "source-focused-passed-gate-and-review-pending",
+    "focusedPassed": 581,
+    "newRegressionCases": 12,
+    "preFixPassed": 1,
+    "preFixTotal": 12,
+    "correctedRuntimeNativeQualified": false,
+    "physicalKeyboardQualified": false,
+    "sourceGatePending": true,
+    "independentFinalReviewComplete": false,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Exact-source gate and independent review; separate physical Windows keyboard acceptance; then existing Opening station contract and full architecture/release boundaries."
+  },
+  "archOpeningStationHistoryCandidate": {
+    "version": "1.36.1-beta.110",
+    "scope": "Selected-host Opening station original with exact endpoint ownership, nine reciprocal peers, safe deliberate/automatic renewal and guarded Add Opening.",
+    "record": "docs/DXF-ARCH-OPENING-STATION-HISTORY.md",
+    "status": "controlled-native-source-gate-pending",
+    "focusedPassed": 621,
+    "nativeBoundDistinctQualified": 8,
+    "nativeOrdinaryQualified": 1,
+    "nativeInvocations": 3,
+    "retainedFailedNativeRuns": 1,
+    "sourceGatePending": true,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Opening width and remaining architecture controls; physical input/OS clipboard/IME/accessibility, independent-reader/AutoCAD, installed/client/daily-use and full architecture qualification."
+  },
+  "archOpeningWidthHistoryCandidate": {
+    "version": "1.36.1-beta.111",
+    "scope": "Selected-host Opening width paired with station, exact endpoint ownership, ten reciprocal peers, independent renewal and eligible Tab navigation.",
+    "record": "docs/DXF-ARCH-OPENING-WIDTH-HISTORY.md",
+    "status": "controlled-native-source-gate-pending",
+    "focusedPassed": 765,
+    "nativeBoundDistinctQualified": 28,
+    "nativeOrdinaryQualified": 1,
+    "nativeInvocations": 2,
+    "retainedFailedNativeRuns": 0,
+    "sourceGatePending": true,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Opening sill elevation and remaining architecture controls; physical input/OS clipboard/IME/accessibility, independent-reader/AutoCAD, installed/client/daily-use and full architecture qualification."
+  },
+  "archOpeningSillHistoryCandidate": {
+    "version": "1.36.1-beta.112",
+    "scope": "Selected-host absolute Opening sill elevation paired with station and width, exact endpoint ownership, eleven reciprocal peers, independent renewal and eligible Tab navigation.",
+    "record": "docs/DXF-ARCH-OPENING-SILL-HISTORY.md",
+    "status": "controlled-native-source-gate-pending",
+    "focusedPassed": 931,
+    "nativeBoundDistinctQualified": 31,
+    "nativeOrdinaryQualified": 1,
+    "nativeInvocations": 2,
+    "retainedFailedNativeRuns": 0,
+    "sourceGatePending": true,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Opening head elevation and remaining architecture controls; physical input/OS clipboard/IME/accessibility, independent-reader/AutoCAD, installed/client/daily-use and full architecture qualification."
+  },
+  "archOpeningHeadHistoryCandidate": {
+    "version": "1.36.1-beta.113",
+    "scope": "Selected-host absolute Opening head elevation with station/width/sill, exact endpoint ownership, twelve reciprocal peers, independent renewal and eligible Tab navigation.",
+    "record": "docs/DXF-ARCH-OPENING-HEAD-HISTORY.md",
+    "status": "controlled-native-source-gate-pending",
+    "focusedPassed": 1115,
+    "nativeBoundDistinctQualified": 34,
+    "nativeOrdinaryQualified": 1,
+    "nativeInvocations": 3,
+    "nativeReachedInvocations": 2,
+    "nativeUnreachedPrerequisiteFailures": 1,
+    "retainedFailedNativeRuns": 0,
+    "sourceGatePending": true,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Remaining architecture controls; physical input/OS clipboard/IME/accessibility, independent-reader/AutoCAD, installed/client/daily-use and full architecture qualification."
+  },
+  "archSpanValueHistoryCandidate": {
+    "version": "1.36.1-beta.114",
+    "scope": "Selected unique endpoint and axis Signed driving span, thirteen reciprocal originals, exact signed perpendicular-chain movement, constraint rollback, independent renewal and native axis navigation.",
+    "record": "docs/DXF-ARCH-SPAN-VALUE-HISTORY.md",
+    "status": "controlled-native-source-gate-pending",
+    "focusedPassed": 1278,
+    "nativeBoundDistinctQualified": 39,
+    "nativeOrdinaryQualified": 1,
+    "nativeInvocations": 3,
+    "nativeReachedInvocations": 3,
+    "nativeUnreachedPrerequisiteFailures": 0,
+    "retainedFailedNativeRuns": 1,
+    "sourceGatePending": true,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Remaining architecture controls; physical input/OS clipboard/IME/accessibility, independent-reader/AutoCAD, installed/client/daily-use and full architecture qualification."
+  },
+  "archRoomLabelHistoryCandidate": {
+    "version": "1.36.1-beta.115",
+    "scope": "Exact selected-room label history, fourteen reciprocal originals with cross-tab ABA, trim and model text limits, flat/tray preservation, recognition nonrevival and independent no-label Space-study updates.",
+    "record": "docs/DXF-ARCH-ROOM-LABEL-HISTORY.md",
+    "status": "controlled-native-source-gate-pending",
+    "focusedDistinctQualified": 1440,
+    "roomFocusedQualified": 162,
+    "affectedFocusedQualified": 1278,
+    "focusedInvocations": 4,
+    "retainedFixtureFailures": 2,
+    "nativeBoundDistinctQualified": 40,
+    "nativeOrdinaryQualified": 1,
+    "nativeInvocations": 4,
+    "nativeReachedInvocations": 4,
+    "postRepairBoundChecks": 2,
+    "retainedFailedNativeRuns": 1,
+    "productRepairs": 1,
+    "sourceGatePending": true,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Current/target ceiling and remaining architecture controls; physical input/OS clipboard/IME/accessibility, independent-reader/AutoCAD, installed/client/daily-use and full architecture qualification."
+  },
+  "archRoomCeilingHistoryCandidate": {
+    "version": "1.36.1-beta.116",
+    "scope": "Exact unique flat-room Current ceiling, fifteen reciprocal originals, floor-relative signed parse and accepted formatting, sibling navigation, tray scalar omission and independent no-label Space-study updates.",
+    "record": "docs/DXF-ARCH-ROOM-CEILING-HISTORY.md",
+    "status": "controlled-native-source-gate-pending",
+    "focusedDistinctQualified": 1614,
+    "currentCeilingFocusedQualified": 174,
+    "affectedFocusedQualified": 1440,
+    "focusedInvocations": 2,
+    "retainedFixtureFailureInvocations": 1,
+    "fixtureRepairs": 1,
+    "productRepairs": 0,
+    "nativeBoundDistinctQualified": 45,
+    "nativeOrdinaryQualified": 1,
+    "nativeInvocations": 2,
+    "nativeReachedInvocations": 2,
+    "sourceGatePending": true,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Target ceiling and remaining architecture controls; physical input/OS clipboard/IME/accessibility, independent-reader/AutoCAD, installed/client/daily-use and full architecture qualification."
+  },
+  "archRoomTargetHistoryCandidate": {
+    "version": "1.36.1-beta.117",
+    "scope": "Exact unique flat-or-tray Rooms Target ceiling, sixteen reciprocal originals, floor-relative signed parse and accepted formatting, sibling navigation, tray preservation and independent Space-study target updates.",
+    "record": "docs/DXF-ARCH-ROOM-TARGET-HISTORY.md",
+    "status": "controlled-native-source-gate-pending",
+    "focusedDistinctQualified": 1840,
+    "targetCeilingFocusedQualified": 226,
+    "affectedFocusedQualified": 1614,
+    "focusedInvocations": 1,
+    "retainedFixtureFailureInvocations": 0,
+    "fixtureRepairs": 0,
+    "productRepairs": 0,
+    "nativeBoundDistinctQualified": 66,
+    "nativeOrdinaryQualified": 1,
+    "nativeInvocations": 2,
+    "nativeReachedInvocations": 2,
+    "sourceGatePending": true,
+    "implementationReady": false,
+    "attachmentEnabled": false,
+    "remaining": "Remaining architecture text controls and Windows drawing-integrity/scaled DXF-to-PDF qualification; physical input/OS clipboard/IME/accessibility, independent-reader/AutoCAD, installed/client/daily-use and full architecture qualification."
   }
 }

@@ -1,0 +1,710 @@
+{
+  "format": "LinecraftCandidateSource/1",
+  "version": "1.36.1-beta.82",
+  "baselineCommit": "f37aba5ebe19f27088847cd8f983ecf5facf8eac",
+  "baselineManifestSHA256": "c7cb2c46702e7e88b7ddd84aa83b038bf52aa0a5901d3154bf3fb60bba41b5c7",
+  "scope": "Actual dimension text-height length original supports guarded text actions and Undo/Redo beside eleven Settings originals. Positive finite length parsing, rounded-display exact metadata, six independent length stamps, both numeric stamps, exact ownership and separate select boundaries are preserved. Numeric clipboard and production/native/client qualification remain unfinished.",
+  "desktopRuntimePin": "44.9.3",
+  "runtimeFiles": [
+    {
+      "file": "3d-view.mjs",
+      "sha256": "3699574e09be8496a0e6c5f0cc9cc519a5dbaadfa652dd685463dcb8c5ebbdce",
+      "bytes": 19729
+    },
+    {
+      "file": "LICENSE",
+      "sha256": "155eae99601ecc2325927203fa7e8450e688cf131772d0986a1a3daab0df09bb",
+      "bytes": 1083
+    },
+    {
+      "file": "advanced-geometry.mjs",
+      "sha256": "b7d2bc3072a88ae4dd5bd1692e0ef041ac752c021f68d2b97fbe89e60ede3167",
+      "bytes": 12289
+    },
+    {
+      "file": "annotation-content-editor.html",
+      "sha256": "0e3bddca7d7460fbe9cea96c73533e511e7d090c0abc3e59787c4a5128adc614",
+      "bytes": 228
+    },
+    {
+      "file": "app.mjs",
+      "sha256": "5f5a2a3d24f26f043e174a8ee5f6f64999ca652db2ea143ccd219a04a1e8b84c",
+      "bytes": 762677
+    },
+    {
+      "file": "architecture/alternative-report.mjs",
+      "sha256": "a72f6d8e75b2973f0518447fae5f177143932df0de38d007fdafca9f4bfe70fc",
+      "bytes": 5233
+    },
+    {
+      "file": "architecture/alternatives.mjs",
+      "sha256": "6051f957703f1d5333b253c06671cdd6dbdcc9b52ed0f6db5bd92e6a65d70050",
+      "bytes": 25042
+    },
+    {
+      "file": "architecture/ceiling-candidates.mjs",
+      "sha256": "ebeed2e266b30a3d3f9223e1552532bfea78579a701b5807c72245b93b3f6bb3",
+      "bytes": 19821
+    },
+    {
+      "file": "architecture/clearance.mjs",
+      "sha256": "d1b5ee02902a13e0878b8d82450233022979d0d8934591d155206ff87606a851",
+      "bytes": 16935
+    },
+    {
+      "file": "architecture/editor-adapter.mjs",
+      "sha256": "569409028cc1cd6b69e5b82ba9bb2beee241493b7b82b683b244f45046f6b74f",
+      "bytes": 51143
+    },
+    {
+      "file": "architecture/model.mjs",
+      "sha256": "beb16a509e6c5cf2ed4405dab2cf94d1f2752d0e6cf8389fb7fbe834661e9043",
+      "bytes": 21424
+    },
+    {
+      "file": "architecture/plan-topology.mjs",
+      "sha256": "7de49e0a0d96631310d03d3e01cd1c64b59ee8783f6bffe727f328ed939eb4c1",
+      "bytes": 9839
+    },
+    {
+      "file": "architecture/quantities.mjs",
+      "sha256": "3d58e956d9cf55e1a55bb0bc69e13d5bc06ba0502123296d2852d8c35db42c24",
+      "bytes": 12372
+    },
+    {
+      "file": "architecture/roof-bearing.mjs",
+      "sha256": "c0451fd43daa287a69d6f7f452ba8391dc13d62fe2eea56719217753e28e3f56",
+      "bytes": 29740
+    },
+    {
+      "file": "architecture/roof-boundary.mjs",
+      "sha256": "90788cade13cb1e0d06f64450cb35298a0adc9064618b5b3567346e8f3e78bcf",
+      "bytes": 6766
+    },
+    {
+      "file": "architecture/roof-component-edit.mjs",
+      "sha256": "70488eeff0de548611db493779bb8cd9741a66939d95a8f43aad7bef98ff1d04",
+      "bytes": 4849
+    },
+    {
+      "file": "architecture/roof-drag-preview.mjs",
+      "sha256": "4d254ffb2644bda5a72ee1ebd0f858f7f5cd84ebea153fc7362a9f72a5ba2cfe",
+      "bytes": 3677
+    },
+    {
+      "file": "architecture/roof-gable.mjs",
+      "sha256": "01ab42cc63fab2de8f57f0abad51faa8177ebf367e625b99ab4de11ec1ed6415",
+      "bytes": 13922
+    },
+    {
+      "file": "architecture/roof-grip-input.mjs",
+      "sha256": "a80bd199eed0e359bce41946c4ec50c75e723f6950df90003375f9506bf58ec8",
+      "bytes": 1951
+    },
+    {
+      "file": "architecture/roof-hip.mjs",
+      "sha256": "a3df79213e4cd85aed14a42dd8dee51c1312eec123053f0dfc914bbfc9cf4a74",
+      "bytes": 17638
+    },
+    {
+      "file": "architecture/roof-interaction.mjs",
+      "sha256": "c69ea039421a5e36d96180504700782e3aeb8851e41bab250c95163dc7b4dad2",
+      "bytes": 4939
+    },
+    {
+      "file": "architecture/roof-joined.mjs",
+      "sha256": "9ebe2ef77e782cf721ee56d0421d4b24e6d4d30e7afceeb7084f9a0824c38cb4",
+      "bytes": 32691
+    },
+    {
+      "file": "architecture/roof-pitch.mjs",
+      "sha256": "bc2ad6c73f144df25eb96da8dda11ac240cdfe3a620ad8be2bc5ca1a4d5ff2ab",
+      "bytes": 14580
+    },
+    {
+      "file": "architecture/roof-preview-client.mjs",
+      "sha256": "73a0a4e7a172c0ae1736f0429bd6238ee2af312a976598c28a4d42b2299fc2d3",
+      "bytes": 14114
+    },
+    {
+      "file": "architecture/roof-preview-worker.mjs",
+      "sha256": "df7a05e3e677502f00f3dd3d0406889028a17d46c518b361ff2e7536ceef955a",
+      "bytes": 2289
+    },
+    {
+      "file": "architecture/roof-validate.mjs",
+      "sha256": "c0ace3fc24b6fd22c051f94e455b0db4fbea4d2cf81a62546648f44bb946da2a",
+      "bytes": 15846
+    },
+    {
+      "file": "architecture/sections.mjs",
+      "sha256": "58e50983f5b808ee841b40dc039d2174534ea7bb9287a5fb094a1ccf155cc2c3",
+      "bytes": 6768
+    },
+    {
+      "file": "architecture/structural-assignments.mjs",
+      "sha256": "778a9a387326b34f59ef66f638e9579f052338eb9a9e0255b0b4906dac07fb0f",
+      "bytes": 14493
+    },
+    {
+      "file": "architecture/structural-boundaries.mjs",
+      "sha256": "707f173cb35396a785699117bab3821c9f0a56590fab9908d72c6c6326d03d26",
+      "bytes": 20702
+    },
+    {
+      "file": "architecture/structural-bridge.mjs",
+      "sha256": "ceacba686877b3c4bd27c40883d746fb7a4086f02317d8d29291c75464dc943f",
+      "bytes": 20702
+    },
+    {
+      "file": "architecture/units-adapter.mjs",
+      "sha256": "47aa78e4cb3f8aa3b29beb213fa54db0472adf14fcfcaa40c87e8824d5bcc145",
+      "bytes": 1004
+    },
+    {
+      "file": "architecture/view-adapter.mjs",
+      "sha256": "46101bbba64e27cab909b1407d53ec33de5b333c7996e3be99cbb6bdf65cd356",
+      "bytes": 3643
+    },
+    {
+      "file": "architecture/wall-geometry.mjs",
+      "sha256": "3a911f52ee7810d1bd6d4663f841c4b1250bff59ba1bc7ab397335c819884190",
+      "bytes": 3627
+    },
+    {
+      "file": "command-completion.mjs",
+      "sha256": "1b3798afeea0c41bf204c8221ef245a534748fe1054e5a736e8decb20823ea85",
+      "bytes": 6548
+    },
+    {
+      "file": "command-editor.html",
+      "sha256": "e5a14fcbec4e18ba8c76aaf978ec36c833294933c98674a9b811ff2cd9d74061",
+      "bytes": 2168
+    },
+    {
+      "file": "command-field.mjs",
+      "sha256": "a200aec1b9803fcbd2ecf84f63c080862aaa1cfc8287d6ae64e5c23214a7a956",
+      "bytes": 7919
+    },
+    {
+      "file": "context-menu-policy.mjs",
+      "sha256": "274d37344e6830fd8f20e2eff24e3ed51273d06c8e29a20d9a29f5d5786e9af7",
+      "bytes": 10545
+    },
+    {
+      "file": "core.mjs",
+      "sha256": "1c2a8b56bf5d7e6de3bc2c266f70eb55783312662328b510970302ccb71ab5bf",
+      "bytes": 453611
+    },
+    {
+      "file": "desktop/drawing-resources.cjs",
+      "sha256": "38f0412ca6f7325ad2d1b7398375d2daa9e8df3c6de05c08bb8991d8fe202a0d",
+      "bytes": 22565
+    },
+    {
+      "file": "desktop/icon.ico",
+      "sha256": "2c979f490efa29b4ecd9a2771fefffa0ad3a86f097c05b310d642488c179ddda",
+      "bytes": 19692
+    },
+    {
+      "file": "desktop/import-files.cjs",
+      "sha256": "71229bb03c9f4e8c906528b3fad770fb201a7f5c091c1497b40eca537320ece4",
+      "bytes": 11099
+    },
+    {
+      "file": "desktop/main.cjs",
+      "sha256": "3453bc501266ee2e2063363c1393f30ffac68ef53d69ea2a290c5c500c25e224",
+      "bytes": 110437
+    },
+    {
+      "file": "desktop/open-files.cjs",
+      "sha256": "5ae0678849af63bf63a62941c9e64250751632642a97ecd27139a68938d2edd9",
+      "bytes": 11849
+    },
+    {
+      "file": "desktop/plot-files.cjs",
+      "sha256": "07649312631688969fa1117d5981f684261a0fbd34af0ba1a1fa707a261ed258",
+      "bytes": 9862
+    },
+    {
+      "file": "desktop/preload.cjs",
+      "sha256": "f7e24609de488e4821375e460cdf52c7527d1453a1c4325c94fe964bcf4c03c2",
+      "bytes": 3232
+    },
+    {
+      "file": "desktop/script-control.cjs",
+      "sha256": "4d98f467346c8fa34b2b81c167c0387ac0cb66e0834d593b5045fe02e9534dec",
+      "bytes": 3995
+    },
+    {
+      "file": "desktop/structural-files.cjs",
+      "sha256": "d34cf347b706bd00adaecb7858e7eecfb78075581e16d28bbb4bc9f0dec9e096",
+      "bytes": 11201
+    },
+    {
+      "file": "dim-arrow-size-editor.html",
+      "sha256": "e208fe5e6f720cfecfab1dc270fb5f24944a87182d7d7eec0cf6d30cbce36c1e",
+      "bytes": 264
+    },
+    {
+      "file": "dim-extension-offset-editor.html",
+      "sha256": "b3c04990c927538324db0d8a2f9fcd1227fda74cbc1b164d63ba04ffc124a023",
+      "bytes": 282
+    },
+    {
+      "file": "dim-extension-overshoot-editor.html",
+      "sha256": "6a5f679d5797bbe872936259d9259585643105f7d50e19c7943880a6f8456104",
+      "bytes": 288
+    },
+    {
+      "file": "dim-gap-editor.html",
+      "sha256": "70301e9abd6fab7c47fdc01382d11782c0a413cf9745375e58ae64d84348642f",
+      "bytes": 253
+    },
+    {
+      "file": "dim-precision-editor.html",
+      "sha256": "b195724dae9b1a757be77d95f97f648d5f897bc34654d172f63719f58191b8fb",
+      "bytes": 271
+    },
+    {
+      "file": "dim-prefix-editor.html",
+      "sha256": "35de4fff8d446e9b826aaeafeb1d7fed2edb7380f7cd7bf01ae138614088359e",
+      "bytes": 261
+    },
+    {
+      "file": "dim-scale-editor.html",
+      "sha256": "ea9042a2b53da2ba0cdab3c76cabb3a9c1bf454ccb782c8177cfa75d2b5a27c5",
+      "bytes": 241
+    },
+    {
+      "file": "dim-style-name-editor.html",
+      "sha256": "832abea18326942622348dc3a7fd9bec5c3036de69548161a3fc7a657c6812d2",
+      "bytes": 298
+    },
+    {
+      "file": "dim-suffix-editor.html",
+      "sha256": "22c79701abdb9adfadef05637002e934046aedffbb754b3587b44838af67fb22",
+      "bytes": 261
+    },
+    {
+      "file": "dim-text-height-editor.html",
+      "sha256": "fbf4b821563e3dadb5fb5d386a33395d91c4a4d94e48b5f0e9218f20e28e4166",
+      "bytes": 264
+    },
+    {
+      "file": "dim-tick-width-editor.html",
+      "sha256": "8d5366515bd2c5047249c58498d94f57b992284cfed85a506e3e93961a82d76b",
+      "bytes": 297
+    },
+    {
+      "file": "drawing-plane.mjs",
+      "sha256": "518ec8370666bfe797e8923cfeb13796af4bbf732de39f54d7e28e138392fb7b",
+      "bytes": 6947
+    },
+    {
+      "file": "dwg-import.mjs",
+      "sha256": "da7274da8548b9fc531911fdd9991dc86b01feb43aafdc4ce367aa1cfb5c59c8",
+      "bytes": 81301
+    },
+    {
+      "file": "dxf-source.mjs",
+      "sha256": "bda2fefae97384267e0177aad27dc4d8a803441f576ada05395030f57bb4efc0",
+      "bytes": 9668
+    },
+    {
+      "file": "favicon.svg",
+      "sha256": "174509e4f53db6334b62f292e9d5f0d28373df5e22f987d9bddf18412ad02bd5",
+      "bytes": 255
+    },
+    {
+      "file": "font-metrics.mjs",
+      "sha256": "2bd1f367197030aa3dc8ac0f46cf5f4ef8108eee62f49702f1eff6ab23d23ba3",
+      "bytes": 10235
+    },
+    {
+      "file": "index.html",
+      "sha256": "45eafa676fab58656afade34d1c9a0e040425dbe98daff0e4665db9844a62d2b",
+      "bytes": 97340
+    },
+    {
+      "file": "layer-name-editor.html",
+      "sha256": "cc53f99bd34d83a735ed2070e33e588dfcbe71a913fcb1451fa5e28c5b67b13c",
+      "bytes": 224
+    },
+    {
+      "file": "layer-name-field.mjs",
+      "sha256": "b914f72762a174dec750d9889724afd0141163c8d8cb05ec1541755075521576",
+      "bytes": 12157
+    },
+    {
+      "file": "layout-name-editor.html",
+      "sha256": "5750c849f691b059b64892c64c5712064573fdf1964d64b0c475299f029c13d2",
+      "bytes": 230
+    },
+    {
+      "file": "linecraft-scripting.mjs",
+      "sha256": "e149c0250272817ec34bc9494f9c6ba655223a2faf1dac4e0d1e4709e434ac43",
+      "bytes": 8238
+    },
+    {
+      "file": "object-snaps.mjs",
+      "sha256": "ff8040757cdc6da8b971daa06b31df00ec4a2c4053c6d51cc4177562b26497e3",
+      "bytes": 4659
+    },
+    {
+      "file": "ordinary-grip-input.mjs",
+      "sha256": "9b7519787d5508cb650a4bb5efb5baf88427f28d3809e301facfb4aa4b50fcd3",
+      "bytes": 2753
+    },
+    {
+      "file": "paper-space.mjs",
+      "sha256": "49a03bf987e83a75aae5a2b1e29d3a428b129b0c74aec9a7555c48d649b3b250",
+      "bytes": 17131
+    },
+    {
+      "file": "plot-document.mjs",
+      "sha256": "4d631f4b756d795d9af12f8749fd07113588e11ae5e28224bbe7aebf5c84eddf",
+      "bytes": 29256
+    },
+    {
+      "file": "reference-search-editor.html",
+      "sha256": "ee4424c873c6b892f9cf90eeb4f3515406fbd9a9dbd81adac01df3a3bacf52c0",
+      "bytes": 258
+    },
+    {
+      "file": "rich-text.mjs",
+      "sha256": "39fcbe8b184138d9e3e1d03c8fd1455e76da2f098a9adbb604ed2c46b2eecb8f",
+      "bytes": 11169
+    },
+    {
+      "file": "styles.css",
+      "sha256": "027a2168e896f923f2d08e15dda79a520ed153cf7101293359e25ba22e572ea4",
+      "bytes": 60723
+    },
+    {
+      "file": "text-style-name-editor.html",
+      "sha256": "9288b14c8c999001bff49efea11aa0bbe119814740e31505d17c04678b3915dd",
+      "bytes": 289
+    },
+    {
+      "file": "trim-geometry.mjs",
+      "sha256": "222187930666d678acb2824f8cb6847cb5f604fde67a6894ceac32487cbee414",
+      "bytes": 16603
+    },
+    {
+      "file": "units.mjs",
+      "sha256": "8185ed2bc0e549a2e981361615fb2a77917941988445c60e55a630a640192d1c",
+      "bytes": 10227
+    },
+    {
+      "file": "viewport-scale-editor.html",
+      "sha256": "8cdc93c46354dba7b3af00993a7d6442e3429ec97738d14671581f6a8a1604ef",
+      "bytes": 549
+    },
+    {
+      "file": "viewport-scales.mjs",
+      "sha256": "b78f658a01343fd21224442b5cb2c69d1e057f8d31bb102157e17f76df4ab592",
+      "bytes": 5396
+    }
+  ],
+  "extraResources": [
+    {
+      "file": "third-party/libredwg/COPYING",
+      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+      "bytes": 35147
+    },
+    {
+      "file": "third-party/libredwg/NOTICE.md",
+      "sha256": "16ea391cd40bf9d053994bf664d966e78a22167102345dd121391d59ed094ce8",
+      "bytes": 1269
+    },
+    {
+      "file": "third-party/libredwg/dist.sha256",
+      "sha256": "5793a78a7fb58a4440cc8ea11f32e24a04b8b8838d2d4d8754307bc0c87c6fec",
+      "bytes": 362
+    },
+    {
+      "file": "third-party/libredwg/libiconv-1.18.tar.gz",
+      "sha256": "3b08f5f4f9b4eb82f151a7040bfd6fe6c6fb922efe4b1659c66ea933276965e8",
+      "bytes": 5822590
+    },
+    {
+      "file": "third-party/libredwg/libiconv-COPYING",
+      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+      "bytes": 35147
+    },
+    {
+      "file": "third-party/libredwg/libiconv-COPYING.LIB",
+      "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
+      "bytes": 26419
+    },
+    {
+      "file": "third-party/libredwg/libredwg-0.13.4.tar.xz",
+      "sha256": "7e153ea4dac4cbf3dc9c50b9ef7a5604e09cdd4c5520bcf8017877bbe1422cd5",
+      "bytes": 10997280
+    },
+    {
+      "file": "third-party/libredwg/manifest.json",
+      "sha256": "e5e1b83191fb56be8004f596109442d5b206b35e3a51b862796ebf0cb2f177ad",
+      "bytes": 2184
+    },
+    {
+      "file": "third-party/libredwg/runtime/dwgread.exe",
+      "sha256": "88f3c398bc1ff5a83c365fe8180018ef26947a63fff21fad8a032dd056a47c94",
+      "bytes": 311139
+    },
+    {
+      "file": "third-party/libredwg/runtime/libiconv-2.dll",
+      "sha256": "ff31fa811f9c07cc7fdaa68c9e8bca3a7b4fdf6e0a079a58175ea58ba139c7ae",
+      "bytes": 1136529
+    },
+    {
+      "file": "third-party/libredwg/runtime/libredwg-0.dll",
+      "sha256": "20cf92d51abc8c27f1af623f68aa4f4d90cf4993737ceac4bc482b237f1f781b",
+      "bytes": 35993761
+    },
+    {
+      "file": "tools/linecraft-structural-adapter.py",
+      "sha256": "09c5e2261ca0557c57b511fd078d9bca05d95c45a66fc29e215a56850f88368c",
+      "bytes": 45044
+    }
+  ],
+  "reviewedChanges": [
+    {
+      "file": "app.mjs",
+      "issue": "LC-DXF-RENDERER-ACKNOWLEDGED-ADOPTION; LC-DXF-DESKTOP-TRANSACTIONAL-ACQUISITION; LC-DXF-BOUND-NATIVE-SAVE-DISCARD; LC-DXF-ORIGINAL-SOURCE-RECOVERY; LC-DXF-BOUND-NEW-CLOSE; LC-DXF-BOUND-OPEN; LC-DXF-BOUND-QUEUED-OPEN; LC-DXF-QUEUED-OPEN-RETRY; LC-DXF-ACQUISITION-FINISH-RECEIPT; LC-DXF-INITIAL-ADOPTION-BARRIER; LC-DXF-ACQUISITION-INTENT-RESOLUTION; LC-DXF-RETAINED-AUTHORITY-REBIND; LC-DXF-BOUND-PDF-OUTPUT; LC-DXF-BOUND-GEOMETRY-CLIPBOARD; LC-DXF-BOUND-IMAGE-RESOURCE; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-STRUCTURAL-REQUEST-LOAD; LC-DXF-BOUND-STRUCTURAL-REQUEST-EXPORT; LC-DXF-BOUND-STRUCTURAL-RESULT-IMPORT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT",
+      "reason": "LC-MON-001 optional width style controls and projected filled tick rendering; unset preserves legacy; distinguish total supported geometry from accepted model/paper counts and source record counts in the existing import headline only Development CPv2 opaque binding, bounded guarded recovery negotiation and consumed reply metadata before update; preserve file-action ownership, content-derived baseline/history and packaged behavior. Ordinary shaded mesh triangle fills retain painter order, while only indexed boundary/crease outline segments are stroked; roof-owned rendering and wireframe/picking paths retained. User-directed surface-colored .7px solid butt strokes only on classified internal coplanar edges of ordinary opaque meshes, after each triangle fill and before its real outlines; no global edge overlay or saved geometry change. Corner/sliver lateral overdraw and actual browser raster remain unqualified. Describe Close-to-surface and planar-mesh extrusion in command help; preserve the architectural footprint generator as an outline via the explicit internal createSurface:false option. Shading and saved geometry outside new creation unchanged. Include non-null declared DXF metadata in content-derived dirty/save/discard checkpoints; preserve legacy missing/null fingerprints and existing save-race protection. Full canonical saved native identity for custody only; validate current and saved checkpoint candidates and derive metadata before publishing either; static restore diagnostics. Preserve ordinary fingerprint bytes and existing Save protocol. Refuse ordinary DXF export for declared custody before cleanup/output, with main post-await rechecks and existing owned-sidecar rollback; no accepted binding or adoption claim. Beta46 dormant real reserve/adopt/commit and coalesced acknowledged synchronization with quarantine and actual pending counters. Dormant transactional desktop native/DXF acquisition through bounded stable reads, main staged authority, actual existing-editor reservation/commit and association acknowledgment with stale/lost-reply quarantine. Dormant bound native Save and dirty-discard using immutable accepted main text, guarded atomic rename, explicit renderer action-lease ownership, captured full-native baseline and stale/lost-reply quarantine. Dormant separately named decoded-original recovery from accepted main custody, with create-only guarded publication and unchanged native association/saved baseline. Dormant bound New/reset transaction and authority-checked synchronous Close dispatch; existing packaged-name normalization retained after source review. Bound ordinary Open dispatcher, main accepted-dirty acquisition checks and initial renderer epoch/binding identity across dirty confirmation. Native queue-head claims through staged acquisition and guarded finish; exact renderer pump ownership and explicit cancellation. Explicit safe retry control preserving queued head/current drawing; known same-editor reconciliation; unknown delivery remains quarantined. Bounded main completion receipt and explicit same-renderer lost-finish resolution retaining current editor/history/baseline, guarded late-edit reconciliation and at-most-once queued publication. Owned initial-adoption barrier after validated checkpoint and known recovery confirmation; unknown/lost confirmation blocks adoption and file/output/clipboard service entry without clearing retained authority. Bounded pre-await acquisition identity and exact prepared/adopted/released phase resolution; no chooser/adoption replay, actual existing-editor history commit before finish, complete original metadata and late-edit protection. Development reload witness retains a validated complete current/saved checkpoint pair and exact main owner/association/queue epoch; one guarded rebind and read-only lost-confirmation acknowledgment preserve dirty state without replaying acquisition or file effects. Bound current Plot uses captured main accepted native text/title; saved Publish uses main chooser-selected stable native reads. Internal guards cover validation, build, isolated rendering, destination dispatch and rename retries. Exact renderer leases preserve full local metadata and quarantine unknown publication even alongside late edits. Bound geometry clipboard derives selected geometry and resources from exact accepted main native authority. Exact renderer intent and action leases protect copy/cut/paste, native publication certainty, original-editor history and late edits or metadata. Bound image resolution derives resource identity from accepted main native authority, reads a bounded stable handle, and applies a verified result through the original renderer editor with exact leases, metadata/transient guards, Undo and normal binding synchronization. Partial focused-text prerequisite: bound plain-text Copy/Cut/Paste on supported editable text inputs and textareas, with accepted authority, bounded verified clipboard transport, original-field guards and native editing history retention. Bound Undo/Redo and unsupported controls remain refused and unfinished. Bound structural request loading from accepted main authority, with stable bounded JSON reads, existing protocol1/2/3 validation and preservation of later structural drafts, original native editor and baseline. Bound structural request export from accepted main authority and explicit validated options, guarded create-only JSON publication, exact request acknowledgment and preservation of later drafts/native history/baseline. Bound structural result import from accepted native authority and exact captured source request, stable bounded JSON reading, independent result/verification validation and preservation of later drafts/results/native history/baseline. Single isolated Add layer name document with accepted main history authorization, exact lifetime/focus/revision guards and native history preservation. Other controls and production attachment remain unfinished. Isolated annotation textarea reuses the original-document history boundary while preserving TEXT, MTEXT, LEADER, rich source, Apply/Cancel, command and drawing history semantics. Other controls and production attachment remain unfinished. Actual command combobox uses one original isolated input with same-document suggestions, native draft history, exact main authority and guarded empty-command CAD history. Other focused controls and production attachment remain unfinished. Explicit menu dismissal clears completion session and ARIA before text menu opens. Actual command reference search keeps one original type=search input and native history across parent-owned query/category result rerenders, with exact modal/session authority and guarded Run command focus. Other focused controls and production attachment remain unfinished. Actual page-setup layout name uses one original native input with independent history, exact modal/editor/layout/drawing snapshot and guarded Apply. Parent paper controls retain validation and millimeter semantics. Other focused controls and production attachment remain unfinished. Actual custom viewport scale uses one original native input with independent history, exact modal/editor/layout/viewport/drawing snapshot and guarded Apply. Existing scale parsing, preview and standard picker semantics are preserved. Other focused controls and production attachment remain unfinished. Actual new text-style name uses one original native input with independent history, exact settings draft/editor/modal/drawing owner and guarded Create/Apply. Shared settings context preserves late edits and retained failed-load drafts. Other focused controls and production attachment remain unfinished. Actual dimension-style name has independent original native history under stable shared Settings draft ownership. Each name Create consumes only its own lifetime; peer history and failed-child drafts survive. Exact owner, peer-context and accepted-main guards cover Create and Apply. Production attachment and remaining controls are unfinished. Actual dimension label prefix has independent original native history tied to shared Settings owner and exact staged style object/name. Dimension transitions replace only prefix; text Create and redraw preserve history. Three-field guards retain peers and reject stale context. Production attachment and remaining controls are unfinished. Actual dimension suffix has independent original history alongside prefix and both names, bound to exact selected staged-style object/name. Paired property retirement and four-field guards preserve peers, retry and delayed edits. Keyboard traversal remains reachable during neighbor loading/failure. Remaining fields and production/native qualification are unfinished. Actual optional tick-width quantity has independent native history alongside four Settings originals, with exact staged-style ownership, frozen exact-number metadata and monotonic metadata guards. Blank inheritance, parsing units and existing validation are preserved. Remaining fields and production/native qualification are unfinished. Actual explicit dimension arrow/tick-size original has independent history alongside five Settings originals. Exact staged-style ownership, independent quantity metadata revisions and combined pre/post-capture guards preserve positive parsing, precision and pending changes. Neighbor traversal terminates during missing/loading/failed children. Remaining controls and full production/native qualification are unfinished. Actual nonnegative dimension text-gap original has independent history alongside six Settings originals. Zero remains explicit and valid; exact staged-style ownership and three independent quantity metadata revisions guard capture and pending actions. Directional traversal terminates even when all quantity children are unavailable. Remaining controls and full production/native qualification are unfinished. Actual nonnegative dimension extension-offset original has independent history alongside seven Settings originals. Zero remains explicit and valid; exact staged-style ownership and four independent quantity metadata revisions guard capture and pending actions. Directional traversal terminates even when all quantity children are unavailable. Remaining controls and full production/native qualification are unfinished. Actual nonnegative dimension extension-overshoot original has independent history alongside eight Settings originals. Zero remains explicit and valid; exact staged-style ownership and five independent quantity metadata revisions guard capture and pending actions. Directional traversal terminates even when all quantity children are unavailable. Remaining controls and full production/native qualification are unfinished. Actual dimensionless native-number scale original supports guarded Undo/Redo beside nine Settings originals, preserving browser validation and exact staged-style ownership. Separate numeric edit/constraint stamps protect private invalid input, peers and capture; clipboard stays refused without observable ranges. Production attachment and remaining qualification are unfinished. Actual bounded-integer dimension precision original supports guarded Undo/Redo beside ten Settings originals. Native bounds0..8/step1/valueAsNumber, two independent numeric edit/constraint stamps, five length metadata stamps, exact ownership and directional traversal are preserved. Numeric clipboard and production/native/client qualification remain unfinished. Actual dimension text-height length original supports guarded text actions and Undo/Redo beside eleven Settings originals. Positive finite length parsing, rounded-display exact metadata, six independent length stamps, both numeric stamps, exact ownership and separate select boundaries are preserved. Numeric clipboard and production/native/client qualification remain unfinished.",
+      "beforeSHA256": "cb3fb38b1b577f1de2297a14b475b61e2e4dbdd44b1f347fe73b0aa7ccb1a76d",
+      "afterSHA256": "5f5a2a3d24f26f043e174a8ee5f6f64999ca652db2ea143ccd219a04a1e8b84c"
+    },
+    {
+      "file": "core.mjs",
+      "issue": "LC-MON-001+LC-FNT-001+LC-MAINT-MODULES+LC-REL-01+LC-3D-POLYLINE-SURFACE + LC-DXF-SOURCE-VERSION + LC-DXF-DOCUMENT-GENERATION + LC-DXF-CUSTODY-EDITOR-PREPARATION + LC-DXF-ORDINARY-REPLACEMENT-COMMIT + LC-DXF-NATIVE-ENVELOPE-VALIDATOR + LC-DXF-CUSTODY-RELEASE-ONLY-PREFLIGHT + LC-DXF-CUSTODY-EXISTING-EDITOR-CORE-IMPLEMENTATION + LC-DXF-CUSTODY-READERS + LC-DXF-CUSTODY-CONSTRUCTOR + LC-DXF-CUSTODY-RESERVATION",
+      "reason": "LC-MON-001 optional model-scaled dimension tick width, filled triangles, native validation/history and honest DXF warning/fallback; preserve measured missing-glyph diagnostics in plain text and forward leader/dimension layout warnings without changing native text, geometry or SVG; extract pure worldToScreen, screenToWorld, zoomAt and pan into existing paper-space while retaining core exports and callers; restore pre-batch selection and revision after a rejected mid-fence mutation while retaining existing document/history rollback and prior accepted edits; checkpoint only qualified terminal transform inputs before caller writes, restore live document/context/actual Undo/Redo on one-shot synchronous exceptions, retain accepted COPY batches and monotonic identity/order reservations Requested explicit 3DPOLY Close replaces a simple coplanar path with one exact-coordinate ordinary MESH; invalid or oversized outlines remain paths with a reason. Planar single-boundary mesh extrusion retains source/base vertices, adds offset top and boundary sides, validates topology/geometric crossings/resources once per captured command and reuses that plan for previews. No format, saved-path conversion, coordinate snapping or renderer repair. Strict bounded declared input-version metadata carried through existing native normalization/snapshot/history; fixed writer and geometry unchanged. Private genuine-editor generation accessor; successful import and idle retained Undo/Redo advance, command-local Undo does not. Reserve bounded counter capacity through reentrant callbacks and refuse exhaustion before effects without native schema or editor member changes. Explicit prepare/release ordinary native validation; private release-only tickets, captured tightening limits, actual Undo+Redo charges, descriptor-safe detached inspection and shared pure native projection preserving legacy serialize dispatch. No commit, epoch, schema/member change or source attachment. Explicit reserve/commit ordinary lifecycle, private mutation epoch, callback barriers, exact descriptor guards, reversible native publication and tagged history. Preserve release-only preparation, 94-member API and native schema; no source attachment. Explicit pure validateDXFNativeEnvelope reuses bounded copying, fresh capture validation and existing normalization/projection. Static errors, exact full normalized UTF8 budget, detached unverified status. No editor Linecraft/3 admission, attachment or renderer/main changes. Required own-field checks precede reads; object-literal output authority avoids inherited assignment interception. Release-only complete /3 candidate validation after unchanged common guards, full capsule/native/history charges and detached text; no staging, current-editor /3 admission or attachment. Beta39 now authorizes existing-editor /3 import: private saved native authority, detached public roots, full-native tagged history and captured budgets, early operation guards and candidate conflict preservation. Earlier no-current-admission descriptions are historical; constructor/reserve/new readers/attachment remain excluded. Add two closure-bound neutral readers from private saved authority, exact status and decoded-original snapshots, stable bounded absence error; preserve ticket/generation/history behavior. Admit validated complete native objects at construction, retaining saved authority/order and detached working projection without replacement history, generation or revision; preserve ordinary primitive input rejection. Beta42 completes /3 and custody-current reservation/commit, authentic release-only preparation, complete saved native history charges, pre-candidate conflict guard and handover-aware publication; earlier exclusions are historical.",
+      "beforeSHA256": "79e1c4033be0775273ffd3172cfa42349db0cd89d33257cc996238a28dd2a937",
+      "afterSHA256": "1c2a8b56bf5d7e6de3bc2c266f70eb55783312662328b510970302ccb71ab5bf"
+    },
+    {
+      "file": "dwg-import.mjs",
+      "issue": "LC-MON-002+LC-MON-003+LC-MON-007+LC-REL-04+LC-FMT-DXF-VIEWPORT-ONLY+LC-FMT-DXF-HATCH-CIRCLE + LC-DXF-SECTION-INTEGRITY + LC-DXF-SOURCE-VERSION + LC-DXF-ORDERED-CAPTURE + LC-DXF-REFERENCE-INDEX + LC-DXF-GRAPH-ADMISSION-CONTRACT + LC-DXF-OWNER-TARGET-CONTRACT + LC-DXF-TABLE-CONTAINER-CONTRACT + LC-DXF-BLOCK-CONTAINER-CONTRACT + LC-DXF-BLOCK-MEMBER-CONTRACT + LC-DXF-LAYOUT-LINK-CONTRACT + LC-DXF-LAYOUT-BLOCK-ASSOCIATION-CONTRACT + LC-DXF-LAYOUT-RETURN-CONTRACT + LC-DXF-ACYCLIC-CAPTURE-VALIDATOR + LC-DXF-SOURCE-PREPARATION",
+      "reason": "Retain HATCH normalization and untwisted World Top center fixes; preserve zero-thickness final-XY paper SOLID fill using existing planar HATCH; keep strict paper validation and model/TRACE/3DFACE paths Inclusive logical complete-pair admission and shared decoder/cell work default with tightening-only override, owned fatal propagation and trusted cancellation checks through final report return. Preserve owned viewport-only paper layouts, including inactive BLOCKS and overall-navigation-only sheets, without changing attribution, coordinates, viewport conversion, resource caps or final validation. Admit only bounded model-space nonassociative full CCW circular solid HATCH with strict subclass/header/edge/seed/metadata separation. Preserve exact analytic radius through admitted uniform XY block-scale metadata; reject gradients, associations, paper circles, nonuniform/spatial transforms and malformed records without changing existing polygon or curve paths. Reject malformed ASCII section envelopes with bounded structured diagnostics before candidate-editor creation; retain ordered record tags. Strict bounded declared input-version metadata carried through existing native normalization/snapshot/history; fixed writer and geometry unchanged. Explicit capture API shares envelope/version admission while retaining exact decoded input and ordered pair/section spans under tightening-only limits. Normal parser/import output unchanged; no native custody or raw-source export path. Explicit bounded contextual reference observations for three AC1018 profiles; static index-only refusal diagnostics, per-record identity/control/APPID state and irreversible opaque payloads. Raw handle spelling and ordinary import behavior unchanged; no target resolution, mutation, native custody or export authority. Explicit bounded read-only graph observations over fresh contextual indexes: exact string canonical keys, observed duplicate/target counts, conservative field-specific zero rules and fixed128diagnostic cap. Graph admission remains blocked and unknown payload stays unresolved; no ordinary parser/index/import or export behavior change. Shared private contextual/graph helpers preserve prior public API behavior; new explicit owner analyzer opts into a distinct BLOCK_RECORD profile format and checks LINE owner cardinality plus observed target type. Combined diagnostics remain bounded and graph admission blocked; no payload, container, cycle, native or editing authority. Explicit table analyzer opts into common TABLE identity/context and counted root names, refuses malformed flat section-local containers atomically, distinguishes structural BLOCK_RECORD membership from observed owner consistency, and retains bounded combined diagnostics. Prior APIs and ordinary read/import stay unchanged; full graph admission remains blocked. Explicit block analyzer opts into BLOCK and identity-bearing ENDBLK profiles, refuses malformed flat section-local boundaries and separately reports endpoint owner cardinality/type and same/different uniquely observed BLOCK_RECORD targets. Preserve opaque body records, all earlier APIs and bounded diagnostics; complete graph admission remains blocked. Explicit block-member analyzer builds a fresh seven-profile index including BLOCKS/LINE, reuses unchanged private block analysis with recomputed collisions, and observes physical membership plus independently typed owner agreement through a linear span cursor. Preserve older profile sets and bounded diagnostic order/counts; no geometry or graph admission expansion. Explicit layout-link analyzer adds a fresh eight-profile index and contextual BLOCK_RECORD340 association role, with cardinality-first link rows, ambiguity-before-type target observations and bounded graph-first diagnostics. Cached subclass token preserves linear work. Earlier APIs and ordinary import/export remain unchanged; no TABLE header or reciprocal authority. Separate opt-in LAYOUT block-association analyzer and versioned index; current AcDbLayout330 only gains a soft-pointer association role. Fresh same-eight-profile map, all-field cardinality and ambiguity-before-type observations with bounded base-first diagnostics. Existing APIs, default parsing and import/export unchanged; no reciprocal inference or generic ownership. Extract identical directional-row collection for the two prior APIs and add a separate conditional return analyzer using one fresh eight-profile map, valid unique starting identities and typed single targets. Base/link/association diagnostics retain full counts and128cap; return rows add no findings. No generic reciprocity, source attachment, native or ordinary import/export change. Extract only the unchanged syntax parser into the acyclic shared source module; preserve text decoder and all importer APIs. Explicit bounded same-source preparation composes fresh capture before actual ordinary import and pure envelope validation. Strict data-only options, detached full native, static errors and combined native size; no ordinary import body change or editor custody admission.",
+      "beforeSHA256": "ab10caf9be1d2ca7c29cdedaeeb5e417463fb937b453173070e381ca7bffd959",
+      "afterSHA256": "da7274da8548b9fc531911fdd9991dc86b01feb43aafdc4ce367aa1cfb5c59c8"
+    },
+    {
+      "file": "index.html",
+      "issue": "LC-MON-001; LC-DXF-QUEUED-OPEN-RETRY; LC-DXF-ACQUISITION-FINISH-RECEIPT; LC-DXF-ACQUISITION-INTENT-RESOLUTION; LC-DXF-RETAINED-AUTHORITY-REBIND; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-FOCUSED-TEXT",
+      "reason": "LC-MON-001 independent tick-width control in drawing units with blank inheritance Explicit safe retry control preserving queued head/current drawing; known same-editor reconciliation; unknown delivery remains quarantined. Bounded main completion receipt and explicit same-renderer lost-finish resolution retaining current editor/history/baseline, guarded late-edit reconciliation and at-most-once queued publication. Bounded pre-await acquisition identity and exact prepared/adopted/released phase resolution; no chooser/adoption replay, actual existing-editor history commit before finish, complete original metadata and late-edit protection. Development reload witness retains a validated complete current/saved checkpoint pair and exact main owner/association/queue epoch; one guarded rebind and read-only lost-confirmation acknowledgment preserve dirty state without replaying acquisition or file effects. Single isolated Add layer name document with accepted main history authorization, exact lifetime/focus/revision guards and native history preservation. Other controls and production attachment remain unfinished. Isolated annotation textarea reuses the original-document history boundary while preserving TEXT, MTEXT, LEADER, rich source, Apply/Cancel, command and drawing history semantics. Other controls and production attachment remain unfinished. Actual command combobox uses one original isolated input with same-document suggestions, native draft history, exact main authority and guarded empty-command CAD history. Other focused controls and production attachment remain unfinished. Actual command reference search keeps one original type=search input and native history across parent-owned query/category result rerenders, with exact modal/session authority and guarded Run command focus. Other focused controls and production attachment remain unfinished. Actual page-setup layout name uses one original native input with independent history, exact modal/editor/layout/drawing snapshot and guarded Apply. Parent paper controls retain validation and millimeter semantics. Other focused controls and production attachment remain unfinished. Actual custom viewport scale uses one original native input with independent history, exact modal/editor/layout/viewport/drawing snapshot and guarded Apply. Existing scale parsing, preview and standard picker semantics are preserved. Other focused controls and production attachment remain unfinished. Actual new text-style name uses one original native input with independent history, exact settings draft/editor/modal/drawing owner and guarded Create/Apply. Shared settings context preserves late edits and retained failed-load drafts. Other focused controls and production attachment remain unfinished. Explicit host display:flex preserves legacy parent input width and corrected bound layout. Actual dimension-style name has independent original native history under stable shared Settings draft ownership. Each name Create consumes only its own lifetime; peer history and failed-child drafts survive. Exact owner, peer-context and accepted-main guards cover Create and Apply. Production attachment and remaining controls are unfinished. Actual dimension label prefix has independent original native history tied to shared Settings owner and exact staged style object/name. Dimension transitions replace only prefix; text Create and redraw preserve history. Three-field guards retain peers and reject stale context. Production attachment and remaining controls are unfinished. Actual dimension suffix has independent original history alongside prefix and both names, bound to exact selected staged-style object/name. Paired property retirement and four-field guards preserve peers, retry and delayed edits. Keyboard traversal remains reachable during neighbor loading/failure. Remaining fields and production/native qualification are unfinished. Actual optional tick-width quantity has independent native history alongside four Settings originals, with exact staged-style ownership, frozen exact-number metadata and monotonic metadata guards. Blank inheritance, parsing units and existing validation are preserved. Remaining fields and production/native qualification are unfinished. Actual explicit dimension arrow/tick-size original has independent history alongside five Settings originals. Exact staged-style ownership, independent quantity metadata revisions and combined pre/post-capture guards preserve positive parsing, precision and pending changes. Neighbor traversal terminates during missing/loading/failed children. Remaining controls and full production/native qualification are unfinished. Actual nonnegative dimension text-gap original has independent history alongside six Settings originals. Zero remains explicit and valid; exact staged-style ownership and three independent quantity metadata revisions guard capture and pending actions. Directional traversal terminates even when all quantity children are unavailable. Remaining controls and full production/native qualification are unfinished. Actual nonnegative dimension extension-offset original has independent history alongside seven Settings originals. Zero remains explicit and valid; exact staged-style ownership and four independent quantity metadata revisions guard capture and pending actions. Directional traversal terminates even when all quantity children are unavailable. Remaining controls and full production/native qualification are unfinished. Actual nonnegative dimension extension-overshoot original has independent history alongside eight Settings originals. Zero remains explicit and valid; exact staged-style ownership and five independent quantity metadata revisions guard capture and pending actions. Directional traversal terminates even when all quantity children are unavailable. Remaining controls and full production/native qualification are unfinished. Actual dimensionless native-number scale original supports guarded Undo/Redo beside nine Settings originals, preserving browser validation and exact staged-style ownership. Separate numeric edit/constraint stamps protect private invalid input, peers and capture; clipboard stays refused without observable ranges. Production attachment and remaining qualification are unfinished. Actual bounded-integer dimension precision original supports guarded Undo/Redo beside ten Settings originals. Native bounds0..8/step1/valueAsNumber, two independent numeric edit/constraint stamps, five length metadata stamps, exact ownership and directional traversal are preserved. Numeric clipboard and production/native/client qualification remain unfinished. Actual dimension text-height length original supports guarded text actions and Undo/Redo beside eleven Settings originals. Positive finite length parsing, rounded-display exact metadata, six independent length stamps, both numeric stamps, exact ownership and separate select boundaries are preserved. Numeric clipboard and production/native/client qualification remain unfinished.",
+      "beforeSHA256": "eafc073aced9551e63db2fc32c509a53db1382a74fec5b2020207dfc5542755f",
+      "afterSHA256": "45eafa676fab58656afade34d1c9a0e040425dbe98daff0e4665db9844a62d2b"
+    },
+    {
+      "file": "plot-document.mjs",
+      "issue": "LC-MON-001",
+      "reason": "LC-MON-001 render projected filled tick geometry independently from physical body lineweight",
+      "beforeSHA256": "7fc7e63e41391622407b6e949d3818727ed35451534784383cff158f9525d10e",
+      "afterSHA256": "4d631f4b756d795d9af12f8749fd07113588e11ae5e28224bbe7aebf5c84eddf"
+    },
+    {
+      "file": "paper-space.mjs",
+      "issue": "LC-MAINT-MODULES",
+      "reason": "Own pure 2D screen transforms and viewport navigation, preserving arithmetic, scale clamps, zoom diagnostic and nonmutation; no new runtime file or dependency edge",
+      "beforeSHA256": "f0a081245bd9255d6acdb868a066d899825d2b49c1e6cd3555dcda75d441ae3d",
+      "afterSHA256": "49a03bf987e83a75aae5a2b1e29d3a428b129b0c74aec9a7555c48d649b3b250"
+    },
+    {
+      "file": "desktop/main.cjs",
+      "issue": "LC-DXF-MAIN-ACCEPTED-AUTHORITY; LC-DXF-DESKTOP-TRANSACTIONAL-ACQUISITION; LC-DXF-BOUND-NATIVE-SAVE-DISCARD; LC-DXF-ORIGINAL-SOURCE-RECOVERY; LC-DXF-BOUND-NEW-CLOSE; LC-DXF-BOUND-OPEN; LC-DXF-BOUND-QUEUED-OPEN; LC-DXF-QUEUED-OPEN-RETRY; LC-DXF-ACQUISITION-FINISH-RECEIPT; LC-DXF-ACQUISITION-INTENT-RESOLUTION; LC-DXF-RETAINED-AUTHORITY-REBIND; LC-DXF-BOUND-PDF-OUTPUT; LC-DXF-BOUND-GEOMETRY-CLIPBOARD; LC-DXF-BOUND-IMAGE-RESOURCE; LC-DXF-BOUND-FOCUSED-TEXT; LC-DXF-BOUND-STRUCTURAL-REQUEST-LOAD; LC-DXF-BOUND-STRUCTURAL-REQUEST-EXPORT; LC-DXF-BOUND-STRUCTURAL-RESULT-IMPORT; LC-DXF-BOUND-FOCUSED-TEXT",
+      "reason": "Scoped ordinary Save/Open/import diagnostic catalog with operation and useful next step; omit arbitrary backend details; preserve success/cancel/busy and unchanged shared gate. Sanitize owned-save cleanup warning without changing cleanup or replacement. Main-issued recovery UUID/path tuple, epoch/nonce/current-frame confirmation, captured unverified chooser routing, strict queued proposed/compensated identity, serialized reset; preserve native acceptance and packaged reply shapes. Include the extracted parser in the existing development static graph guard so changed cached dependency requires restart. Refuse ordinary DXF export for declared custody before cleanup/output, with main post-await rechecks and existing owned-sidecar rollback; no accepted binding or adoption claim. Beta45 dormant validated CAS document adoption, private immutable authority, exact bound metadata and fail-closed legacy effects/leases; no renderer/preload attachment. Dormant transactional desktop native/DXF acquisition through bounded stable reads, main staged authority, actual existing-editor reservation/commit and association acknowledgment with stale/lost-reply quarantine. Dormant bound native Save and dirty-discard using immutable accepted main text, guarded atomic rename, explicit renderer action-lease ownership, captured full-native baseline and stale/lost-reply quarantine. Dormant separately named decoded-original recovery from accepted main custody, with create-only guarded publication and unchanged native association/saved baseline. Dormant bound New/reset transaction and authority-checked synchronous Close dispatch; existing packaged-name normalization retained after source review. Bound ordinary Open dispatcher, main accepted-dirty acquisition checks and initial renderer epoch/binding identity across dirty confirmation. Native queue-head claims through staged acquisition and guarded finish; exact renderer pump ownership and explicit cancellation. Explicit safe retry control preserving queued head/current drawing; known same-editor reconciliation; unknown delivery remains quarantined. Bounded main completion receipt and explicit same-renderer lost-finish resolution retaining current editor/history/baseline, guarded late-edit reconciliation and at-most-once queued publication. Bounded pre-await acquisition identity and exact prepared/adopted/released phase resolution; no chooser/adoption replay, actual existing-editor history commit before finish, complete original metadata and late-edit protection. Development reload witness retains a validated complete current/saved checkpoint pair and exact main owner/association/queue epoch; one guarded rebind and read-only lost-confirmation acknowledgment preserve dirty state without replaying acquisition or file effects. Bound current Plot uses captured main accepted native text/title; saved Publish uses main chooser-selected stable native reads. Internal guards cover validation, build, isolated rendering, destination dispatch and rename retries. Exact renderer leases preserve full local metadata and quarantine unknown publication even alongside late edits. Bound geometry clipboard derives selected geometry and resources from exact accepted main native authority. Exact renderer intent and action leases protect copy/cut/paste, native publication certainty, original-editor history and late edits or metadata. Bound image resolution derives resource identity from accepted main native authority, reads a bounded stable handle, and applies a verified result through the original renderer editor with exact leases, metadata/transient guards, Undo and normal binding synchronization. Partial focused-text prerequisite: bound plain-text Copy/Cut/Paste on supported editable text inputs and textareas, with accepted authority, bounded verified clipboard transport, original-field guards and native editing history retention. Bound Undo/Redo and unsupported controls remain refused and unfinished. Bound structural request loading from accepted main authority, with stable bounded JSON reads, existing protocol1/2/3 validation and preservation of later structural drafts, original native editor and baseline. Bound structural request export from accepted main authority and explicit validated options, guarded create-only JSON publication, exact request acknowledgment and preservation of later drafts/native history/baseline. Bound structural result import from accepted native authority and exact captured source request, stable bounded JSON reading, independent result/verification validation and preservation of later drafts/results/native history/baseline. Single isolated Add layer name document with accepted main history authorization, exact lifetime/focus/revision guards and native history preservation. Other controls and production attachment remain unfinished.",
+      "beforeSHA256": "fc4e12b6831a5e9feb4e91b4cd7c8d167e7290315dd38ce5963efe0e56e13fcf",
+      "afterSHA256": "3453bc501266ee2e2063363c1393f30ffac68ef53d69ea2a290c5c500c25e224"
+    },
+    {
+      "file": "desktop/preload.cjs",
+      "issue": "LC-REL-02",
+      "reason": "Expose dedicated recovery bridge only with existing development flag; packaged method remains absent and notifications stay id/name-only.",
+      "beforeSHA256": "334445d1594c624516f8faf5b80e0da6a7e83b0b8e48347b10846635006c38b2",
+      "afterSHA256": "f7e24609de488e4821375e460cdf52c7527d1453a1c4325c94fe964bcf4c03c2"
+    },
+    {
+      "file": "desktop/import-files.cjs",
+      "issue": "LC-REL-03+LC-REL-04",
+      "reason": "One DWG admission/custody record, bounded close-confirmation grace, one-shot termination/settlement, guarded deferred cleanup after confirmed close, retained custody/admission after cleanup failure, ignore repeated/closed-child events; project path-bearing successful warnings to authored details while retaining useful class/count/benign controls. Main/preload/drawing formats unchanged. Acquisition-safe trusted signal checks across awaits/parser context; owned converter registration/recheck and listener cleanup; post-cleanup success check preserves earlier operation failure. No renderer/native cancellation channel.",
+      "beforeSHA256": "864499054c083f5332e1fe50437a529b5b009163f9c9c7ec543d6210117c94d3",
+      "afterSHA256": "71229bb03c9f4e8c906528b3fad770fb201a7f5c091c1497b40eca537320ece4"
+    },
+    {
+      "file": "3d-view.mjs",
+      "issue": "LC-3D-SURFACE-EDGES",
+      "reason": "Pure linear indexed triangle adjacency and reusable normals for shaded surface outlines; suppress only two-sided coplanar seams, preserve boundary/nonmanifold/degenerate/overlap/crease uncertainty, no coordinate welding or geometry mutation. Legacy triangulation/picking/wireframe APIs unchanged.",
+      "beforeSHA256": "369b78d2ecdc0bdbb95e878b0a3d017a4c694aeeb0c3a529c7c0324f3a64e19f",
+      "afterSHA256": "3699574e09be8496a0e6c5f0cc9cc519a5dbaadfa652dd685463dcb8c5ebbdce"
+    },
+    {
+      "file": "desktop/open-files.cjs",
+      "issue": "LC-DXF-DESKTOP-TRANSACTIONAL-ACQUISITION; LC-DXF-BOUND-QUEUED-OPEN; LC-DXF-QUEUED-OPEN-RETRY; LC-DXF-ACQUISITION-INTENT-RESOLUTION; LC-DXF-RETAINED-AUTHORITY-REBIND",
+      "reason": "Opt-in stable regular-file snapshot and decoded BOM preservation for staged acquisition; legacy defaults unchanged. Native queue-head claims through staged acquisition and guarded finish; exact renderer pump ownership and explicit cancellation. Explicit safe retry control preserving queued head/current drawing; known same-editor reconciliation; unknown delivery remains quarantined. Bounded pre-await acquisition identity and exact prepared/adopted/released phase resolution; no chooser/adoption replay, actual existing-editor history commit before finish, complete original metadata and late-edit protection. Development reload witness retains a validated complete current/saved checkpoint pair and exact main owner/association/queue epoch; one guarded rebind and read-only lost-confirmation acknowledgment preserve dirty state without replaying acquisition or file effects.",
+      "beforeSHA256": "444e40a2c05486f748db1731b428c7e648d6cdf469e5c510fed50f59202c6c47",
+      "afterSHA256": "5ae0678849af63bf63a62941c9e64250751632642a97ecd27139a68938d2edd9"
+    },
+    {
+      "file": "desktop/plot-files.cjs",
+      "issue": "LC-DXF-BOUND-PDF-OUTPUT",
+      "reason": "Bound current Plot uses captured main accepted native text/title; saved Publish uses main chooser-selected stable native reads. Internal guards cover validation, build, isolated rendering, destination dispatch and rename retries. Exact renderer leases preserve full local metadata and quarantine unknown publication even alongside late edits.",
+      "beforeSHA256": "5a0a46e8e9af4f1fa82f180d35014827d7dea774da945365526b43a6e2dd4bcf",
+      "afterSHA256": "07649312631688969fa1117d5981f684261a0fbd34af0ba1a1fa707a261ed258"
+    },
+    {
+      "file": "desktop/drawing-resources.cjs",
+      "issue": "LC-DXF-BOUND-IMAGE-RESOURCE",
+      "reason": "Bound image resolution derives resource identity from accepted main native authority, reads a bounded stable handle, and applies a verified result through the original renderer editor with exact leases, metadata/transient guards, Undo and normal binding synchronization.",
+      "beforeSHA256": "282f0da5fe91f60ee07275ad19cd96ee7887000db4d54fac5da5dfd7d5088eb2",
+      "afterSHA256": "38f0412ca6f7325ad2d1b7398375d2daa9e8df3c6de05c08bb8991d8fe202a0d"
+    },
+    {
+      "file": "desktop/structural-files.cjs",
+      "issue": "LC-DXF-BOUND-STRUCTURAL-REQUEST-LOAD; LC-DXF-BOUND-STRUCTURAL-REQUEST-EXPORT; LC-DXF-BOUND-STRUCTURAL-RESULT-IMPORT",
+      "reason": "Bound structural request loading from accepted main authority, with stable bounded JSON reads, existing protocol1/2/3 validation and preservation of later structural drafts, original native editor and baseline. Bound structural request export from accepted main authority and explicit validated options, guarded create-only JSON publication, exact request acknowledgment and preservation of later drafts/native history/baseline. Bound structural result import from accepted native authority and exact captured source request, stable bounded JSON reading, independent result/verification validation and preservation of later drafts/results/native history/baseline.",
+      "beforeSHA256": "967872f6ddbdb18ce47c8dec12c344456cefb830c54876bf0ae80efb7835af6a",
+      "afterSHA256": "d34cf347b706bd00adaecb7858e7eecfb78075581e16d28bbb4bc9f0dec9e096"
+    }
+  ],
+  "parentCandidate": {
+    "file": "qa/CANDIDATE-SOURCE-1.36.1-beta.81.json",
+    "sha256": "b564bc7512f8ccea43963a666ac158a47b3a0dd3763f4eccc1c06118d381a0eb",
+    "runtimeDelta": [
+      "app.mjs",
+      "index.html",
+      "layer-name-field.mjs",
+      "dim-text-height-editor.html"
+    ]
+  },
+  "reviewedRuntimeAdditions": [
+    {
+      "file": "dxf-source.mjs",
+      "afterSHA256": "bda2fefae97384267e0177aad27dc4d8a803441f576ada05395030f57bb4efc0",
+      "issue": "LC-DXF-ACYCLIC-CAPTURE-VALIDATOR",
+      "reason": "Shared unchanged DXF parser and strict stored-capture shape/span validation; no editor dependency or custody attachment."
+    },
+    {
+      "file": "layer-name-field.mjs",
+      "afterSHA256": "b914f72762a174dec750d9889724afd0141163c8d8cb05ec1541755075521576",
+      "issue": "LC-DXF-BOUND-FOCUSED-TEXT",
+      "reason": "Actual dimension text-height length original supports guarded text actions and Undo/Redo beside eleven Settings originals. Positive finite length parsing, rounded-display exact metadata, six independent length stamps, both numeric stamps, exact ownership and separate select boundaries are preserved. Numeric clipboard and production/native/client qualification remain unfinished."
+    },
+    {
+      "file": "layer-name-editor.html",
+      "afterSHA256": "cc53f99bd34d83a735ed2070e33e588dfcbe71a913fcb1451fa5e28c5b67b13c",
+      "issue": "LC-DXF-BOUND-FOCUSED-TEXT",
+      "reason": "Single isolated Add layer name document with accepted main history authorization, exact lifetime/focus/revision guards and native history preservation. Other controls and production attachment remain unfinished."
+    },
+    {
+      "file": "annotation-content-editor.html",
+      "afterSHA256": "0e3bddca7d7460fbe9cea96c73533e511e7d090c0abc3e59787c4a5128adc614",
+      "issue": "LC-DXF-BOUND-FOCUSED-TEXT",
+      "reason": "Isolated annotation textarea reuses the original-document history boundary while preserving TEXT, MTEXT, LEADER, rich source, Apply/Cancel, command and drawing history semantics. Other controls and production attachment remain unfinished."
+    },
+    {
+      "file": "command-field.mjs",
+      "afterSHA256": "a200aec1b9803fcbd2ecf84f63c080862aaa1cfc8287d6ae64e5c23214a7a956",
+      "issue": "LC-DXF-BOUND-FOCUSED-TEXT",
+      "reason": "Actual command combobox uses one original isolated input with same-document suggestions, native draft history, exact main authority and guarded empty-command CAD history. Other focused controls and production attachment remain unfinished. Explicit menu dismissal clears completion session and ARIA before text menu opens."
+    },
+    {
+      "file": "command-editor.html",
+      "afterSHA256": "e5a14fcbec4e18ba8c76aaf978ec36c833294933c98674a9b811ff2cd9d74061",
+      "issue": "LC-DXF-BOUND-FOCUSED-TEXT",
+      "reason": "Actual command combobox uses one original isolated input with same-document suggestions, native draft history, exact main authority and guarded empty-command CAD history. Other focused controls and production attachment remain unfinished."
+    },
+    {
+      "file": "reference-search-editor.html",
+      "afterSHA256": "ee4424c873c6b892f9cf90eeb4f3515406fbd9a9dbd81adac01df3a3bacf52c0",
+      "issue": "LC-DXF-BOUND-FOCUSED-TEXT",
+      "reason": "Actual command reference search keeps one original type=search input and native history across parent-owned query/category result rerenders, with exact modal/session authority and guarded Run command focus. Other focused controls and production attachment remain unfinished."
+    },
+    {
+      "file": "layout-name-editor.html",
+      "afterSHA256": "5750c849f691b059b64892c64c5712064573fdf1964d64b0c475299f029c13d2",
+      "issue": "LC-DXF-BOUND-FOCUSED-TEXT",
+      "reason": "Actual page-setup layout name uses one original native input with independent history, exact modal/editor/layout/drawing snapshot and guarded Apply. Parent paper controls retain validation and millimeter semantics. Other focused controls and production attachment remain unfinished."
+    },
+    {
+      "file": "viewport-scale-editor.html",
+      "afterSHA256": "8cdc93c46354dba7b3af00993a7d6442e3429ec97738d14671581f6a8a1604ef",
+      "issue": "LC-DXF-BOUND-FOCUSED-TEXT",
+      "reason": "Actual custom viewport scale uses one original native input with independent history, exact modal/editor/layout/viewport/drawing snapshot and guarded Apply. Existing scale parsing, preview and standard picker semantics are preserved. Other focused controls and production attachment remain unfinished."
+    },
+    {
+      "file": "text-style-name-editor.html",
+      "afterSHA256": "9288b14c8c999001bff49efea11aa0bbe119814740e31505d17c04678b3915dd",
+      "issue": "LC-DXF-BOUND-FOCUSED-TEXT",
+      "reason": "Actual new text-style name uses one original native input with independent history, exact settings draft/editor/modal/drawing owner and guarded Create/Apply. Shared settings context preserves late edits and retained failed-load drafts. Other focused controls and production attachment remain unfinished."
+    },
+    {
+      "file": "dim-style-name-editor.html",
+      "afterSHA256": "832abea18326942622348dc3a7fd9bec5c3036de69548161a3fc7a657c6812d2",
+      "issue": "LC-DXF-BOUND-FOCUSED-TEXT",
+      "reason": "Actual dimension-style name has independent original native history under stable shared Settings draft ownership. Each name Create consumes only its own lifetime; peer history and failed-child drafts survive. Exact owner, peer-context and accepted-main guards cover Create and Apply. Production attachment and remaining controls are unfinished."
+    },
+    {
+      "file": "dim-prefix-editor.html",
+      "afterSHA256": "35de4fff8d446e9b826aaeafeb1d7fed2edb7380f7cd7bf01ae138614088359e",
+      "issue": "LC-DXF-BOUND-FOCUSED-TEXT",
+      "reason": "Actual dimension label prefix has independent original native history tied to shared Settings owner and exact staged style object/name. Dimension transitions replace only prefix; text Create and redraw preserve history. Three-field guards retain peers and reject stale context. Production attachment and remaining controls are unfinished."
+    },
+    {
+      "file": "dim-suffix-editor.html",
+      "afterSHA256": "22c79701abdb9adfadef05637002e934046aedffbb754b3587b44838af67fb22",
+      "issue": "LC-DXF-BOUND-FOCUSED-TEXT",
+      "reason": "Actual dimension suffix has independent original history alongside prefix and both names, bound to exact selected staged-style object/name. Paired property retirement and four-field guards preserve peers, retry and delayed edits. Keyboard traversal remains reachable during neighbor loading/failure. Remaining fields and production/native qualification are unfinished."
+    },
+    {
+      "file": "dim-tick-width-editor.html",
+      "afterSHA256": "8d5366515bd2c5047249c58498d94f57b992284cfed85a506e3e93961a82d76b",
+      "issue": "LC-DXF-BOUND-FOCUSED-TEXT",
+      "reason": "Actual optional tick-width quantity has independent native history alongside four Settings originals, with exact staged-style ownership, frozen exact-number metadata and monotonic metadata guards. Blank inheritance, parsing units and existing validation are preserved. Remaining fields and production/native qualification are unfinished."
+    },
+    {
+      "file": "dim-arrow-size-editor.html",
+      "afterSHA256": "e208fe5e6f720cfecfab1dc270fb5f24944a87182d7d7eec0cf6d30cbce36c1e",
+      "issue": "LC-DXF-BOUND-FOCUSED-TEXT",
+      "reason": "Actual explicit dimension arrow/tick-size original has independent history alongside five Settings originals. Exact staged-style ownership, independent quantity metadata revisions and combined pre/post-capture guards preserve positive parsing, precision and pending changes. Neighbor traversal terminates during missing/loading/failed children. Remaining controls and full production/native qualification are unfinished."
+    },
+    {
+      "file": "dim-gap-editor.html",
+      "afterSHA256": "70301e9abd6fab7c47fdc01382d11782c0a413cf9745375e58ae64d84348642f",
+      "issue": "LC-DXF-BOUND-FOCUSED-TEXT",
+      "reason": "Actual nonnegative dimension text-gap original has independent history alongside six Settings originals. Zero remains explicit and valid; exact staged-style ownership and three independent quantity metadata revisions guard capture and pending actions. Directional traversal terminates even when all quantity children are unavailable. Remaining controls and full production/native qualification are unfinished."
+    },
+    {
+      "file": "dim-extension-offset-editor.html",
+      "afterSHA256": "b3c04990c927538324db0d8a2f9fcd1227fda74cbc1b164d63ba04ffc124a023",
+      "issue": "LC-DXF-BOUND-FOCUSED-TEXT",
+      "reason": "Actual nonnegative dimension extension-offset original has independent history alongside seven Settings originals. Zero remains explicit and valid; exact staged-style ownership and four independent quantity metadata revisions guard capture and pending actions. Directional traversal terminates even when all quantity children are unavailable. Remaining controls and full production/native qualification are unfinished."
+    },
+    {
+      "file": "dim-extension-overshoot-editor.html",
+      "afterSHA256": "6a5f679d5797bbe872936259d9259585643105f7d50e19c7943880a6f8456104",
+      "issue": "LC-DXF-BOUND-FOCUSED-TEXT",
+      "reason": "Actual nonnegative dimension extension-overshoot original has independent history alongside eight Settings originals. Zero remains explicit and valid; exact staged-style ownership and five independent quantity metadata revisions guard capture and pending actions. Directional traversal terminates even when all quantity children are unavailable. Remaining controls and full production/native qualification are unfinished."
+    },
+    {
+      "file": "dim-scale-editor.html",
+      "afterSHA256": "ea9042a2b53da2ba0cdab3c76cabb3a9c1bf454ccb782c8177cfa75d2b5a27c5",
+      "issue": "LC-DXF-BOUND-FOCUSED-TEXT",
+      "reason": "Actual dimensionless native-number scale original supports guarded Undo/Redo beside nine Settings originals, preserving browser validation and exact staged-style ownership. Separate numeric edit/constraint stamps protect private invalid input, peers and capture; clipboard stays refused without observable ranges. Production attachment and remaining qualification are unfinished."
+    },
+    {
+      "file": "dim-precision-editor.html",
+      "afterSHA256": "b195724dae9b1a757be77d95f97f648d5f897bc34654d172f63719f58191b8fb",
+      "issue": "LC-DXF-BOUND-FOCUSED-TEXT",
+      "reason": "Actual bounded-integer dimension precision original supports guarded Undo/Redo beside ten Settings originals. Native bounds0..8/step1/valueAsNumber, two independent numeric edit/constraint stamps, five length metadata stamps, exact ownership and directional traversal are preserved. Numeric clipboard and production/native/client qualification remain unfinished."
+    },
+    {
+      "file": "dim-text-height-editor.html",
+      "afterSHA256": "fbf4b821563e3dadb5fb5d386a33395d91c4a4d94e48b5f0e9218f20e28e4166",
+      "issue": "LC-DXF-BOUND-FOCUSED-TEXT",
+      "reason": "Actual dimension text-height length original supports guarded text actions and Undo/Redo beside eleven Settings originals. Positive finite length parsing, rounded-display exact metadata, six independent length stamps, both numeric stamps, exact ownership and separate select boundaries are preserved. Numeric clipboard and production/native/client qualification remain unfinished."
+    }
+  ]
+}

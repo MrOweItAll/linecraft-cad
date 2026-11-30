@@ -1,0 +1,1295 @@
+{
+  "provenance": "Frozen original generic joined-roof source and existing protocol1/2/3 request constructors; explicit100/75SF rows, declared2sloping+7projectedPSF and zero. Not client data or engineering approval.",
+  "text": "{\n  \"format\": \"Linecraft/2\",\n  \"entities\": [],\n  \"layers\": [\n    {\n      \"name\": \"0\",\n      \"color\": \"#e5e7eb\",\n      \"visible\": true,\n      \"locked\": false,\n      \"lineweight\": 0.25,\n      \"modelVisible\": true,\n      \"paperVisible\": true,\n      \"plot\": true,\n      \"linetype\": \"continuous\"\n    }\n  ],\n  \"currentLayer\": \"0\",\n  \"textStyles\": [\n    {\n      \"name\": \"Standard\",\n      \"fontFamily\": \"Arial\",\n      \"defaultHeight\": 2.5,\n      \"defaultRotation\": 0,\n      \"widthFactor\": 1\n    }\n  ],\n  \"dimStyles\": [\n    {\n      \"name\": \"Standard\",\n      \"textStyle\": \"Standard\",\n      \"textHeight\": 2.5,\n      \"arrowSize\": 2.5,\n      \"gap\": 1,\n      \"extensionOffset\": 1,\n      \"extensionOvershoot\": 1.25,\n      \"precision\": 2,\n      \"scale\": 1,\n      \"prefix\": \"\",\n      \"suffix\": \"\"\n    }\n  ],\n  \"currentTextStyle\": \"Standard\",\n  \"currentDimStyle\": \"Standard\",\n  \"settings\": {\n    \"units\": \"in\",\n    \"precision\": 4,\n    \"linearFormat\": \"architectural\",\n    \"fractionPrecision\": 4,\n    \"angularInputUnit\": \"degrees\",\n    \"angularFormat\": \"decimal-degrees\",\n    \"angularPrecision\": 4,\n    \"gridEnabled\": true,\n    \"snapEnabled\": true,\n    \"orthoEnabled\": false,\n    \"snapModes\": [\n      \"endpoint\",\n      \"midpoint\",\n      \"center\",\n      \"quadrant\"\n    ],\n    \"gridAdaptive\": true,\n    \"gridSpacing\": 10,\n    \"constructionElevation\": 0,\n    \"constructionPlane\": \"XY\",\n    \"trimExtendMode\": \"quick\",\n    \"trimProject\": \"ucs\",\n    \"trimEdgeExtend\": false\n  },\n  \"blocks\": [],\n  \"layouts\": [\n    {\n      \"id\": \"layout1\",\n      \"name\": \"Joined roof plan common scales\",\n      \"paper\": {\n        \"size\": \"A2\",\n        \"orientation\": \"landscape\",\n        \"widthMm\": 594,\n        \"heightMm\": 420\n      },\n      \"viewports\": [\n        {\n          \"id\": \"vp1\",\n          \"frame\": {\n            \"x\": 12,\n            \"y\": 60,\n            \"width\": 185,\n            \"height\": 340\n          },\n          \"modelCenter\": {\n            \"x\": 240,\n            \"y\": 240,\n            \"z\": 0\n          },\n          \"scaleDenominator\": 96,\n          \"locked\": true,\n          \"frozenLayers\": [],\n          \"workspace\": \"2d\",\n          \"camera3d\": {\n            \"target\": {\n              \"x\": 240,\n              \"y\": 240,\n              \"z\": 0\n            },\n            \"orbitCenter\": null,\n            \"scale\": 10,\n            \"yaw\": -90,\n            \"pitch\": 90,\n            \"roll\": 0,\n            \"mode\": \"top\",\n            \"renderMode\": \"shaded\",\n            \"projection\": \"orthographic\",\n            \"distance\": 200,\n            \"fov\": 45,\n            \"autoTarget\": true\n          },\n          \"plotBorder\": true,\n          \"layer\": \"0\"\n        },\n        {\n          \"id\": \"vp2\",\n          \"frame\": {\n            \"x\": 213,\n            \"y\": 60,\n            \"width\": 365,\n            \"height\": 340\n          },\n          \"modelCenter\": {\n            \"x\": 240,\n            \"y\": 240,\n            \"z\": 0\n          },\n          \"scaleDenominator\": 48,\n          \"locked\": true,\n          \"frozenLayers\": [],\n          \"workspace\": \"2d\",\n          \"camera3d\": {\n            \"target\": {\n              \"x\": 240,\n              \"y\": 240,\n              \"z\": 0\n            },\n            \"orbitCenter\": null,\n            \"scale\": 10,\n            \"yaw\": -90,\n            \"pitch\": 90,\n            \"roll\": 0,\n            \"mode\": \"top\",\n            \"renderMode\": \"shaded\",\n            \"projection\": \"orthographic\",\n            \"distance\": 200,\n            \"fov\": 45,\n            \"autoTarget\": true\n          },\n          \"plotBorder\": true,\n          \"layer\": \"0\"\n        }\n      ],\n      \"entities\": [\n        {\n          \"id\": \"joined-title-layout1\",\n          \"type\": \"TEXT\",\n          \"layer\": \"0\",\n          \"position\": {\n            \"x\": 12,\n            \"y\": 20\n          },\n          \"text\": \"JOINED ROOF PLAN COMMON SCALES | GENERIC T STUDY | ZERO THICKNESS\",\n          \"height\": 3.3,\n          \"rotation\": 0,\n          \"style\": \"Standard\"\n        },\n        {\n          \"id\": \"joined-scale-vp1\",\n          \"type\": \"TEXT\",\n          \"layer\": \"0\",\n          \"position\": {\n            \"x\": 12,\n            \"y\": 42\n          },\n          \"text\": \"PLAN | 1:96\",\n          \"height\": 3.3,\n          \"rotation\": 0,\n          \"style\": \"Standard\"\n        },\n        {\n          \"id\": \"joined-scale-vp2\",\n          \"type\": \"TEXT\",\n          \"layer\": \"0\",\n          \"position\": {\n            \"x\": 213,\n            \"y\": 42\n          },\n          \"text\": \"PLAN | 1:48\",\n          \"height\": 3.3,\n          \"rotation\": 0,\n          \"style\": \"Standard\"\n        }\n      ]\n    },\n    {\n      \"id\": \"layout2\",\n      \"name\": \"Joined roof elevation common scales\",\n      \"paper\": {\n        \"size\": \"A2\",\n        \"orientation\": \"landscape\",\n        \"widthMm\": 594,\n        \"heightMm\": 420\n      },\n      \"viewports\": [\n        {\n          \"id\": \"vp3\",\n          \"frame\": {\n            \"x\": 12,\n            \"y\": 60,\n            \"width\": 185,\n            \"height\": 340\n          },\n          \"modelCenter\": {\n            \"x\": 240,\n            \"y\": 240,\n            \"z\": 160\n          },\n          \"scaleDenominator\": 96,\n          \"locked\": true,\n          \"frozenLayers\": [],\n          \"workspace\": \"3d\",\n          \"camera3d\": {\n            \"target\": {\n              \"x\": 240,\n              \"y\": 240,\n              \"z\": 160\n            },\n            \"orbitCenter\": null,\n            \"scale\": 10,\n            \"yaw\": 0,\n            \"pitch\": 0,\n            \"roll\": 0,\n            \"mode\": \"right\",\n            \"renderMode\": \"shaded\",\n            \"projection\": \"orthographic\",\n            \"distance\": 200,\n            \"fov\": 45,\n            \"autoTarget\": true\n          },\n          \"plotBorder\": true,\n          \"layer\": \"0\"\n        },\n        {\n          \"id\": \"vp4\",\n          \"frame\": {\n            \"x\": 213,\n            \"y\": 60,\n            \"width\": 365,\n            \"height\": 340\n          },\n          \"modelCenter\": {\n            \"x\": 240,\n            \"y\": 240,\n            \"z\": 160\n          },\n          \"scaleDenominator\": 48,\n          \"locked\": true,\n          \"frozenLayers\": [],\n          \"workspace\": \"3d\",\n          \"camera3d\": {\n            \"target\": {\n              \"x\": 240,\n              \"y\": 240,\n              \"z\": 160\n            },\n            \"orbitCenter\": null,\n            \"scale\": 10,\n            \"yaw\": 0,\n            \"pitch\": 0,\n            \"roll\": 0,\n            \"mode\": \"right\",\n            \"renderMode\": \"shaded\",\n            \"projection\": \"orthographic\",\n            \"distance\": 200,\n            \"fov\": 45,\n            \"autoTarget\": true\n          },\n          \"plotBorder\": true,\n          \"layer\": \"0\"\n        }\n      ],\n      \"entities\": [\n        {\n          \"id\": \"joined-title-layout2\",\n          \"type\": \"TEXT\",\n          \"layer\": \"0\",\n          \"position\": {\n            \"x\": 12,\n            \"y\": 20\n          },\n          \"text\": \"JOINED ROOF ELEVATION COMMON SCALES | GENERIC T STUDY | ZERO THICKNESS\",\n          \"height\": 3.3,\n          \"rotation\": 0,\n          \"style\": \"Standard\"\n        },\n        {\n          \"id\": \"joined-scale-vp3\",\n          \"type\": \"TEXT\",\n          \"layer\": \"0\",\n          \"position\": {\n            \"x\": 12,\n            \"y\": 42\n          },\n          \"text\": \"ELEVATION | 1:96\",\n          \"height\": 3.3,\n          \"rotation\": 0,\n          \"style\": \"Standard\"\n        },\n        {\n          \"id\": \"joined-scale-vp4\",\n          \"type\": \"TEXT\",\n          \"layer\": \"0\",\n          \"position\": {\n            \"x\": 213,\n            \"y\": 42\n          },\n          \"text\": \"ELEVATION | 1:48\",\n          \"height\": 3.3,\n          \"rotation\": 0,\n          \"style\": \"Standard\"\n        }\n      ]\n    }\n  ],\n  \"ucs\": {\n    \"origin\": {\n      \"x\": 0,\n      \"y\": 0,\n      \"z\": 0\n    },\n    \"xAxis\": {\n      \"x\": 1,\n      \"y\": 0,\n      \"z\": 0\n    },\n    \"yAxis\": {\n      \"x\": 0,\n      \"y\": 1,\n      \"z\": 0\n    },\n    \"zAxis\": {\n      \"x\": 0,\n      \"y\": 0,\n      \"z\": 1\n    }\n  },\n  \"architecture\": {\n    \"schemaVersion\": 8,\n    \"modelUnits\": \"in\",\n    \"revision\": 1,\n    \"buildingFrame\": {\n      \"origin\": {\n        \"x\": 0,\n        \"y\": 0,\n        \"z\": 0\n      },\n      \"rotationDegrees\": 0\n    },\n    \"levels\": [\n      {\n        \"id\": \"level-1\",\n        \"name\": \"Ground floor\",\n        \"floorElevation\": 0,\n        \"defaultBearingElevation\": 120,\n        \"defaultCeilingElevation\": 96\n      }\n    ],\n    \"wallNodes\": [],\n    \"walls\": [],\n    \"openings\": [],\n    \"rooms\": [],\n    \"roofGroups\": [\n      {\n        \"id\": \"roof-1\",\n        \"name\": \"Generic joined main and wing\",\n        \"boundary\": [\n          {\n            \"x\": 0,\n            \"y\": 0\n          },\n          {\n            \"x\": 480,\n            \"y\": 0\n          },\n          {\n            \"x\": 480,\n            \"y\": 240\n          },\n          {\n            \"x\": 360,\n            \"y\": 240\n          },\n          {\n            \"x\": 360,\n            \"y\": 480\n          },\n          {\n            \"x\": 120,\n            \"y\": 480\n          },\n          {\n            \"x\": 120,\n            \"y\": 240\n          },\n          {\n            \"x\": 0,\n            \"y\": 240\n          }\n        ],\n        \"boundarySource\": \"explicit\",\n        \"boundaryWallIds\": [],\n        \"riseTwice\": 16,\n        \"overhang\": 0,\n        \"bearingElevation\": 120,\n        \"heelOffset\": 0,\n        \"eaveElevation\": null,\n        \"roofType\": \"HIP\",\n        \"gablePolicy\": \"EXPLICIT\",\n        \"gableAssignments\": [],\n        \"rakeOverhang\": 0,\n        \"assemblyId\": null,\n        \"supportWallIds\": [],\n        \"bearingAssignments\": [],\n        \"pitchAssignments\": [],\n        \"components\": [\n          {\n            \"id\": \"main\",\n            \"name\": \"Main gable · front lower Y\",\n            \"boundary\": [\n              {\n                \"x\": 0,\n                \"y\": 0\n              },\n              {\n                \"x\": 480,\n                \"y\": 0\n              },\n              {\n                \"x\": 480,\n                \"y\": 240\n              },\n              {\n                \"x\": 0,\n                \"y\": 240\n              }\n            ],\n            \"roofType\": \"GABLE\",\n            \"riseTwice\": 16,\n            \"pitchAssignments\": [\n              {\n                \"edgeKey\": \"edge:0,240|480,240\",\n                \"riseTwice\": 12\n              }\n            ],\n            \"bearingElevation\": 120,\n            \"bearingAssignments\": [],\n            \"heelOffset\": 0,\n            \"overhang\": 0,\n            \"rakeOverhang\": 0,\n            \"gableAssignments\": [\n              \"edge:0,0|0,240\",\n              \"edge:480,0|480,240\"\n            ],\n            \"gablePolicy\": \"ALL_GABLE\"\n          },\n          {\n            \"id\": \"wing\",\n            \"name\": \"Intersecting gable wing\",\n            \"boundary\": [\n              {\n                \"x\": 120,\n                \"y\": 0\n              },\n              {\n                \"x\": 360,\n                \"y\": 0\n              },\n              {\n                \"x\": 360,\n                \"y\": 480\n              },\n              {\n                \"x\": 120,\n                \"y\": 480\n              }\n            ],\n            \"roofType\": \"GABLE\",\n            \"riseTwice\": 16,\n            \"pitchAssignments\": [],\n            \"bearingElevation\": 120,\n            \"bearingAssignments\": [],\n            \"heelOffset\": 0,\n            \"overhang\": 0,\n            \"rakeOverhang\": 0,\n            \"gableAssignments\": [\n              \"edge:120,0|360,0\",\n              \"edge:120,480|360,480\"\n            ],\n            \"gablePolicy\": \"ALL_GABLE\"\n          }\n        ],\n        \"maxRidgeElevation\": null\n      }\n    ],\n    \"assemblies\": [],\n    \"constraints\": [],\n    \"acceptedAlternativeId\": null,\n    \"costAssumptions\": {\n      \"prefabricatedTrussDesignSurcharge\": 0,\n      \"manufacturingComplexitySurcharge\": 0\n    }\n  },\n  \"viewport\": {\n    \"center\": {\n      \"x\": 0,\n      \"y\": 0\n    },\n    \"scale\": 10\n  },\n  \"workspace\": \"3d\",\n  \"camera3d\": {\n    \"target\": {\n      \"x\": 240,\n      \"y\": 240,\n      \"z\": 160\n    },\n    \"orbitCenter\": null,\n    \"scale\": 1,\n    \"yaw\": 45,\n    \"pitch\": 35.264389682754654,\n    \"roll\": 0,\n    \"mode\": \"iso\",\n    \"renderMode\": \"shaded\",\n    \"projection\": \"orthographic\",\n    \"distance\": 200,\n    \"fov\": 45,\n    \"autoTarget\": true\n  },\n  \"activeSpace\": \"model\",\n  \"activeLayoutId\": null,\n  \"activeViewportId\": null,\n  \"paperViewport\": {\n    \"center\": {\n      \"x\": 210,\n      \"y\": 148.5\n    },\n    \"scale\": 2\n  }\n}",
+  "records": [
+    {
+      "assumptions": {
+        "assemblyNormalThicknessFt": 0,
+        "declaredReservations": [],
+        "geometry": "mathematical-roof-surfaces",
+        "manufacturingComplexitySurcharge": 0,
+        "prefabricatedTrussDesignSurcharge": 0,
+        "structuralVerification": "unverified",
+        "supplierVerification": "unverified"
+      },
+      "exportHash": "94d6e32690b26f7dce74491757027b2d9fbcf6508a574fc34cd3925e57714be7",
+      "kind": "linecraft-structural-roof-region",
+      "member": {
+        "application": "same-member-per-face-comparison",
+        "label": "Retained v1 comparison",
+        "tributaryAreaSF": 100
+      },
+      "region": {
+        "componentId": "main",
+        "elevations": {
+          "association": "Declared source levels and rooms are listed separately; no roof-to-room or member support association is inferred.",
+          "bearingFaces": [
+            {
+              "bearingElevationFt": 10,
+              "eaveElevationFt": 10,
+              "faceId": "joined-main-0-1",
+              "heelOffsetFt": 0
+            },
+            {
+              "bearingElevationFt": 10,
+              "eaveElevationFt": 10,
+              "faceId": "joined-main-0-2",
+              "heelOffsetFt": 0
+            },
+            {
+              "bearingElevationFt": 10,
+              "eaveElevationFt": 10,
+              "faceId": "joined-main-2-1",
+              "heelOffsetFt": 0
+            },
+            {
+              "bearingElevationFt": 10,
+              "eaveElevationFt": 10,
+              "faceId": "joined-main-2-2",
+              "heelOffsetFt": 0
+            }
+          ],
+          "datum": "building-local",
+          "levels": [
+            {
+              "defaultBearingElevationFt": 10,
+              "defaultCeilingElevationFt": 8,
+              "floorElevationFt": 0,
+              "id": "level-1"
+            }
+          ],
+          "rooms": []
+        },
+        "faceIds": [
+          "joined-main-0-1",
+          "joined-main-0-2",
+          "joined-main-2-1",
+          "joined-main-2-2"
+        ],
+        "faces": [
+          {
+            "bearingElevationFt": 10,
+            "componentId": "main",
+            "eaveElevationFt": 10,
+            "heelOffsetFt": 0,
+            "id": "joined-main-0-1",
+            "maxElevationFt": 15.714285714285712,
+            "minElevationFt": 10,
+            "projectedAreaSF": 122.4489795918367,
+            "risePer12": 8,
+            "riseTwice": 16,
+            "roofGroupId": "roof-1",
+            "sourceEdgeKey": "edge:0,0|480,0",
+            "surfaceAreaSF": 147.1653581822036,
+            "verticesBuildingLocalFt": [
+              {
+                "x": 30,
+                "y": 0,
+                "z": 10
+              },
+              {
+                "x": 40,
+                "y": 0,
+                "z": 10
+              },
+              {
+                "x": 40,
+                "y": 8.57142857142857,
+                "z": 15.714285714285712
+              },
+              {
+                "x": 21.42857142857143,
+                "y": 8.57142857142857,
+                "z": 15.714285714285712
+              }
+            ],
+            "verticesWorldFt": [
+              {
+                "x": 30,
+                "y": 0,
+                "z": 10
+              },
+              {
+                "x": 40,
+                "y": 0,
+                "z": 10
+              },
+              {
+                "x": 40,
+                "y": 8.57142857142857,
+                "z": 15.714285714285712
+              },
+              {
+                "x": 21.42857142857143,
+                "y": 8.57142857142857,
+                "z": 15.714285714285712
+              }
+            ]
+          },
+          {
+            "bearingElevationFt": 10,
+            "componentId": "main",
+            "eaveElevationFt": 10,
+            "heelOffsetFt": 0,
+            "id": "joined-main-0-2",
+            "maxElevationFt": 15.714285714285712,
+            "minElevationFt": 10,
+            "projectedAreaSF": 122.4489795918367,
+            "risePer12": 8,
+            "riseTwice": 16,
+            "roofGroupId": "roof-1",
+            "sourceEdgeKey": "edge:0,0|480,0",
+            "surfaceAreaSF": 147.1653581822036,
+            "verticesBuildingLocalFt": [
+              {
+                "x": 0,
+                "y": 0,
+                "z": 10
+              },
+              {
+                "x": 10,
+                "y": 0,
+                "z": 10
+              },
+              {
+                "x": 18.57142857142857,
+                "y": 8.57142857142857,
+                "z": 15.714285714285712
+              },
+              {
+                "x": 0,
+                "y": 8.57142857142857,
+                "z": 15.714285714285712
+              }
+            ],
+            "verticesWorldFt": [
+              {
+                "x": 0,
+                "y": 0,
+                "z": 10
+              },
+              {
+                "x": 10,
+                "y": 0,
+                "z": 10
+              },
+              {
+                "x": 18.57142857142857,
+                "y": 8.57142857142857,
+                "z": 15.714285714285712
+              },
+              {
+                "x": 0,
+                "y": 8.57142857142857,
+                "z": 15.714285714285712
+              }
+            ]
+          },
+          {
+            "bearingElevationFt": 10,
+            "componentId": "main",
+            "eaveElevationFt": 10,
+            "heelOffsetFt": 0,
+            "id": "joined-main-2-1",
+            "maxElevationFt": 15.714285714285715,
+            "minElevationFt": 10,
+            "projectedAreaSF": 163.265306122449,
+            "risePer12": 6,
+            "riseTwice": 12,
+            "roofGroupId": "roof-1",
+            "sourceEdgeKey": "edge:0,240|480,240",
+            "surfaceAreaSF": 182.5361614285543,
+            "verticesBuildingLocalFt": [
+              {
+                "x": 40,
+                "y": 8.57142857142857,
+                "z": 15.714285714285715
+              },
+              {
+                "x": 40,
+                "y": 20,
+                "z": 10
+              },
+              {
+                "x": 30,
+                "y": 20,
+                "z": 10
+              },
+              {
+                "x": 21.428571428571423,
+                "y": 8.57142857142857,
+                "z": 15.714285714285715
+              }
+            ],
+            "verticesWorldFt": [
+              {
+                "x": 40,
+                "y": 8.57142857142857,
+                "z": 15.714285714285715
+              },
+              {
+                "x": 40,
+                "y": 20,
+                "z": 10
+              },
+              {
+                "x": 30,
+                "y": 20,
+                "z": 10
+              },
+              {
+                "x": 21.428571428571423,
+                "y": 8.57142857142857,
+                "z": 15.714285714285715
+              }
+            ]
+          },
+          {
+            "bearingElevationFt": 10,
+            "componentId": "main",
+            "eaveElevationFt": 10,
+            "heelOffsetFt": 0,
+            "id": "joined-main-2-2",
+            "maxElevationFt": 15.714285714285715,
+            "minElevationFt": 10,
+            "projectedAreaSF": 163.26530612244898,
+            "risePer12": 6,
+            "riseTwice": 12,
+            "roofGroupId": "roof-1",
+            "sourceEdgeKey": "edge:0,240|480,240",
+            "surfaceAreaSF": 182.53616142855427,
+            "verticesBuildingLocalFt": [
+              {
+                "x": 0,
+                "y": 20,
+                "z": 10
+              },
+              {
+                "x": 0,
+                "y": 8.571428571428571,
+                "z": 15.714285714285712
+              },
+              {
+                "x": 18.571428571428573,
+                "y": 8.57142857142857,
+                "z": 15.714285714285715
+              },
+              {
+                "x": 10,
+                "y": 20,
+                "z": 10
+              }
+            ],
+            "verticesWorldFt": [
+              {
+                "x": 0,
+                "y": 20,
+                "z": 10
+              },
+              {
+                "x": 0,
+                "y": 8.571428571428571,
+                "z": 15.714285714285712
+              },
+              {
+                "x": 18.571428571428573,
+                "y": 8.57142857142857,
+                "z": 15.714285714285715
+              },
+              {
+                "x": 10,
+                "y": 20,
+                "z": 10
+              }
+            ]
+          }
+        ],
+        "id": "roof-region-a86b994aba5e27129d3d83af",
+        "maxElevationFt": 15.714285714285715,
+        "minElevationFt": 10,
+        "name": "Main gable · front lower Y",
+        "pitches": [
+          {
+            "risePer12": 6,
+            "riseTwice": 12
+          },
+          {
+            "risePer12": 8,
+            "riseTwice": 16
+          }
+        ],
+        "projectedAreaSF": 571.4285714285713,
+        "reviewRequired": false,
+        "roofGroupId": "roof-1",
+        "scope": "component",
+        "status": "ok",
+        "surfaceAreaSF": 659.4030392215158
+      },
+      "regionId": "roof-region-a86b994aba5e27129d3d83af",
+      "selection": {
+        "componentId": "main",
+        "faceIds": [
+          "joined-main-0-1",
+          "joined-main-0-2",
+          "joined-main-2-1",
+          "joined-main-2-2"
+        ],
+        "roofGroupId": "roof-1"
+      },
+      "source": {
+        "architectureHash": "7ee793bb9d72304ae5eb80d0885a1d3ba08376966249459fdf5b094a740e8b8e",
+        "architectureRevision": 1,
+        "architectureSchemaVersion": 8,
+        "documentHash": "653c5c959e611157eed8efd398fbb6e9d853cc37bb041c80412ed125d96feeb6",
+        "hashAlgorithm": "SHA-256/canonical-json-v1",
+        "modelUnits": "in"
+      },
+      "status": "calculation-only",
+      "version": 1,
+      "warnings": [
+        "Each selected face compares the SAME explicit member tributary area. These rows are not an area allocation, total roof load or inferred load path.",
+        "Projected roof area, sloping surface area and explicit member tributary area are separate quantities. No6:12/8:12 pitch averaging is performed.",
+        "Source geometry and declared offsets do not verify framing, connections, drainage, supplier fit, member capacity or professional/code approval.",
+        "Ceiling elevations and roof bearing elevations remain separate source fields. No ceiling-to-bearing equality or member support association is inferred."
+      ]
+    },
+    {
+      "version": 2,
+      "kind": "linecraft-structural-roof-assignments",
+      "status": "calculation-only",
+      "source": {
+        "architectureHash": "7ee793bb9d72304ae5eb80d0885a1d3ba08376966249459fdf5b094a740e8b8e",
+        "architectureRevision": 1,
+        "architectureSchemaVersion": 8,
+        "documentHash": "653c5c959e611157eed8efd398fbb6e9d853cc37bb041c80412ed125d96feeb6",
+        "hashAlgorithm": "SHA-256/canonical-json-v1",
+        "modelUnits": "in"
+      },
+      "selection": {
+        "componentId": "main",
+        "faceIds": [
+          "joined-main-0-1",
+          "joined-main-2-1"
+        ],
+        "roofGroupId": "roof-1"
+      },
+      "regionId": "roof-region-ce6b4970cb76733873d0e013",
+      "region": {
+        "componentId": "main",
+        "elevations": {
+          "association": "Declared source levels and rooms are listed separately; no roof-to-room or member support association is inferred.",
+          "bearingFaces": [
+            {
+              "bearingElevationFt": 10,
+              "eaveElevationFt": 10,
+              "faceId": "joined-main-0-1",
+              "heelOffsetFt": 0
+            },
+            {
+              "bearingElevationFt": 10,
+              "eaveElevationFt": 10,
+              "faceId": "joined-main-2-1",
+              "heelOffsetFt": 0
+            }
+          ],
+          "datum": "building-local",
+          "levels": [
+            {
+              "defaultBearingElevationFt": 10,
+              "defaultCeilingElevationFt": 8,
+              "floorElevationFt": 0,
+              "id": "level-1"
+            }
+          ],
+          "rooms": []
+        },
+        "faceIds": [
+          "joined-main-0-1",
+          "joined-main-2-1"
+        ],
+        "faces": [
+          {
+            "bearingElevationFt": 10,
+            "componentId": "main",
+            "eaveElevationFt": 10,
+            "heelOffsetFt": 0,
+            "id": "joined-main-0-1",
+            "maxElevationFt": 15.714285714285712,
+            "minElevationFt": 10,
+            "projectedAreaSF": 122.4489795918367,
+            "risePer12": 8,
+            "riseTwice": 16,
+            "roofGroupId": "roof-1",
+            "sourceEdgeKey": "edge:0,0|480,0",
+            "surfaceAreaSF": 147.1653581822036,
+            "verticesBuildingLocalFt": [
+              {
+                "x": 30,
+                "y": 0,
+                "z": 10
+              },
+              {
+                "x": 40,
+                "y": 0,
+                "z": 10
+              },
+              {
+                "x": 40,
+                "y": 8.57142857142857,
+                "z": 15.714285714285712
+              },
+              {
+                "x": 21.42857142857143,
+                "y": 8.57142857142857,
+                "z": 15.714285714285712
+              }
+            ],
+            "verticesWorldFt": [
+              {
+                "x": 30,
+                "y": 0,
+                "z": 10
+              },
+              {
+                "x": 40,
+                "y": 0,
+                "z": 10
+              },
+              {
+                "x": 40,
+                "y": 8.57142857142857,
+                "z": 15.714285714285712
+              },
+              {
+                "x": 21.42857142857143,
+                "y": 8.57142857142857,
+                "z": 15.714285714285712
+              }
+            ]
+          },
+          {
+            "bearingElevationFt": 10,
+            "componentId": "main",
+            "eaveElevationFt": 10,
+            "heelOffsetFt": 0,
+            "id": "joined-main-2-1",
+            "maxElevationFt": 15.714285714285715,
+            "minElevationFt": 10,
+            "projectedAreaSF": 163.265306122449,
+            "risePer12": 6,
+            "riseTwice": 12,
+            "roofGroupId": "roof-1",
+            "sourceEdgeKey": "edge:0,240|480,240",
+            "surfaceAreaSF": 182.5361614285543,
+            "verticesBuildingLocalFt": [
+              {
+                "x": 40,
+                "y": 8.57142857142857,
+                "z": 15.714285714285715
+              },
+              {
+                "x": 40,
+                "y": 20,
+                "z": 10
+              },
+              {
+                "x": 30,
+                "y": 20,
+                "z": 10
+              },
+              {
+                "x": 21.428571428571423,
+                "y": 8.57142857142857,
+                "z": 15.714285714285715
+              }
+            ],
+            "verticesWorldFt": [
+              {
+                "x": 40,
+                "y": 8.57142857142857,
+                "z": 15.714285714285715
+              },
+              {
+                "x": 40,
+                "y": 20,
+                "z": 10
+              },
+              {
+                "x": 30,
+                "y": 20,
+                "z": 10
+              },
+              {
+                "x": 21.428571428571423,
+                "y": 8.57142857142857,
+                "z": 15.714285714285715
+              }
+            ]
+          }
+        ],
+        "id": "roof-region-ce6b4970cb76733873d0e013",
+        "maxElevationFt": 15.714285714285715,
+        "minElevationFt": 10,
+        "name": "Main gable · front lower Y",
+        "pitches": [
+          {
+            "risePer12": 6,
+            "riseTwice": 12
+          },
+          {
+            "risePer12": 8,
+            "riseTwice": 16
+          }
+        ],
+        "projectedAreaSF": 285.7142857142857,
+        "reviewRequired": false,
+        "roofGroupId": "roof-1",
+        "scope": "component",
+        "status": "ok",
+        "surfaceAreaSF": 329.7015196107579
+      },
+      "assignments": [
+        {
+          "id": "member-a",
+          "memberLabel": "Independent member",
+          "faceId": "joined-main-2-1",
+          "projectedTributaryAreaSF": 100,
+          "deadLoadItems": [
+            {
+              "label": "Declared roofing",
+              "psf": 2,
+              "basis": "sloping-surface"
+            },
+            {
+              "label": "Declared finish",
+              "psf": 7,
+              "basis": "projected-horizontal"
+            }
+          ],
+          "deadLoad": {
+            "surfaceToProjectedFactor": 1.118033988749895,
+            "projectedPSF": 9.23606797749979,
+            "pounds": 923.606797749979,
+            "items": [
+              {
+                "label": "Declared roofing",
+                "psf": 2,
+                "basis": "sloping-surface",
+                "projectionFactor": 1.118033988749895,
+                "projectedPSF": 2.23606797749979
+              },
+              {
+                "label": "Declared finish",
+                "psf": 7,
+                "basis": "projected-horizontal",
+                "projectionFactor": 1,
+                "projectedPSF": 7
+              }
+            ]
+          }
+        },
+        {
+          "id": "member-b",
+          "memberLabel": "Independent member",
+          "faceId": "joined-main-0-1",
+          "projectedTributaryAreaSF": 75,
+          "deadLoadItems": [
+            {
+              "label": "Explicit mathematical zero",
+              "psf": 0,
+              "basis": "projected-horizontal"
+            }
+          ],
+          "deadLoad": {
+            "surfaceToProjectedFactor": 1.2018504251546631,
+            "projectedPSF": 0,
+            "pounds": 0,
+            "items": [
+              {
+                "label": "Explicit mathematical zero",
+                "psf": 0,
+                "basis": "projected-horizontal",
+                "projectionFactor": 1,
+                "projectedPSF": 0
+              }
+            ]
+          }
+        }
+      ],
+      "assumptions": {
+        "assemblyNormalThicknessFt": 0,
+        "declaredReservations": [],
+        "geometry": "mathematical-roof-surfaces",
+        "manufacturingComplexitySurcharge": 0,
+        "prefabricatedTrussDesignSurcharge": 0,
+        "structuralVerification": "unverified",
+        "supplierVerification": "unverified"
+      },
+      "warnings": [
+        "Each assignment is a separate explicit member-to-face check. Repeated member labels do not combine assignments, change the declared tributary area or establish a member design.",
+        "Assignment areas are user declarations bounded by the selected face area. Their locations, overlap, exclusivity, coverage and structural load paths are not inferred or verified; no summed face, member or building load is supplied.",
+        "Dead-load items are user-supplied PSF declarations. Sloping-surface PSF is converted to horizontal-projected PSF using the exact current source-face pitch; material quantities, densities and installed weights are not verified.",
+        "Projected face area, sloping surface area and explicit projected member tributary area remain separate quantities. Source pitches are never averaged across faces.",
+        "Source geometry, declared assembly offsets and reservations do not verify member capacity, framing, supports, connections, drainage, supplier fit, load combinations or professional/code approval.",
+        "Ceiling and bearing elevations remain separate source fields. No ceiling-to-bearing equality, automatic member grouping or framing association is inferred."
+      ],
+      "exportHash": "6b140cadfa43b70e495274f2cc65224723b24a583093652014b4a7619901ad86"
+    },
+    {
+      "version": 3,
+      "kind": "linecraft-structural-roof-boundaries",
+      "status": "calculation-only",
+      "source": {
+        "architectureHash": "7ee793bb9d72304ae5eb80d0885a1d3ba08376966249459fdf5b094a740e8b8e",
+        "architectureRevision": 1,
+        "architectureSchemaVersion": 8,
+        "documentHash": "653c5c959e611157eed8efd398fbb6e9d853cc37bb041c80412ed125d96feeb6",
+        "hashAlgorithm": "SHA-256/canonical-json-v1",
+        "modelUnits": "in"
+      },
+      "selection": {
+        "componentId": "main",
+        "faceIds": [
+          "joined-main-0-1",
+          "joined-main-2-1"
+        ],
+        "roofGroupId": "roof-1"
+      },
+      "regionId": "roof-region-ce6b4970cb76733873d0e013",
+      "region": {
+        "componentId": "main",
+        "elevations": {
+          "association": "Declared source levels and rooms are listed separately; no roof-to-room or member support association is inferred.",
+          "bearingFaces": [
+            {
+              "bearingElevationFt": 10,
+              "eaveElevationFt": 10,
+              "faceId": "joined-main-0-1",
+              "heelOffsetFt": 0
+            },
+            {
+              "bearingElevationFt": 10,
+              "eaveElevationFt": 10,
+              "faceId": "joined-main-2-1",
+              "heelOffsetFt": 0
+            }
+          ],
+          "datum": "building-local",
+          "levels": [
+            {
+              "defaultBearingElevationFt": 10,
+              "defaultCeilingElevationFt": 8,
+              "floorElevationFt": 0,
+              "id": "level-1"
+            }
+          ],
+          "rooms": []
+        },
+        "faceIds": [
+          "joined-main-0-1",
+          "joined-main-2-1"
+        ],
+        "faces": [
+          {
+            "bearingElevationFt": 10,
+            "componentId": "main",
+            "eaveElevationFt": 10,
+            "heelOffsetFt": 0,
+            "id": "joined-main-0-1",
+            "maxElevationFt": 15.714285714285712,
+            "minElevationFt": 10,
+            "projectedAreaSF": 122.4489795918367,
+            "risePer12": 8,
+            "riseTwice": 16,
+            "roofGroupId": "roof-1",
+            "sourceEdgeKey": "edge:0,0|480,0",
+            "surfaceAreaSF": 147.1653581822036,
+            "verticesBuildingLocalFt": [
+              {
+                "x": 30,
+                "y": 0,
+                "z": 10
+              },
+              {
+                "x": 40,
+                "y": 0,
+                "z": 10
+              },
+              {
+                "x": 40,
+                "y": 8.57142857142857,
+                "z": 15.714285714285712
+              },
+              {
+                "x": 21.42857142857143,
+                "y": 8.57142857142857,
+                "z": 15.714285714285712
+              }
+            ],
+            "verticesWorldFt": [
+              {
+                "x": 30,
+                "y": 0,
+                "z": 10
+              },
+              {
+                "x": 40,
+                "y": 0,
+                "z": 10
+              },
+              {
+                "x": 40,
+                "y": 8.57142857142857,
+                "z": 15.714285714285712
+              },
+              {
+                "x": 21.42857142857143,
+                "y": 8.57142857142857,
+                "z": 15.714285714285712
+              }
+            ]
+          },
+          {
+            "bearingElevationFt": 10,
+            "componentId": "main",
+            "eaveElevationFt": 10,
+            "heelOffsetFt": 0,
+            "id": "joined-main-2-1",
+            "maxElevationFt": 15.714285714285715,
+            "minElevationFt": 10,
+            "projectedAreaSF": 163.265306122449,
+            "risePer12": 6,
+            "riseTwice": 12,
+            "roofGroupId": "roof-1",
+            "sourceEdgeKey": "edge:0,240|480,240",
+            "surfaceAreaSF": 182.5361614285543,
+            "verticesBuildingLocalFt": [
+              {
+                "x": 40,
+                "y": 8.57142857142857,
+                "z": 15.714285714285715
+              },
+              {
+                "x": 40,
+                "y": 20,
+                "z": 10
+              },
+              {
+                "x": 30,
+                "y": 20,
+                "z": 10
+              },
+              {
+                "x": 21.428571428571423,
+                "y": 8.57142857142857,
+                "z": 15.714285714285715
+              }
+            ],
+            "verticesWorldFt": [
+              {
+                "x": 40,
+                "y": 8.57142857142857,
+                "z": 15.714285714285715
+              },
+              {
+                "x": 40,
+                "y": 20,
+                "z": 10
+              },
+              {
+                "x": 30,
+                "y": 20,
+                "z": 10
+              },
+              {
+                "x": 21.428571428571423,
+                "y": 8.57142857142857,
+                "z": 15.714285714285715
+              }
+            ]
+          }
+        ],
+        "id": "roof-region-ce6b4970cb76733873d0e013",
+        "maxElevationFt": 15.714285714285715,
+        "minElevationFt": 10,
+        "name": "Main gable · front lower Y",
+        "pitches": [
+          {
+            "risePer12": 6,
+            "riseTwice": 12
+          },
+          {
+            "risePer12": 8,
+            "riseTwice": 16
+          }
+        ],
+        "projectedAreaSF": 285.7142857142857,
+        "reviewRequired": false,
+        "roofGroupId": "roof-1",
+        "scope": "component",
+        "status": "ok",
+        "surfaceAreaSF": 329.7015196107579
+      },
+      "assignments": [
+        {
+          "id": "member-a",
+          "memberLabel": "Independent member",
+          "faceId": "joined-main-2-1",
+          "projectedTributaryAreaSF": 100,
+          "deadLoadItems": [
+            {
+              "label": "Declared roofing",
+              "psf": 2,
+              "basis": "sloping-surface"
+            },
+            {
+              "label": "Declared finish",
+              "psf": 7,
+              "basis": "projected-horizontal"
+            }
+          ],
+          "deadLoad": {
+            "surfaceToProjectedFactor": 1.118033988749895,
+            "projectedPSF": 9.23606797749979,
+            "pounds": 923.606797749979,
+            "items": [
+              {
+                "label": "Declared roofing",
+                "psf": 2,
+                "basis": "sloping-surface",
+                "projectionFactor": 1.118033988749895,
+                "projectedPSF": 2.23606797749979
+              },
+              {
+                "label": "Declared finish",
+                "psf": 7,
+                "basis": "projected-horizontal",
+                "projectionFactor": 1,
+                "projectedPSF": 7
+              }
+            ]
+          },
+          "areaDefinition": {
+            "kind": "explicit-area",
+            "projectedAreaSF": 100
+          }
+        },
+        {
+          "id": "member-b",
+          "memberLabel": "Independent member",
+          "faceId": "joined-main-0-1",
+          "projectedTributaryAreaSF": 75,
+          "deadLoadItems": [
+            {
+              "label": "Explicit mathematical zero",
+              "psf": 0,
+              "basis": "projected-horizontal"
+            }
+          ],
+          "deadLoad": {
+            "surfaceToProjectedFactor": 1.2018504251546631,
+            "projectedPSF": 0,
+            "pounds": 0,
+            "items": [
+              {
+                "label": "Explicit mathematical zero",
+                "psf": 0,
+                "basis": "projected-horizontal",
+                "projectionFactor": 1,
+                "projectedPSF": 0
+              }
+            ]
+          },
+          "areaDefinition": {
+            "kind": "explicit-area",
+            "projectedAreaSF": 75
+          }
+        }
+      ],
+      "assumptions": {
+        "assemblyNormalThicknessFt": 0,
+        "declaredReservations": [],
+        "geometry": "mathematical-roof-surfaces",
+        "manufacturingComplexitySurcharge": 0,
+        "prefabricatedTrussDesignSurcharge": 0,
+        "structuralVerification": "unverified",
+        "supplierVerification": "unverified"
+      },
+      "warnings": [
+        "Each assignment is a separate explicit member-to-face check. Repeated member labels do not combine assignments, change the declared tributary area or establish a member design.",
+        "Located drawn boundaries are validated against their current source face and other drawn rows; explicit-area rows remain unlocated. Neither mode establishes exclusive coverage, a combined member design or a verified structural load path.",
+        "Dead-load items are user-supplied PSF declarations. Sloping-surface PSF is converted to horizontal-projected PSF using the exact current source-face pitch; material quantities, densities and installed weights are not verified.",
+        "Projected face area, sloping surface area and explicit projected member tributary area remain separate quantities. Source pitches are never averaged across faces.",
+        "Source geometry, declared assembly offsets and reservations do not verify member capacity, framing, supports, connections, drainage, supplier fit, load combinations or professional/code approval.",
+        "Ceiling and bearing elevations remain separate source fields. No ceiling-to-bearing equality, automatic member grouping or framing association is inferred.",
+        "R15 drawn boundaries use explicit world-XY feet coordinates. Their projected area is computed from their vertices, every segment/area is checked against the current source face, and positive projected overlap with other drawn boundaries in this request blocks export above the declared numerical tolerance.",
+        "Explicit-area assignments remain unlocated. They are excluded from spatial overlap checks; combining explicit and drawn rows does not establish exclusive coverage, a combined member design or a verified load path.",
+        "Open simple boundary rings preserve their entered winding and coordinates. Numerical tolerances account for coordinate scale; no accepted coordinates or measured areas are snapped, clamped or rounded to fit a face."
+      ],
+      "exportHash": "160ac70b5b9d2bb91f79b128f8850b75f3d93d6e4c0475d9505e3ba3b6f5c650"
+    }
+  ],
+  "drawn": {
+    "text": "{\n  \"format\": \"Linecraft/2\",\n  \"entities\": [],\n  \"layers\": [\n    {\n      \"name\": \"0\",\n      \"color\": \"#e5e7eb\",\n      \"visible\": true,\n      \"locked\": false,\n      \"lineweight\": 0.25,\n      \"modelVisible\": true,\n      \"paperVisible\": true,\n      \"plot\": true,\n      \"linetype\": \"continuous\"\n    }\n  ],\n  \"currentLayer\": \"0\",\n  \"textStyles\": [\n    {\n      \"name\": \"Standard\",\n      \"fontFamily\": \"Arial\",\n      \"defaultHeight\": 2.5,\n      \"defaultRotation\": 0,\n      \"widthFactor\": 1\n    }\n  ],\n  \"dimStyles\": [\n    {\n      \"name\": \"Standard\",\n      \"textStyle\": \"Standard\",\n      \"textHeight\": 2.5,\n      \"arrowSize\": 2.5,\n      \"gap\": 1,\n      \"extensionOffset\": 1,\n      \"extensionOvershoot\": 1.25,\n      \"precision\": 2,\n      \"scale\": 1,\n      \"prefix\": \"\",\n      \"suffix\": \"\"\n    }\n  ],\n  \"currentTextStyle\": \"Standard\",\n  \"currentDimStyle\": \"Standard\",\n  \"settings\": {\n    \"units\": \"in\",\n    \"precision\": 4,\n    \"linearFormat\": \"architectural\",\n    \"fractionPrecision\": 4,\n    \"angularInputUnit\": \"degrees\",\n    \"angularFormat\": \"decimal-degrees\",\n    \"angularPrecision\": 4,\n    \"gridEnabled\": true,\n    \"snapEnabled\": true,\n    \"orthoEnabled\": false,\n    \"snapModes\": [\n      \"endpoint\",\n      \"midpoint\",\n      \"center\",\n      \"quadrant\"\n    ],\n    \"gridAdaptive\": true,\n    \"gridSpacing\": 10,\n    \"constructionElevation\": 0,\n    \"constructionPlane\": \"XY\",\n    \"trimExtendMode\": \"quick\",\n    \"trimProject\": \"ucs\",\n    \"trimEdgeExtend\": false\n  },\n  \"blocks\": [],\n  \"layouts\": [\n    {\n      \"id\": \"layout1\",\n      \"name\": \"Mixed pitch roof plan common scales\",\n      \"paper\": {\n        \"size\": \"A3\",\n        \"orientation\": \"landscape\",\n        \"widthMm\": 420,\n        \"heightMm\": 297\n      },\n      \"viewports\": [\n        {\n          \"id\": \"vp1\",\n          \"frame\": {\n            \"x\": 7,\n            \"y\": 55,\n            \"width\": 138,\n            \"height\": 220\n          },\n          \"modelCenter\": {\n            \"x\": 240,\n            \"y\": 120,\n            \"z\": 0\n          },\n          \"scaleDenominator\": 96,\n          \"locked\": true,\n          \"frozenLayers\": [],\n          \"workspace\": \"2d\",\n          \"camera3d\": {\n            \"target\": {\n              \"x\": 240,\n              \"y\": 120,\n              \"z\": 0\n            },\n            \"orbitCenter\": null,\n            \"scale\": 10,\n            \"yaw\": -90,\n            \"pitch\": 90,\n            \"roll\": 0,\n            \"mode\": \"top\",\n            \"renderMode\": \"shaded\",\n            \"projection\": \"orthographic\",\n            \"distance\": 200,\n            \"fov\": 45,\n            \"autoTarget\": true\n          },\n          \"plotBorder\": true,\n          \"layer\": \"0\"\n        },\n        {\n          \"id\": \"vp2\",\n          \"frame\": {\n            \"x\": 151,\n            \"y\": 55,\n            \"width\": 262,\n            \"height\": 220\n          },\n          \"modelCenter\": {\n            \"x\": 240,\n            \"y\": 120,\n            \"z\": 0\n          },\n          \"scaleDenominator\": 48,\n          \"locked\": true,\n          \"frozenLayers\": [],\n          \"workspace\": \"2d\",\n          \"camera3d\": {\n            \"target\": {\n              \"x\": 240,\n              \"y\": 120,\n              \"z\": 0\n            },\n            \"orbitCenter\": null,\n            \"scale\": 10,\n            \"yaw\": -90,\n            \"pitch\": 90,\n            \"roll\": 0,\n            \"mode\": \"top\",\n            \"renderMode\": \"shaded\",\n            \"projection\": \"orthographic\",\n            \"distance\": 200,\n            \"fov\": 45,\n            \"autoTarget\": true\n          },\n          \"plotBorder\": true,\n          \"layer\": \"0\"\n        }\n      ],\n      \"entities\": [\n        {\n          \"id\": \"mixed-pitch-title-layout1\",\n          \"type\": \"TEXT\",\n          \"layer\": \"0\",\n          \"position\": {\n            \"x\": 10,\n            \"y\": 20\n          },\n          \"text\": \"MIXED PITCH ROOF PLAN COMMON SCALES | GENERIC 40 X 20 FT | ZERO THICKNESS\",\n          \"height\": 3.3,\n          \"rotation\": 0,\n          \"style\": \"Standard\"\n        },\n        {\n          \"id\": \"mixed-pitch-label-layout1-0\",\n          \"type\": \"TEXT\",\n          \"layer\": \"0\",\n          \"position\": {\n            \"x\": 7,\n            \"y\": 40\n          },\n          \"text\": \"ROOF PLAN | 1:96\",\n          \"height\": 3.3,\n          \"rotation\": 0,\n          \"style\": \"Standard\"\n        },\n        {\n          \"id\": \"mixed-pitch-label-layout1-1\",\n          \"type\": \"TEXT\",\n          \"layer\": \"0\",\n          \"position\": {\n            \"x\": 151,\n            \"y\": 40\n          },\n          \"text\": \"ROOF PLAN | 1:48\",\n          \"height\": 3.3,\n          \"rotation\": 0,\n          \"style\": \"Standard\"\n        }\n      ]\n    },\n    {\n      \"id\": \"layout2\",\n      \"name\": \"Mixed pitch gable elevation common scales\",\n      \"paper\": {\n        \"size\": \"A3\",\n        \"orientation\": \"landscape\",\n        \"widthMm\": 420,\n        \"heightMm\": 297\n      },\n      \"viewports\": [\n        {\n          \"id\": \"vp3\",\n          \"frame\": {\n            \"x\": 15,\n            \"y\": 55,\n            \"width\": 185,\n            \"height\": 220\n          },\n          \"modelCenter\": {\n            \"x\": 240,\n            \"y\": 120,\n            \"z\": 160\n          },\n          \"scaleDenominator\": 48,\n          \"locked\": true,\n          \"frozenLayers\": [],\n          \"workspace\": \"3d\",\n          \"camera3d\": {\n            \"target\": {\n              \"x\": 240,\n              \"y\": 120,\n              \"z\": 160\n            },\n            \"orbitCenter\": null,\n            \"scale\": 10,\n            \"yaw\": 0,\n            \"pitch\": 0,\n            \"roll\": 0,\n            \"mode\": \"right\",\n            \"renderMode\": \"shaded\",\n            \"projection\": \"orthographic\",\n            \"distance\": 200,\n            \"fov\": 45,\n            \"autoTarget\": true\n          },\n          \"plotBorder\": true,\n          \"layer\": \"0\"\n        },\n        {\n          \"id\": \"vp4\",\n          \"frame\": {\n            \"x\": 220,\n            \"y\": 55,\n            \"width\": 185,\n            \"height\": 220\n          },\n          \"modelCenter\": {\n            \"x\": 240,\n            \"y\": 120,\n            \"z\": 160\n          },\n          \"scaleDenominator\": 96,\n          \"locked\": true,\n          \"frozenLayers\": [],\n          \"workspace\": \"3d\",\n          \"camera3d\": {\n            \"target\": {\n              \"x\": 240,\n              \"y\": 120,\n              \"z\": 160\n            },\n            \"orbitCenter\": null,\n            \"scale\": 10,\n            \"yaw\": 0,\n            \"pitch\": 0,\n            \"roll\": 0,\n            \"mode\": \"right\",\n            \"renderMode\": \"shaded\",\n            \"projection\": \"orthographic\",\n            \"distance\": 200,\n            \"fov\": 45,\n            \"autoTarget\": true\n          },\n          \"plotBorder\": true,\n          \"layer\": \"0\"\n        }\n      ],\n      \"entities\": [\n        {\n          \"id\": \"mixed-pitch-title-layout2\",\n          \"type\": \"TEXT\",\n          \"layer\": \"0\",\n          \"position\": {\n            \"x\": 10,\n            \"y\": 20\n          },\n          \"text\": \"MIXED PITCH GABLE ELEVATION COMMON SCALES | GENERIC 40 X 20 FT | ZERO THICKNESS\",\n          \"height\": 3.3,\n          \"rotation\": 0,\n          \"style\": \"Standard\"\n        },\n        {\n          \"id\": \"mixed-pitch-label-layout2-0\",\n          \"type\": \"TEXT\",\n          \"layer\": \"0\",\n          \"position\": {\n            \"x\": 15,\n            \"y\": 40\n          },\n          \"text\": \"GABLE ELEVATION | 1:48\",\n          \"height\": 3.3,\n          \"rotation\": 0,\n          \"style\": \"Standard\"\n        },\n        {\n          \"id\": \"mixed-pitch-label-layout2-1\",\n          \"type\": \"TEXT\",\n          \"layer\": \"0\",\n          \"position\": {\n            \"x\": 220,\n            \"y\": 40\n          },\n          \"text\": \"GABLE ELEVATION | 1:96\",\n          \"height\": 3.3,\n          \"rotation\": 0,\n          \"style\": \"Standard\"\n        }\n      ]\n    }\n  ],\n  \"ucs\": {\n    \"origin\": {\n      \"x\": 0,\n      \"y\": 0,\n      \"z\": 0\n    },\n    \"xAxis\": {\n      \"x\": 1,\n      \"y\": 0,\n      \"z\": 0\n    },\n    \"yAxis\": {\n      \"x\": 0,\n      \"y\": 1,\n      \"z\": 0\n    },\n    \"zAxis\": {\n      \"x\": 0,\n      \"y\": 0,\n      \"z\": 1\n    }\n  },\n  \"architecture\": {\n    \"schemaVersion\": 7,\n    \"modelUnits\": \"in\",\n    \"revision\": 2,\n    \"buildingFrame\": {\n      \"origin\": {\n        \"x\": 0,\n        \"y\": 0,\n        \"z\": 0\n      },\n      \"rotationDegrees\": 0\n    },\n    \"levels\": [\n      {\n        \"id\": \"level-1\",\n        \"name\": \"Ground floor\",\n        \"floorElevation\": 0,\n        \"defaultBearingElevation\": 120,\n        \"defaultCeilingElevation\": 96\n      }\n    ],\n    \"wallNodes\": [],\n    \"walls\": [],\n    \"openings\": [],\n    \"rooms\": [],\n    \"roofGroups\": [\n      {\n        \"id\": \"roof-1\",\n        \"name\": \"Analytical front 8 rear 6 gable\",\n        \"boundary\": [\n          {\n            \"x\": 0,\n            \"y\": 0\n          },\n          {\n            \"x\": 480,\n            \"y\": 0\n          },\n          {\n            \"x\": 480,\n            \"y\": 240\n          },\n          {\n            \"x\": 0,\n            \"y\": 240\n          }\n        ],\n        \"boundarySource\": \"explicit\",\n        \"boundaryWallIds\": [],\n        \"riseTwice\": 16,\n        \"overhang\": 0,\n        \"bearingElevation\": 120,\n        \"heelOffset\": 0,\n        \"eaveElevation\": null,\n        \"roofType\": \"GABLE\",\n        \"gablePolicy\": \"ALL_GABLE\",\n        \"gableAssignments\": [\n          \"edge:0,0|0,240\",\n          \"edge:480,0|480,240\"\n        ],\n        \"rakeOverhang\": 0,\n        \"assemblyId\": null,\n        \"supportWallIds\": [],\n        \"bearingAssignments\": [],\n        \"pitchAssignments\": [\n          {\n            \"edgeKey\": \"edge:0,240|480,240\",\n            \"riseTwice\": 12\n          }\n        ],\n        \"maxRidgeElevation\": null\n      }\n    ],\n    \"assemblies\": [],\n    \"constraints\": [],\n    \"acceptedAlternativeId\": null,\n    \"costAssumptions\": {\n      \"prefabricatedTrussDesignSurcharge\": 0,\n      \"manufacturingComplexitySurcharge\": 0\n    }\n  },\n  \"viewport\": {\n    \"center\": {\n      \"x\": 0,\n      \"y\": 0\n    },\n    \"scale\": 10\n  },\n  \"workspace\": \"3d\",\n  \"camera3d\": {\n    \"target\": {\n      \"x\": 240,\n      \"y\": 120,\n      \"z\": 160\n    },\n    \"orbitCenter\": null,\n    \"scale\": 1.2,\n    \"yaw\": 45,\n    \"pitch\": 35.264389682754654,\n    \"roll\": 0,\n    \"mode\": \"iso\",\n    \"renderMode\": \"shaded\",\n    \"projection\": \"orthographic\",\n    \"distance\": 200,\n    \"fov\": 45,\n    \"autoTarget\": true\n  },\n  \"activeSpace\": \"model\",\n  \"activeLayoutId\": null,\n  \"activeViewportId\": null,\n  \"paperViewport\": {\n    \"center\": {\n      \"x\": 210,\n      \"y\": 148.5\n    },\n    \"scale\": 2\n  }\n}",
+    "record": {
+      "version": 3,
+      "kind": "linecraft-structural-roof-boundaries",
+      "status": "calculation-only",
+      "source": {
+        "architectureHash": "01b57ceb201a48031ae400460eda042489fd016145a43911860179fadd0f37f9",
+        "architectureRevision": 2,
+        "architectureSchemaVersion": 7,
+        "documentHash": "883a8209e5e7ca73a6117f9a4e66f66cf2c3939c9e950a28ed122349c5a3a82c",
+        "hashAlgorithm": "SHA-256/canonical-json-v1",
+        "modelUnits": "in"
+      },
+      "selection": {
+        "componentId": null,
+        "faceIds": [
+          "roof-face-1-1",
+          "roof-face-3-1"
+        ],
+        "roofGroupId": "roof-1"
+      },
+      "regionId": "roof-region-338c37ca070a8b90e5aab3ca",
+      "region": {
+        "componentId": null,
+        "elevations": {
+          "association": "Declared source levels and rooms are listed separately; no roof-to-room or member support association is inferred.",
+          "bearingFaces": [
+            {
+              "bearingElevationFt": 10,
+              "eaveElevationFt": 10,
+              "faceId": "roof-face-1-1",
+              "heelOffsetFt": 0
+            },
+            {
+              "bearingElevationFt": 10,
+              "eaveElevationFt": 10,
+              "faceId": "roof-face-3-1",
+              "heelOffsetFt": 0
+            }
+          ],
+          "datum": "building-local",
+          "levels": [
+            {
+              "defaultBearingElevationFt": 10,
+              "defaultCeilingElevationFt": 8,
+              "floorElevationFt": 0,
+              "id": "level-1"
+            }
+          ],
+          "rooms": []
+        },
+        "faceIds": [
+          "roof-face-1-1",
+          "roof-face-3-1"
+        ],
+        "faces": [
+          {
+            "bearingElevationFt": 10,
+            "componentId": null,
+            "eaveElevationFt": 10,
+            "heelOffsetFt": 0,
+            "id": "roof-face-1-1",
+            "maxElevationFt": 15.714285714285712,
+            "minElevationFt": 10,
+            "projectedAreaSF": 342.8571428571428,
+            "risePer12": 8,
+            "riseTwice": 16,
+            "roofGroupId": "roof-1",
+            "sourceEdgeKey": "edge:0,0|480,0",
+            "surfaceAreaSF": 412.06300291017016,
+            "verticesBuildingLocalFt": [
+              {
+                "x": 0,
+                "y": 0,
+                "z": 10
+              },
+              {
+                "x": 40,
+                "y": 0,
+                "z": 10
+              },
+              {
+                "x": 40,
+                "y": 8.57142857142857,
+                "z": 15.714285714285712
+              },
+              {
+                "x": 0,
+                "y": 8.571428571428571,
+                "z": 15.714285714285712
+              }
+            ],
+            "verticesWorldFt": [
+              {
+                "x": 0,
+                "y": 0,
+                "z": 10
+              },
+              {
+                "x": 40,
+                "y": 0,
+                "z": 10
+              },
+              {
+                "x": 40,
+                "y": 8.57142857142857,
+                "z": 15.714285714285712
+              },
+              {
+                "x": 0,
+                "y": 8.571428571428571,
+                "z": 15.714285714285712
+              }
+            ]
+          },
+          {
+            "bearingElevationFt": 10,
+            "componentId": null,
+            "eaveElevationFt": 10,
+            "heelOffsetFt": 0,
+            "id": "roof-face-3-1",
+            "maxElevationFt": 15.714285714285715,
+            "minElevationFt": 10,
+            "projectedAreaSF": 457.14285714285717,
+            "risePer12": 6,
+            "riseTwice": 12,
+            "roofGroupId": "roof-1",
+            "sourceEdgeKey": "edge:0,240|480,240",
+            "surfaceAreaSF": 511.10125199995196,
+            "verticesBuildingLocalFt": [
+              {
+                "x": 40,
+                "y": 8.57142857142857,
+                "z": 15.714285714285715
+              },
+              {
+                "x": 40,
+                "y": 20,
+                "z": 10
+              },
+              {
+                "x": 0,
+                "y": 20,
+                "z": 10
+              },
+              {
+                "x": 0,
+                "y": 8.571428571428571,
+                "z": 15.714285714285712
+              }
+            ],
+            "verticesWorldFt": [
+              {
+                "x": 40,
+                "y": 8.57142857142857,
+                "z": 15.714285714285715
+              },
+              {
+                "x": 40,
+                "y": 20,
+                "z": 10
+              },
+              {
+                "x": 0,
+                "y": 20,
+                "z": 10
+              },
+              {
+                "x": 0,
+                "y": 8.571428571428571,
+                "z": 15.714285714285712
+              }
+            ]
+          }
+        ],
+        "id": "roof-region-338c37ca070a8b90e5aab3ca",
+        "maxElevationFt": 15.714285714285715,
+        "minElevationFt": 10,
+        "name": "Analytical front 8 rear 6 gable",
+        "pitches": [
+          {
+            "risePer12": 6,
+            "riseTwice": 12
+          },
+          {
+            "risePer12": 8,
+            "riseTwice": 16
+          }
+        ],
+        "projectedAreaSF": 800,
+        "reviewRequired": false,
+        "roofGroupId": "roof-1",
+        "scope": "group",
+        "status": "ok",
+        "surfaceAreaSF": 923.164254910122
+      },
+      "assignments": [
+        {
+          "id": "member-a",
+          "memberLabel": "Independent member",
+          "faceId": "roof-face-3-1",
+          "projectedTributaryAreaSF": 40,
+          "deadLoadItems": [
+            {
+              "label": "Declared roofing",
+              "psf": 2,
+              "basis": "sloping-surface"
+            },
+            {
+              "label": "Declared finish",
+              "psf": 7,
+              "basis": "projected-horizontal"
+            }
+          ],
+          "deadLoad": {
+            "surfaceToProjectedFactor": 1.118033988749895,
+            "projectedPSF": 9.23606797749979,
+            "pounds": 369.44271909999156,
+            "items": [
+              {
+                "label": "Declared roofing",
+                "psf": 2,
+                "basis": "sloping-surface",
+                "projectionFactor": 1.118033988749895,
+                "projectedPSF": 2.23606797749979
+              },
+              {
+                "label": "Declared finish",
+                "psf": 7,
+                "basis": "projected-horizontal",
+                "projectionFactor": 1,
+                "projectedPSF": 7
+              }
+            ]
+          },
+          "areaDefinition": {
+            "kind": "drawn-boundary",
+            "coordinateSystem": "world-xy-feet",
+            "vertices": [
+              {
+                "x": 2,
+                "y": 10
+              },
+              {
+                "x": 12,
+                "y": 10
+              },
+              {
+                "x": 12,
+                "y": 14
+              },
+              {
+                "x": 2,
+                "y": 14
+              }
+            ]
+          }
+        },
+        {
+          "id": "member-b",
+          "memberLabel": "Independent member",
+          "faceId": "roof-face-3-1",
+          "projectedTributaryAreaSF": 40,
+          "deadLoadItems": [
+            {
+              "label": "Explicit mathematical zero",
+              "psf": 0,
+              "basis": "projected-horizontal"
+            }
+          ],
+          "deadLoad": {
+            "surfaceToProjectedFactor": 1.118033988749895,
+            "projectedPSF": 0,
+            "pounds": 0,
+            "items": [
+              {
+                "label": "Explicit mathematical zero",
+                "psf": 0,
+                "basis": "projected-horizontal",
+                "projectionFactor": 1,
+                "projectedPSF": 0
+              }
+            ]
+          },
+          "areaDefinition": {
+            "kind": "drawn-boundary",
+            "coordinateSystem": "world-xy-feet",
+            "vertices": [
+              {
+                "x": 12,
+                "y": 10
+              },
+              {
+                "x": 22,
+                "y": 10
+              },
+              {
+                "x": 22,
+                "y": 14
+              },
+              {
+                "x": 12,
+                "y": 14
+              }
+            ]
+          }
+        },
+        {
+          "id": "member-c",
+          "memberLabel": "Explicit independent area",
+          "faceId": "roof-face-1-1",
+          "projectedTributaryAreaSF": 75,
+          "deadLoadItems": [
+            {
+              "label": "Explicit zero",
+              "psf": 0,
+              "basis": "projected-horizontal"
+            }
+          ],
+          "deadLoad": {
+            "surfaceToProjectedFactor": 1.2018504251546631,
+            "projectedPSF": 0,
+            "pounds": 0,
+            "items": [
+              {
+                "label": "Explicit zero",
+                "psf": 0,
+                "basis": "projected-horizontal",
+                "projectionFactor": 1,
+                "projectedPSF": 0
+              }
+            ]
+          },
+          "areaDefinition": {
+            "kind": "explicit-area",
+            "projectedAreaSF": 75
+          }
+        }
+      ],
+      "assumptions": {
+        "assemblyNormalThicknessFt": 0,
+        "declaredReservations": [],
+        "geometry": "mathematical-roof-surfaces",
+        "manufacturingComplexitySurcharge": 0,
+        "prefabricatedTrussDesignSurcharge": 0,
+        "structuralVerification": "unverified",
+        "supplierVerification": "unverified"
+      },
+      "warnings": [
+        "Each assignment is a separate explicit member-to-face check. Repeated member labels do not combine assignments, change the declared tributary area or establish a member design.",
+        "Located drawn boundaries are validated against their current source face and other drawn rows; explicit-area rows remain unlocated. Neither mode establishes exclusive coverage, a combined member design or a verified structural load path.",
+        "Dead-load items are user-supplied PSF declarations. Sloping-surface PSF is converted to horizontal-projected PSF using the exact current source-face pitch; material quantities, densities and installed weights are not verified.",
+        "Projected face area, sloping surface area and explicit projected member tributary area remain separate quantities. Source pitches are never averaged across faces.",
+        "Source geometry, declared assembly offsets and reservations do not verify member capacity, framing, supports, connections, drainage, supplier fit, load combinations or professional/code approval.",
+        "Ceiling and bearing elevations remain separate source fields. No ceiling-to-bearing equality, automatic member grouping or framing association is inferred.",
+        "R15 drawn boundaries use explicit world-XY feet coordinates. Their projected area is computed from their vertices, every segment/area is checked against the current source face, and positive projected overlap with other drawn boundaries in this request blocks export above the declared numerical tolerance.",
+        "Explicit-area assignments remain unlocated. They are excluded from spatial overlap checks; combining explicit and drawn rows does not establish exclusive coverage, a combined member design or a verified load path.",
+        "Open simple boundary rings preserve their entered winding and coordinates. Numerical tolerances account for coordinate scale; no accepted coordinates or measured areas are snapped, clamped or rounded to fit a face."
+      ],
+      "exportHash": "28febd800c24b01666e85d2824f39037dbfd175176cc807134cbd87f3dd04d18"
+    }
+  }
+}

@@ -7,6 +7,26 @@ import {buildPlotHTML,normalizePlotOptions,PLOT_FONT_CALIBRATION} from '../plot-
 const drawing=(sequence,settings={units:'mm'})=>{const e=createEditor({settings});for(const input of sequence){const r=e.execute(input);assert.equal(r.ok,true,`${input}: ${r.message}`);}return e.serialize();};
 const source=text=>[{title:'Owned drawing',text}];
 
+test('2D SVG plotting distinguishes explicit polyline dash modes from legacy paths',()=>{
+ const points=[{x:0,y:0},{x:35,y:0},{x:35,y:20}];
+ const make=(id,continuousLinetype)=>({id,type:'PLINE',layer:'0',points,closed:false,
+  linetype:'dashed',...(continuousLinetype===undefined?{}:{continuousLinetype})});
+ const editor=createEditor({settings:{units:'mm'},entities:[
+  make('continuous',true),make('aligned',false),make('legacy',undefined),
+ ]});
+ const {previewSVG}=buildPlotHTML(source(editor.serialize()),{options:{space:'model',scaleMode:'scale',ratio:1}});
+ const body=id=>previewSVG.match(new RegExp(`<g [^>]*data-entity="${id}">([^<]*(?:<path [^>]*>)*?)</g>`))?.[1]??'';
+ const continuous=body('continuous'),aligned=body('aligned'),legacy=body('legacy');
+ assert.equal((continuous.match(/<path /g)||[]).length,1);
+ assert.match(continuous,/d="M[^"]+ L[^"]+ L[^"]+"/);
+ assert.match(continuous,/stroke-dasharray="4 2"/);
+ assert.equal((aligned.match(/<path /g)||[]).length,2);
+ assert.match(aligned,/stroke-linecap="butt"/);
+ assert.match(aligned,/stroke-dashoffset="4"/);
+ assert.equal((legacy.match(/<path /g)||[]).length,2);
+ assert.doesNotMatch(legacy,/stroke-dashoffset=/);
+});
+
 test('exact arbitrary-plane circle geometry plots projected continuous vectors and stays inside fitted margins',()=>{
  const e=createEditor({workspace:'3d',settings:{units:'mm'},entities:[{id:'tilted',type:'CIRCLE3D',layer:'0',center:{x:10,y:20,z:30},radius:25,xAxis:{x:1,y:0,z:0},yAxis:{x:0,y:0,z:1}}]}),before=e.serialize(),a=buildPlotHTML(source(before));
  assert.equal(e.serialize(),before);assert.equal(a.report.clipped,false);assert.ok((a.previewSVG.match(/<path /g)||[]).length>=180);assert.doesNotMatch(a.previewSVG,/NaN|Infinity/);
@@ -165,5 +185,314 @@ test('forged derivative caches cannot replace regenerated output or introduce du
 test('historical schema 1, 2 and 3 source-only roofs regenerate once without changing fixture bytes',()=>{
  for(const filename of['roof-space-H-v19.linecraft','ceiling-space-v110.linecraft','tray-ceiling-v111.linecraft']){const file=new URL(`../samples/${filename}`,import.meta.url),text=readFileSync(file,'utf8'),editor=createEditor(JSON.parse(text)),generated=editor.state.entities.filter(entity=>entity.id.startsWith('@architecture/')),result=buildPlotHTML(source(text),{options:{space:'model'}}),ids=[...result.previewSVG.matchAll(/data-entity="([^"]+)"/g)].map(match=>match[1]);
   assert.ok(generated.some(entity=>entity.id.includes('/roofGroup/')));for(const entity of generated)assert.equal(ids.filter(id=>id===entity.id).length,1,`${filename}: ${entity.id}`);assert.equal(readFileSync(file,'utf8'),text);assert.doesNotMatch(result.previewSVG,/NaN|Infinity/);
+ }
+});
+
+for (const [name, drawingScale, entityScale, dash] of [
+ ['default', undefined, undefined, [4, 2]],
+ ['half entity', undefined, .5, [2, 1]],
+ ['double entity', undefined, 2, [8, 4]],
+ ['half drawing with default entity', .5, undefined, [2, 1]],
+ ['half drawing with half entity', .5, .5, [1, .5]],
+ ['half drawing with double entity', .5, 2, [4, 2]],
+ ['double drawing with default entity', 2, undefined, [8, 4]],
+ ['double drawing with half entity', 2, .5, [4, 2]],
+ ['double drawing with double entity', 2, 2, [16, 8]],
+ ['overflow fallback', Number.MAX_VALUE, 2, [4, 2]],
+ ['underflow fallback', .5, Number.MIN_VALUE, [4, 2]],
+]) {
+ test('model SVG uses physical ' + name + ' dash lengths in all straight paths', () => {
+  const style = {layer:'0', linetype:'dashed', dxfLinetypeScale:entityScale};
+  const points = [{x:0,y:0}, {x:35,y:0}, {x:35,y:20}];
+  const editor = createEditor({settings:{units:'mm',dxfGlobalLinetypeScale:drawingScale}, entities:[
+   {...style, id:'line', type:'LINE', start:{x:0,y:30}, end:{x:35,y:30}},
+   {...style, id:'continuous', type:'PLINE', points, closed:false, continuousLinetype:true},
+   {...style, id:'aligned', type:'PLINE', points, closed:false, continuousLinetype:false},
+  ]});
+  const text = editor.serialize();
+  const {previewSVG, report} = buildPlotHTML(source(text), {options:{space:'model', scaleMode:'scale', ratio:1}});
+  const bodies = ['line', 'continuous', 'aligned'].map(id => entityBody(previewSVG, id));
+  const attributes = bodies.map(body => [...body.matchAll(/stroke-dasharray="([^"]+)"/g)].map(match => match[1]));
+  assert.deepEqual(attributes, bodies.map(() => [dash.join(' ')]));
+  const [line, continuous, aligned] = bodies;
+  assert.doesNotMatch(line + continuous, /stroke-dashoffset=/);
+  const [vertices, interior] = [...aligned.matchAll(/<path [^>]+>/g)].map(match => match[0]);
+  assert.doesNotMatch(vertices, /stroke-dasharray=|stroke-dashoffset=/);
+  assert.match(interior, new RegExp('stroke-dashoffset="' + dash[0] + '"'));
+  const [[lineStart, lineEnd]] = segments(line);
+  const [firstInsetX, firstEndX] = [...interior.matchAll(/[ML]([\d.e+-]+),([\d.e+-]+)/g)].map(([, x]) => Number(x));
+  const extra = 35 % (dash[0] + dash[1]);
+  near(firstInsetX - lineStart.x, (dash[0] + extra) / 2);
+  near(lineEnd.x - firstEndX, (dash[0] + extra) / 2);
+  assert.equal(report.plotScaleMmPerUnit, 1);
+  assert.equal(editor.serialize(), text);
+ });
+}
+
+test('direct 3D SVG keeps the base pattern with retained drawing and entity scales', () => {
+ const editor = createEditor({workspace:'3d', settings:{units:'mm', dxfGlobalLinetypeScale:2}, entities:[
+  {id:'line', type:'LINE', layer:'0', linetype:'dashed', dxfLinetypeScale:2,
+   start:{x:0,y:0,z:0}, end:{x:35,y:10,z:0}},
+ ]});
+ const {previewSVG, report} = buildPlotHTML(source(editor.serialize()), {options:{space:'model'}});
+ assert.match(entityBody(previewSVG,'line'), /stroke-dasharray="4 2"/);
+ assert.ok(report.sheets[0].warnings.some(message=>message.includes('3D view')));
+});
+
+const viewportPaperPatterns = [
+ ['implicit drawing scale', undefined, undefined, [4, 2]],
+ ['half drawing with default entity', .5, undefined, [2, 1]],
+ ['half drawing with half entity', .5, .5, [1, .5]],
+ ['half drawing with double entity', .5, 2, [4, 2]],
+ ['double drawing with default entity', 2, undefined, [8, 4]],
+ ['double drawing with half entity', 2, .5, [4, 2]],
+ ['double drawing with double entity', 2, 2, [16, 8]],
+ ['overflow fallback', Number.MAX_VALUE, 2, [4, 2]],
+ ['underflow fallback', .5, Number.MIN_VALUE, [4, 2]],
+];
+const viewportCases = [
+ ...[0,undefined,1].flatMap(mode=>viewportPaperPatterns.map(row=>[mode,...row])),
+ [0,'centimeter drawing',.5,undefined,[2,1],'cm',10],
+];
+for (const [paperMode, name, drawingScale, entityScale, pattern, units='mm', mmPerUnit=1] of viewportCases) {
+ test('paper viewports use physical ' + name + ' dash lengths with mode ' + (paperMode ?? 'implicit'), () => {
+  const style = {layer:'0', linetype:'dashed', dxfLinetypeScale:entityScale};
+  const shortLength=paperMode===0?9:38;
+  const point=(x,y)=>({x:x/mmPerUnit,y:y/mmPerUnit});
+  const points = [point(0,0), point(70,0), point(70,shortLength)];
+  const editor = createEditor({settings:{units,dxfGlobalLinetypeScale:drawingScale,dxfPaperLinetypeScale:paperMode}, entities:[
+   {...style, id:'line', type:'LINE', start:point(0,40), end:point(35,40)},
+   {...style, id:'continuous', type:'PLINE', points, closed:false, continuousLinetype:true},
+   {...style, id:'aligned', type:'PLINE', points, closed:false, continuousLinetype:false},
+  ]});
+  const layout = editor.addLayout('Dash scales', {size:'A4', orientation:'landscape'});
+  assert.equal(layout.ok, true, layout.message);
+  const views = [1, 2].map((denominator, i) => {
+   const viewport = editor.addViewport(layout.layoutId, {x:10 + 100*i,y:40,width:80,height:70}, {
+    scaleDenominator:denominator, modelCenter:{...point(35,20),z:0}, locked:true, plotBorder:true,
+   });
+   assert.equal(viewport.ok, true, viewport.message);
+   return {id:viewport.viewportId, denominator};
+  });
+  const text = editor.serialize();
+  const {previewSVG, report} = buildPlotHTML(source(text), {options:{space:'layout', layoutId:layout.layoutId}});
+  const groups = [...previewSVG.matchAll(/<g data-viewport="([^"]+)"[^>]*>([\s\S]*?)<\/g><rect [^>]+data-viewport-border=/g)];
+  assert.deepEqual(groups.map(group => group[1]), views.map(view => view.id));
+  for (const [i, {denominator}] of views.entries()) {
+   const body = groups[i][2];
+   const dash=paperMode===0&&!name.includes('fallback')
+    ?pattern.map(value=>value*mmPerUnit/denominator):pattern;
+   const bodies = ['line', 'continuous', 'aligned'].map(id => entityBody(body, id));
+   const arrays = bodies.map(svg => [...svg.matchAll(/stroke-dasharray="([^"]+)"/g)].map(match => match[1]));
+   assert.deepEqual(arrays, bodies.map(() => [dash.join(' ')]));
+   const [line, continuous, aligned] = bodies;
+   assert.doesNotMatch(line + continuous, /stroke-dashoffset=/);
+   const [solid, interior] = [...aligned.matchAll(/<path [^>]+>/g)].map(match => match[0]);
+   assert.doesNotMatch(solid, /stroke-dasharray=|stroke-dashoffset=/);
+   assert.match(interior, new RegExp('stroke-dashoffset="' + dash[0] + '"'));
+   const count = [70, shortLength].filter(length => length / denominator >= dash[0] + dash[1]).length;
+   assert.equal([...interior.matchAll(/M/g)].length, count);
+   const [first,last]=[...interior.matchAll(/[ML]([\d.e+-]+),([\d.e+-]+)/g)].slice(0,2).map(([,x])=>Number(x));
+   const [start]=segments(line)[0];
+   const length=70/denominator;
+   const inset=(dash[0]+length%(dash[0]+dash[1]))/2;
+   near(first,start.x+inset);
+   near(last,start.x+length-inset);
+   if (count === 1) {
+    const tail = [...solid.matchAll(/[ML]([\d.e+-]+),([\d.e+-]+)/g)].slice(-2);
+    near(Number(tail[0][1]), Number(tail[1][1]));
+    near(Math.abs(Number(tail[0][2]) - Number(tail[1][2])), shortLength / denominator);
+   }
+   const [[a, b]] = segments(line);
+   near(b.x - a.x, 35 / denominator);
+   assert.equal(report.sheets[0].viewports[i].plotScaleMmPerUnit, mmPerUnit / denominator);
+  }
+  assert.equal(editor.serialize(), text);
+ });
+}
+
+for (const paperMode of [undefined,0,1]) {
+ for (const [name, drawingScale, entityScale, dash] of [
+  ['default', undefined, undefined, [4, 2]],
+  ['half entity', undefined, .5, [2, 1]],
+  ['double entity', undefined, 2, [8, 4]],
+  ['half drawing with default entity', .5, undefined, [2, 1]],
+  ['half drawing with half entity', .5, .5, [1, .5]],
+  ['half drawing with double entity', .5, 2, [4, 2]],
+  ['double drawing with default entity', 2, undefined, [8, 4]],
+  ['double drawing with half entity', 2, .5, [4, 2]],
+  ['double drawing with double entity', 2, 2, [16, 8]],
+  ['overflow fallback', Number.MAX_VALUE, 2, [4, 2]],
+  ['underflow fallback', .5, Number.MIN_VALUE, [4, 2]],
+ ]) {
+  test('direct paper SVG uses physical ' + name + ' dash lengths with mode ' + (paperMode ?? 'implicit'), () => {
+   const style = {layer:'0', linetype:'dashed', dxfLinetypeScale:entityScale};
+   const points = [{x:20,y:40}, {x:55,y:40}, {x:55,y:49}];
+   const layout = {id:'sheet', name:'Scale sheet', paper:{size:'A4',orientation:'landscape',widthMm:297,heightMm:210},
+    viewports:[], entities:[
+     {...style, id:'line', type:'LINE', start:{x:20,y:20}, end:{x:55,y:20}},
+     {...style, id:'continuous', type:'PLINE', points, closed:false, continuousLinetype:true},
+     {...style, id:'aligned', type:'PLINE', points:points.map(p=>({...p,y:p.y+20})), closed:false, continuousLinetype:false},
+    ]};
+   const editor = createEditor({settings:{units:'mm',dxfGlobalLinetypeScale:drawingScale,dxfPaperLinetypeScale:paperMode}, layouts:[layout], activeLayoutId:layout.id, activeSpace:'paper'});
+   const text = editor.serialize();
+   const {previewSVG, report} = buildPlotHTML(source(text), {options:{space:'layout',layoutId:layout.id}});
+   const bodies = ['line','continuous','aligned'].map(id=>entityBody(previewSVG,id));
+   const attributes = bodies.map(body=>[...body.matchAll(/stroke-dasharray="([^"]+)"/g)].map(match=>match[1]));
+   assert.deepEqual(attributes,bodies.map(()=>[dash.join(' ')]));
+   const [line,continuous,aligned] = bodies;
+   assert.doesNotMatch(line + continuous,/stroke-dashoffset=/);
+   const [solid,interior] = [...aligned.matchAll(/<path [^>]+>/g)].map(match=>match[0]);
+   assert.doesNotMatch(solid,/stroke-dasharray=|stroke-dashoffset=/);
+   assert.match(interior,new RegExp('stroke-dashoffset="' + dash[0] + '"'));
+   const period = dash[0] + dash[1];
+   const [first, last] = [...interior.matchAll(/[ML]([\d.e+-]+),([\d.e+-]+)/g)].slice(0,2).map(([,x])=>Number(x));
+   const inset=(dash[0]+35%period)/2;
+   near(first,20+inset);
+   near(last,55-inset);
+   assert.equal([...interior.matchAll(/M/g)].length,period>9?1:2);
+   if (period>9) {
+    const actual=[...solid.matchAll(/[ML]([\d.e+-]+),([\d.e+-]+)/g)].slice(-2).map(([,x,y])=>[Number(x),Number(y)]);
+    assert.deepEqual(actual,[[55,150],[55,141]]);
+   }
+   assert.deepEqual(segments(line),[[{x:20,y:190},{x:55,y:190}]]);
+   assert.equal(report.plotScaleMmPerUnit,1);
+   assert.equal(editor.serialize(),text);
+  });
+ }
+}
+
+test('direct model SVG projects retained linetype dashes and dots at the plot ratio',()=>{
+ const layer='Projected';
+ const definitions=[
+  {name:'LOCAL_DOTS',length:6,elements:[2,-1,0,-3]},
+  {name:'DASHED',length:9,elements:[3,-6]},
+ ];
+ const line=(id,y,style)=>({id,type:'LINE',start:{x:0,y},end:{x:90,y},layer,...style});
+ const editor=createEditor({settings:{units:'mm',dxfGlobalLinetypeScale:2},
+  dxfLinetypes:definitions,layers:[{name:layer,linetype:'continuous',dxfLinetype:'LOCAL_DOTS'}],entities:[
+   line('explicit',10,{linetype:'continuous',dxfLinetype:'LOCAL_DOTS',dxfLinetypeScale:.5}),
+   line('inherited',20,{dxfLinetypeScale:2}),
+   line('alternate',30,{linetype:'dashed',dxfLinetypeScale:.5}),
+   line('continuous',40,{linetype:'continuous'}),
+   {id:'aligned',type:'PLINE',layer,linetype:'continuous',dxfLinetype:'LOCAL_DOTS',dxfLinetypeScale:.5,
+    closed:false,continuousLinetype:false,points:[{x:0,y:45},{x:34,y:45},{x:34,y:53}]},
+ ]});
+ for(const ratio of [1,2]){
+  const {previewSVG,report}=buildPlotHTML(source(editor.serialize()),{options:{space:'model',scaleMode:'scale',ratio}});
+  for(const [id,pattern] of [
+   ['explicit',[2,1,0,3]],['inherited',[8,4,0,12]],['alternate',[3,6]],['aligned',[2,1,0,3]],
+  ]){
+   const body=entityBody(previewSVG,id);
+   const dashed=[...body.matchAll(/<path [^>]*stroke-dasharray="([^"]+)"[^>]*\/>/g)];
+   assert.equal(dashed.length,1,id);
+   assert.deepEqual(dashed[0][1].split(' ').map(Number),pattern.map(length=>length/ratio),id);
+   assert.match(dashed[0][0],/stroke-linecap="round"/,id);
+  }
+  assert.doesNotMatch(entityBody(previewSVG,'continuous'),/stroke-dasharray/);
+  const aligned=entityBody(previewSVG,'aligned');
+  assert.match(aligned,/stroke-linecap="butt"/);
+  const offsets=[...aligned.matchAll(/stroke-dashoffset="([^"]+)"/g)].map(([,v])=>Number(v));
+  assert.deepEqual(offsets,[2/ratio]);
+  const [[start,end]]=segments(entityBody(previewSVG,'explicit'));
+  near(end.x-start.x,90/ratio);
+  assert.equal(report.plotScaleMmPerUnit,1/ratio);
+ }
+});
+
+test('direct paper SVG projects retained linetypes in either paper mode',()=>{
+ const layer='Projected paper';
+ const dxfLinetypes=[
+  {name:'LOCAL_DOTS',length:6,elements:[2,-1,0,-3]},
+  {name:'DASHED',length:9,elements:[3,-6]},
+ ];
+ const line=(id,y,style)=>({id,type:'LINE',start:{x:20,y},end:{x:110,y},layer,...style});
+ const sheet={id:'paper-patterns',name:'Paper patterns',
+  paper:{size:'A4',orientation:'landscape',widthMm:297,heightMm:210},viewports:[],entities:[
+   line('p-explicit',20,{linetype:'continuous',dxfLinetype:'LOCAL_DOTS',dxfLinetypeScale:.5}),
+   line('p-inherited',30,{dxfLinetypeScale:2}),
+   line('p-stock',40,{linetype:'dashed',dxfLinetypeScale:.5}),
+   line('p-continuous',50,{linetype:'continuous'}),
+   {id:'p-aligned',type:'PLINE',layer,linetype:'continuous',dxfLinetype:'LOCAL_DOTS',dxfLinetypeScale:.5,
+    closed:false,continuousLinetype:false,points:[{x:20,y:55},{x:54,y:55},{x:54,y:57}]},
+  ]};
+ for(const paperMode of [0,1]){
+  const editor=createEditor({settings:{units:'cm',dxfGlobalLinetypeScale:2,dxfPaperLinetypeScale:paperMode},
+   dxfLinetypes,layers:[{name:layer,linetype:'continuous',dxfLinetype:'LOCAL_DOTS'}],
+   layouts:[sheet],activeLayoutId:sheet.id,activeSpace:'paper'});
+  const {previewSVG,report}=buildPlotHTML(source(editor.serialize()),{options:{space:'layout',layoutId:sheet.id}});
+  for(const [id,pattern] of [
+   ['p-explicit',[2,1,0,3]],['p-inherited',[8,4,0,12]],['p-stock',[3,6]],['p-aligned',[2,1,0,3]],
+  ]){
+   const body=entityBody(previewSVG,id);
+   const dashed=[...body.matchAll(/<path [^>]*stroke-dasharray="([^"]+)"[^>]*\/>/g)];
+   assert.equal(dashed.length,1,id);
+   assert.deepEqual(dashed[0][1].split(' ').map(Number),pattern,id);
+   assert.match(dashed[0][0],/stroke-linecap="round"/,id);
+  }
+  const aligned=entityBody(previewSVG,'p-aligned');
+  assert.match(aligned,/stroke-linecap="butt"/);
+  assert.match(aligned,/stroke-dashoffset="2"/);
+  assert.doesNotMatch(entityBody(previewSVG,'p-continuous'),/stroke-dasharray/);
+  const [[start,end]]=segments(entityBody(previewSVG,'p-explicit'));
+  near(end.x-start.x,90);
+  assert.equal(report.plotScaleMmPerUnit,1);
+ }
+});
+
+test('viewports use retained simple linetypes in both modes at both ratios',()=>{
+ const layer='Projected via sheet';
+ const dxfLinetypes=[
+  {name:'LOCAL_DOTS',length:6,elements:[2,-1,0,-3]},
+  {name:'DASHED',length:9,elements:[3,-6]},
+ ];
+ for(const [paperMode,units,mmPerUnit] of [[undefined,'mm',1],[0,'mm',1],[1,'mm',1],[0,'cm',10]]){
+  const point=(x,y)=>({x:x/mmPerUnit,y:y/mmPerUnit});
+  const line=(id,y,style)=>({id,type:'LINE',start:point(0,y),end:point(90,y),layer,...style});
+  const editor=createEditor({settings:{units,dxfGlobalLinetypeScale:2,dxfPaperLinetypeScale:paperMode},
+   dxfLinetypes,layers:[{name:layer,linetype:'continuous',dxfLinetype:'LOCAL_DOTS'}],entities:[
+    line('pv-explicit',20,{linetype:'continuous',dxfLinetype:'LOCAL_DOTS',dxfLinetypeScale:.5}),
+    line('pv-inherited',30,{dxfLinetypeScale:2}),
+    line('pv-stock',40,{linetype:'dashed',dxfLinetypeScale:.5}),
+    line('pv-continuous',50,{linetype:'continuous'}),
+    {id:'pv-aligned',type:'PLINE',layer,linetype:'continuous',dxfLinetype:'LOCAL_DOTS',dxfLinetypeScale:.5,
+     closed:false,continuousLinetype:false,points:[point(0,54),point(70,54),point(70,56)]},
+   ]});
+  const layout=editor.addLayout('Viewport patterns',{size:'A4',orientation:'landscape'});
+  assert.equal(layout.ok,true);
+  for(const [index,scaleDenominator] of [1,2].entries()){
+   const vp=editor.addViewport(layout.layoutId,{x:12+130*index,y:12,width:115,height:80},{
+    modelCenter:{...point(45,35),z:0},scaleDenominator,workspace:'2d',plotBorder:true,linetype:'hidden',
+   });
+   assert.equal(vp.ok,true);
+  }
+  const {previewSVG,report}=buildPlotHTML(source(editor.serialize()),{options:{space:'layout',layoutId:layout.layoutId}});
+  const groups=[...previewSVG.matchAll(/<g data-viewport="([^"]+)"[^>]*>([\s\S]*?)<\/g><rect [^>]+data-viewport-border=/g)];
+  assert.equal(groups.length,2);
+  for(const [index,ratio] of [1,2].entries()){
+   const group=groups[index][2];
+   function dash(id){
+    const body=entityBody(group,id);
+    const mark=body.match(/stroke-dasharray="([^"]+)"/);
+    return mark?mark[1].split(' ').map(Number):[];
+   }
+   const factor=paperMode===0?mmPerUnit/ratio:1;
+   assert.deepEqual(dash('pv-explicit'),[2,1,0,3].map(v=>v*factor));
+   assert.deepEqual(dash('pv-inherited'),[8,4,0,12].map(v=>v*factor));
+   assert.deepEqual(dash('pv-stock'),[3,6].map(v=>v*factor));
+   assert.deepEqual(dash('pv-aligned'),[2,1,0,3].map(v=>v*factor));
+   const aligned=entityBody(group,'pv-aligned');
+   assert.match(aligned,/stroke-linecap="butt"/);
+   const [interior]=[...aligned.matchAll(/<path [^>]*stroke-dashoffset="([^"]+)"[^>]*\/>/g)];
+   assert.ok(interior);
+   assert.equal(Number(interior[1]),2*factor);
+   assert.match(interior[0],/stroke-linecap="round"/);
+   assert.equal([...interior[0].matchAll(/M[-+\d]/g)].length,1);
+   assert.deepEqual(dash('pv-continuous'),[]);
+   assert.match(entityBody(group,'pv-explicit'),/stroke-linecap="round"/);
+   const [[start,end]]=segments(entityBody(group,'pv-explicit'));
+   near(end.x-start.x,90/ratio);
+   assert.equal(report.sheets[0].viewports[index].plotScaleMmPerUnit,mmPerUnit/ratio);
+  }
  }
 });

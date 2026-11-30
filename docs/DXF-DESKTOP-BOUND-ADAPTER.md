@@ -1,0 +1,20 @@
+# Development bound desktop adapter
+
+Beta91 connects all17 existing bound main handlers through fixed preload channels when a source launch explicitly supplies --linecraft-bound-documents. Main supplies the renderer flag only when unpackaged; preload requires both development and bound flags. Ordinary and packaged launches remain unchanged. The File menu and action allowlists expose a separately named Recover original DXF action only in this mode. Recovery forwards the binding itself; the other16 methods forward their existing exact payloads. Main retains validation, accepted authority, exact ownership, guarded publication and quarantine contracts.
+
+Opted-in startup refuses legacy file, clipboard, native text, queued-open, discard, path-reset and close effects even before first adoption. Startup metadata cannot establish authority. The read-only development recovery handshake remains available for bootstrap; accepted metadata and all bound handlers preserve their existing path. Ordinary DXF export remains refused for preserved custody and is never a recovery fallback.
+
+Focused checks passed24/24 initially and26/26 after the reviewed startup refusal repair. They exercise real preload/main source under fake Electron, activation/menu agreement, all17 channels, exact payload/reply forwarding, missing activation, invalid/stale binding, no lost-reply retry and startup legacy-effect refusal. They do not establish native disk behavior.
+
+Three recorded native invocations exhausted this run's finite plan. One failed before app startup because runtime preparation had failed. Two reached the app with exact unmodified preload and private main/renderer observers. Startup authority succeeded; the final run also proved actual Open chooser cancellation. The earlier cancellation assertion returned false without any chooser and is explicitly unqualified. Final DXF acquisition rejected the test input before adoption, and the renderer quarantined the unacknowledged result.
+
+Read-only byte comparison proves the test input was corrupted by reading its UTF-8 literal JSON as Windows cp1252. Expected decoded-source SHA256 is9ca969fea47920b343e1556c956044dc70e05c21151a82c422a3c8f03247936b; the actual input is e29eb7f6d8942f5e382d047df566c015f2655417513cd40085c6ea9e411d93b7 and exactly matches that erroneous decoding. Native Save/reopen, separately named create-only original recovery, late edit and lost Save reply checks were not reached. Original input, existing destination and unrelated owned sentinel bytes remained unchanged. No failed run is treated as passing and no product defect is inferred from malformed fixture rejection.
+
+Preparation had two repairs: failed command dependency handling, then explicit UTF-8 reads for main/app; the latter omitted the fixture JSON and requires consistent completion before another native plan. Preserve both errors, the partial directory, cumulative counters and the exhausted three-invocation run. Parent custody architecture remains1/2: these are adapter/qualification invocations of the existing approach, not a new custody architecture. LC-REL02 stays exhausted.
+
+This development opt-in is not production attachment or integrated readiness. Full focused-text/default input, physical file choosers, OS clipboard/IME/accessibility, actual desktop disk workflow, installed/client/daily-use and broader architecture qualification remain unfinished. Installed beta18 and normal profiles are unchanged. Installation/GitHub still requires all outstanding work and verification complete.
+
+
+## Subsequent controlled disk qualification
+
+The preceding paragraphs record the original beta91 run. A later unchanged-source run corrected the private UTF-8 input and qualified13 distinct controlled native disk/control cases, including exact preserved Save/full reopen/create-only original recovery and late/lost Save replies. Its initial incorrect late-baseline expectation remains retained, followed by targeted successful verification. Main/preload stayed unchanged; production/physical-input/installed/client qualification remains unfinished.

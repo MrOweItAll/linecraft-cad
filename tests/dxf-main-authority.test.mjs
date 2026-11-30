@@ -21,7 +21,7 @@ function denied(reply,code){assert.equal(reply?.ok,false);if(code)assert.equal(r
 function mainHarness(){
  const handlers=new Map(),listeners=new Map(),effects=[],calls={core:0,uuids:0};
  let loadHook=null,chooserHook=null,writeHook=null;
- const context=vm.createContext({Buffer,TextDecoder,Blob,URL,console:{warn(){}},path,pathToFileURL,fileURLToPath,MAX_TEXT_BYTES:25*1024*1024,APP_ROOT:root,INDEX_URL:'file:///synthetic/index.html',ACTIONS:new Set(),GEOMETRY_CLIPBOARD_MIME:'synthetic',TEXT_EDIT_METHODS:new Map(),process:{argv:[],pid:0},app:{isPackaged:true},
+ const context=vm.createContext({Buffer,TextDecoder,Blob,URL,console:{warn(){}},path,pathToFileURL,fileURLToPath,MAX_TEXT_BYTES:25*1024*1024,APP_ROOT:root,INDEX_URL:'file:///synthetic/index.html',BOUND_DOCUMENT_BRIDGE:false,ACTIONS:new Set(),GEOMETRY_CLIPBOARD_MIME:'synthetic',TEXT_EDIT_METHODS:new Map(),process:{argv:[],pid:0},app:{isPackaged:true},
   randomUUID:()=>{calls.uuids++;return randomUUID();},
   createNativeOpenQueue:()=>({}),
   require:name=>{assert.equal(name,'./drawing-resources.cjs','Unexpected source dependency must be reviewed, not mocked permissively');return resources;},

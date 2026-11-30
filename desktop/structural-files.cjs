@@ -17,7 +17,26 @@ async function readExchange(file){
     return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,count)));
   }finally{await handle.close();}
 }
-function createStructuralFileService({dialog,getMainWindow,getDrawingPath,validateDrawing,createStructuralRoofExport,validateStructuralRoofExport,validateStructuralRoofResult,createStructuralRoofAssignmentExport,validateStructuralRoofAssignmentExport,validateStructuralRoofAssignmentResult,createStructuralRoofBoundaryExport,validateStructuralRoofBoundaryExport,validateStructuralRoofBoundaryResult,structuralBridgeHash,atomicWrite,readSource=readExchange}){
+async function readBoundExchange(file,{fs:io=fs,checkCurrent}={}){
+  if(typeof checkCurrent!=='function'||typeof file!=='string'||!path.isAbsolute(file)||path.extname(file).toLowerCase()!=='.json'||/[\x00-\x1f\x7f]/.test(file))throw Error('Choose a structural JSON file.');
+  const check=()=>{if(checkCurrent()===false)throw Error('Structural request owner changed.');};
+  const same=(a,b)=>b.isFile()&&['dev','ino','size','mtimeNs','ctimeNs'].every(key=>a[key]===b[key]);let handle;
+  try{
+    check();handle=await io.open(file,'r');check();const before=await handle.stat({bigint:true});check();
+    if(!before.isFile()||before.size<1n||before.size>BigInt(MAX_EXCHANGE))throw Error('Structural exchange must be a file within the 2 MiB limit.');
+    const bytes=Buffer.alloc(Number(before.size)+1);let count=0;
+    while(count<bytes.length){
+      const size=Math.min(65536,bytes.length-count);check();const part=await handle.read(bytes,count,size,count);check();
+      if(!Number.isSafeInteger(part.bytesRead)||part.bytesRead<0||part.bytesRead>size)throw Error('Invalid structural read.');
+      if(part.bytesRead===0)break;count+=part.bytesRead;if(count>Number(before.size))throw Error('Structural request grew during reading.');
+    }
+    const after=await handle.stat({bigint:true});check();const named=await io.stat(file,{bigint:true});check();
+    if(count!==Number(before.size)||!same(before,after)||!same(before,named))throw Error('Structural request changed during reading.');
+    const record=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,count)));check();
+    await handle.close();handle=null;check();return record;
+  }finally{if(handle)await handle.close();}
+}
+function createStructuralFileService({dialog,getMainWindow,getDrawingPath,validateDrawing,createStructuralRoofExport,validateStructuralRoofExport,validateStructuralRoofResult,createStructuralRoofAssignmentExport,validateStructuralRoofAssignmentExport,validateStructuralRoofAssignmentResult,createStructuralRoofBoundaryExport,validateStructuralRoofBoundaryExport,validateStructuralRoofBoundaryResult,structuralBridgeHash,atomicWrite,readSource=readExchange,readBoundSource=readBoundExchange}){
   const validateRequest=(text,record)=>record?.version===3?validateStructuralRoofBoundaryExport(text,record):record?.version===2?validateStructuralRoofAssignmentExport(text,record):validateStructuralRoofExport(text,record);
   async function exportRequest(payload){
     shape(payload,['text','options']);await validateDrawing(payload.text);
@@ -43,25 +62,43 @@ function createStructuralFileService({dialog,getMainWindow,getDrawingPath,valida
     await atomicWrite(destination,text);
     return{ok:true,name:path.basename(destination),record};
   }
-  async function importResult(payload){
-    shape(payload,['text','exportRecord']);await validateDrawing(payload.text);
-    boundedJSON(payload.exportRecord);await validateRequest(payload.text,payload.exportRecord);
+  async function importResult(payload,guard=null){
+    const check=()=>{if(guard&&(typeof guard.checkCurrent!=='function'||guard.checkCurrent()===false))throw Error('Structural result owner changed.');};
+    check();shape(payload,['text','exportRecord']);await validateDrawing(payload.text);check();
+    boundedJSON(payload.exportRecord);await validateRequest(payload.text,payload.exportRecord);check();
     const chosen=await dialog.showOpenDialog(getMainWindow(),{title:'Import structural roof result',properties:['openFile'],filters:[{name:'Structural roof result',extensions:['json']}]});
-    if(chosen.canceled||!chosen.filePaths?.length)return{ok:false,canceled:true};
+    check();if(chosen.canceled||!chosen.filePaths?.length)return{ok:false,canceled:true};
     if(chosen.filePaths.length!==1)throw Error('Choose one structural result.');
-    const record=await readSource(chosen.filePaths[0]);boundedJSON(record);
+    const record=guard?await readBoundSource(chosen.filePaths[0],{checkCurrent:check}):await readSource(chosen.filePaths[0]);check();boundedJSON(record);
     const validated=await (payload.exportRecord.version===3?validateStructuralRoofBoundaryResult:payload.exportRecord.version===2?validateStructuralRoofAssignmentResult:validateStructuralRoofResult)(payload.text,payload.exportRecord,record);
-    return{ok:true,name:path.basename(chosen.filePaths[0]),record:validated};
+    check();return{ok:true,name:path.basename(chosen.filePaths[0]),record:validated};
   }
-  async function loadRequest(payload){
-    shape(payload,['text']);await validateDrawing(payload.text);
+  async function exportBoundRequest(payload,guard){
+    if(!guard||typeof guard.checkCurrent!=='function'||typeof guard.beforePublish!=='function')throw Error('A current structural export owner is required.');
+    const check=()=>{if(guard.checkCurrent()===false)throw Error('Structural export owner changed.');};
+    check();shape(payload,['text','options']);boundedJSON(payload.options);await validateDrawing(payload.text);check();
+    const assigned=payload.options&&Object.hasOwn(payload.options,'assignments'),boundary=Array.isArray(payload.options?.assignments)&&payload.options.assignments.some(row=>row&&Object.hasOwn(row,'areaDefinition'));
+    const record=await (boundary?createStructuralRoofBoundaryExport:assigned?createStructuralRoofAssignmentExport:createStructuralRoofExport)(payload.text,payload.options);check();
+    await validateRequest(payload.text,record);check();const text=boundedJSON(record)+'\n';
+    const chosen=await dialog.showSaveDialog(getMainWindow(),{title:'Export structural roof request to a new JSON file',buttonLabel:'Export new request',defaultPath:'Roof-region-new.linecraft-structural.json',filters:[{name:'New structural roof request',extensions:['json']}]});check();
+    if(chosen.canceled||!chosen.filePath)return{ok:false,canceled:true};
+    if(typeof chosen.filePath!=='string'||!path.isAbsolute(chosen.filePath)||/[\x00-\x1f\x7f]/.test(chosen.filePath))throw Error('Choose an absolute structural JSON destination.');
+    const destination=path.extname(chosen.filePath)?path.resolve(chosen.filePath):path.resolve(chosen.filePath)+'.json';
+    if(path.extname(destination).toLowerCase()!=='.json'||samePath(destination,getDrawingPath()))throw Error('Choose a separate new JSON file; the drawing cannot be replaced.');
+    check();try{await atomicWrite(destination,text,()=>{check();guard.beforePublish();},true);}
+    catch(error){check();if(error?.code==='EEXIST')return{ok:false,exists:true};throw error;}check();
+    return{ok:true,name:path.basename(destination),record};
+  }
+  async function loadRequest(payload,guard=null){
+    const check=()=>{if(guard&&(typeof guard.checkCurrent!=='function'||guard.checkCurrent()===false))throw Error('Structural request owner changed.');};
+    check();shape(payload,['text']);await validateDrawing(payload.text);check();
     const chosen=await dialog.showOpenDialog(getMainWindow(),{title:'Load structural roof request',properties:['openFile'],filters:[{name:'Structural roof request',extensions:['json']}]});
-    if(chosen.canceled||!chosen.filePaths?.length)return{ok:false,canceled:true};
+    check();if(chosen.canceled||!chosen.filePaths?.length)return{ok:false,canceled:true};
     if(chosen.filePaths.length!==1)throw Error('Choose one structural request.');
-    const record=await readSource(chosen.filePaths[0]);boundedJSON(record);
-    const validated=await validateRequest(payload.text,record);
+    const record=guard?await readBoundSource(chosen.filePaths[0],{checkCurrent:check}):await readSource(chosen.filePaths[0]);check();boundedJSON(record);
+    const validated=await validateRequest(payload.text,record);check();
     return{ok:true,name:path.basename(chosen.filePaths[0]),record:validated};
   }
-  return Object.freeze({exportRequest,importResult,loadRequest});
+  return Object.freeze({exportRequest,exportBoundRequest,importResult,loadRequest});
 }
-module.exports={createStructuralFileService,readExchange,MAX_EXCHANGE};
+module.exports={createStructuralFileService,readExchange,readBoundExchange,MAX_EXCHANGE};

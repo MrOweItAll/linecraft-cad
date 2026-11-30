@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {installParentTextDispatch} from '../parent-text-dispatch.mjs';
+
+function fixture(){
+  const listeners=new Map(),calls=[];
+  const document={addEventListener(type,fn,capture){assert.equal(capture,true);const list=listeners.get(type)||[];list.push(fn);listeners.set(type,list);}};
+  const field={ownerDocument:document,editing:true,contains:target=>target===field};document.activeElement=field;
+  let bound=true;
+  const controller=installParentTextDispatch({document,isBound:()=>bound,isEditing:target=>target.editing,isIsolated:target=>target.isolated,runAction:action=>calls.push(action)});
+  const emit=(type,options={})=>{const event={type,target:field,key:'',cancelable:true,defaultPrevented:false,preventDefault(){if(this.cancelable)this.defaultPrevented=true;},stopPropagation(){this.stopped=true;},...options};for(const fn of listeners.get(type)||[])fn(event);return event;};
+  return {document,field,calls,controller,emit,legacy:()=>{bound=false;}};
+}
+for(const [key,options,action] of [['z',{ctrlKey:true},'undo'],['z',{metaKey:true,shiftKey:true},'redo'],['y',{ctrlKey:true},'redo'],['c',{ctrlKey:true},'copy'],['x',{metaKey:true},'cut'],['v',{ctrlKey:true},'paste'],['Insert',{ctrlKey:true},'copy'],['Insert',{shiftKey:true},'paste'],['Delete',{shiftKey:true},'cut']])test('capture routes exactly one '+action+' for '+key+JSON.stringify(options),()=>{const f=fixture(),event=f.emit('keydown',{key,...options});assert.equal(event.defaultPrevented,true);assert.equal(event.stopped,true);assert.deepEqual(f.calls,[action]);});
+test('plain editing and selection remain native',()=>{const f=fixture();for(const [key,options] of [['a',{}],['Backspace',{}],['Delete',{}],['a',{ctrlKey:true}],['c',{ctrlKey:true,altKey:true}],['Insert',{ctrlKey:true,shiftKey:true}]])assert.equal(f.emit('keydown',{key,...options}).defaultPrevented,false);assert.deepEqual(f.calls,[]);});
+test('repeat and composition are consumed without dispatch; shared eligibility follows composition',()=>{const f=fixture();f.emit('compositionstart');assert.equal(f.controller.composing(f.field),true);assert.equal(f.emit('keydown',{key:'v',ctrlKey:true}).defaultPrevented,true);f.emit('paste');assert.deepEqual(f.calls,[]);f.emit('compositionend');assert.equal(f.controller.composing(f.field),false);f.emit('keydown',{key:'z',ctrlKey:true,repeat:true});f.emit('keydown',{key:'z',ctrlKey:true,isComposing:true});assert.deepEqual(f.calls,[]);f.emit('paste');assert.deepEqual(f.calls,['paste']);});
+test('legacy, child documents, isolated owners and canvas are not intercepted',()=>{for(const kind of ['legacy','child','isolated','canvas']){const f=fixture();if(kind==='legacy')f.legacy();if(kind==='child')f.field.ownerDocument={};if(kind==='isolated')f.field.isolated=true;if(kind==='canvas')f.field.editing=false;assert.equal(f.emit('keydown',{key:'z',ctrlKey:true}).defaultPrevented,false);assert.equal(f.emit('paste').defaultPrevented,false);assert.deepEqual(f.calls,[]);}});
+test('inactive parent target never redirects an action to the current focus',()=>{const f=fixture();f.document.activeElement={editing:true};assert.equal(f.emit('paste').defaultPrevented,true);assert.deepEqual(f.calls,[]);});
+test('clipboard and cancelable native input defaults route once each',()=>{const f=fixture();for(const action of ['copy','cut','paste'])assert.equal(f.emit(action).defaultPrevented,true);for(const inputType of ['historyUndo','historyRedo','insertFromPaste','deleteByCut'])assert.equal(f.emit('beforeinput',{inputType}).defaultPrevented,true);assert.deepEqual(f.calls,['copy','cut','paste','undo','redo','paste','cut']);});
+test('noncancelable input cannot be claimed stopped and never dispatches a second mutation',()=>{const f=fixture();const event=f.emit('beforeinput',{inputType:'historyUndo',cancelable:false});assert.equal(event.defaultPrevented,false);assert.deepEqual(f.calls,[]);});
+test('ordinary input and already consumed events remain untouched',()=>{const f=fixture();for(const inputType of ['insertText','insertCompositionText','deleteContentBackward','deleteContentForward'])assert.equal(f.emit('beforeinput',{inputType}).defaultPrevented,false);f.emit('paste',{defaultPrevented:true});assert.deepEqual(f.calls,[]);});
+test('parent native context menu is contained without invoking edits',()=>{const f=fixture();assert.equal(f.emit('contextmenu').defaultPrevented,true);assert.deepEqual(f.calls,[]);});

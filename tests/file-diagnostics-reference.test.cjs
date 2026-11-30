@@ -51,4 +51,30 @@ for(const operation of ['save','open'])test(operation+' cancellation and busy ow
 test('Successful Save and native Open preserve exact response shapes',async()=>{const h=await host('success');h.seed(true);assert.deepEqual(await h.invoke('linecraft:save',B,false),{ok:true,name:'existing.linecraft'});assert.equal(await fs.readFile(h.target,'utf8'),B);h.choices.open.push({canceled:false,filePaths:[h.target]});assert.deepEqual(await h.invoke('linecraft:open'),{ok:true,text:B,name:'existing.linecraft'});});
 test('Save finalization failure does not claim a rejected write',async()=>{const h=await host('finalize');h.seed(true);h.setPhase('title-error');const response=await h.invoke('linecraft:save',B,false);contract(response,'save','finalize','EIO');assert.equal(await fs.readFile(h.target,'utf8'),B);assert.equal(h.snapshot().text,B);assert.equal(h.snapshot().dirty,false);assert.equal(h.snapshot().busy,false);});
 test('Known development restart diagnostics preserve existing units-helper wording without reflecting appended details',async()=>{const h=await host('restart-wording');const message='A modeling, paper, plane or units helper changed. Restart launch-dev.cmd to refresh native validation; the drawing checkpoint is preserved.';const result=h.formatError(Error(message),'save','validation');assert.equal(result.code,'DEVELOPMENT_RESTART_REQUIRED');assert.match(result.error,/units helper changed.*Restart/i);assert.ok(result.error.includes(result.nextStep));contract(h.formatError(Error(message+' SYNTHETIC_PRIVATE_PATH'),'save','validation'),'save','validation');});
+test('Open explains empty DXF content without exposing the importer exception',async()=>{
+ const h=await host('empty-dxf');
+ h.seed(true);
+ const before=h.snapshot(),title=h.title;
+ h.setImportError(fault('DXF','DXF_NO_EDITABLE_CONTENT'));
+ h.choices.open.push({canceled:false,filePaths:[path.join(h.directory,'drawing.DxF')]});
+ const reply=await h.invoke('linecraft:open');
+ assert.deepEqual(reply,{
+  ok:false,code:'FILE_IMPORT_NO_EDITABLE_CONTENT',operation:'import',nextStep:'Choose another drawing.',
+  error:'This DXF contains no supported model-space drawing geometry or paper layout content. The current drawing is still open. Choose another drawing.',
+  diagnostic:{stage:'import'},
+ });
+ assert.equal(h.importCalls,1);
+ unchanged(h,before,title);
+});
+test('The empty DXF code in a DWG import or different operation keeps existing diagnostics',async()=>{
+ const h=await host('empty-dwg');
+ h.seed(true);
+ const before=h.snapshot(),title=h.title,error=fault('DWG','DXF_NO_EDITABLE_CONTENT');
+ h.setImportError(error);
+ h.choices.open.push({canceled:false,filePaths:[path.join(h.directory,'drawing.dwg')]});
+ contract(await h.invoke('linecraft:open'),'import','import');
+ contract(h.formatError(error,'open','validation','.dxf'),'open','validation');
+ assert.equal(h.importCalls,1);
+ unchanged(h,before,title);
+});
 test.after(async()=>{const filename=process.env.LINECRAFT_FILE_DIAGNOSTIC_REPORT;if(filename){assert.ok(path.isAbsolute(filename));await fs.writeFile(filename,JSON.stringify({format:'LinecraftFileDiagnosticReference/1',mainSHA256:hash(await fs.readFile(mainFile)),directories:runs,scope:'Actual main source under fake Electron and owned real files; canned import adapter, no converter or application binary.'},null,2)+'\n',{flag:'wx'});}});

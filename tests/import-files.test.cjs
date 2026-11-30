@@ -15,7 +15,14 @@ async function main(){
   await check('DXF import uses bounded original reads, reports supported/skipped objects, and does not invoke a converter',async()=>{const count=state.calls.length,result=await make().importDrawing(dxf);assert.equal(result.text,documentJSON);assert.equal(result.importInfo.sourceFormat,'DXF');assert.equal(result.importInfo.converted,false);assert.deepEqual(result.importInfo.unsupportedByType,{SOLID:2});assert.equal(state.calls.length,count);await clean();});
   await check('DWG conversion opens only a private copy using fixed binary/arguments with shell disabled',async()=>{const result=await make({spawn:stubSpawn(async(child,args,options)=>{assert.equal(path.basename(args[4]),'input.dwg');assert.equal(path.basename(args[3]),'output.dxf');assert.equal(args.includes(dwg),false);assert.deepEqual(await fs.readFile(args[4]),await fs.readFile(dwg));assert.equal(options.cwd,path.dirname(args[3]));await writeOutput(child,args);})}).importDrawing(dwg),call=state.calls.at(-1);assert.equal(call.binary,converter);assert.equal(call.options.shell,false);assert.equal(call.options.windowsHide,true);assert.equal(result.importInfo.sourceFormat,'DWG');assert.equal(result.importInfo.converted,true);await clean();});
   await check('converter nonzero exit preserves the original and removes only its private working directory',async()=>{const count=state.parseCalls;await assert.rejects(()=>make({spawn:stubSpawn(child=>child.emit('close',7))}).importDrawing(dwg),/conversion failed/);assert.equal(state.parseCalls,count);await clean();});
-  await check('bounded timeout terminates the converter and waits for close before cleanup',async()=>{const kills=state.kills;await assert.rejects(()=>make({limits:{...LIMITS,timeoutMs:20},spawn:stubSpawn(()=>{})}).importDrawing(dwg),/time limit/);assert.equal(state.kills,kills+1);await clean();});
+  await check('bounded timeout terminates the converter and waits for close before cleanup',async()=>{
+    const kills=state.kills,calls=state.calls.length;
+    // The shared deadline also includes writing the private input copy.
+    await assert.rejects(()=>make({limits:{...LIMITS,timeoutMs:250},spawn:stubSpawn(()=>{})}).importDrawing(dwg),/time limit/);
+    assert.equal(state.calls.length,calls+1);
+    assert.equal(state.kills,kills+1);
+    await clean();
+  });
   await check('stdout/stderr overflow terminates the converter without exposing its contents or parsing output',async()=>{const count=state.parseCalls;await assert.rejects(()=>make({limits:{...LIMITS,processOutput:16},spawn:stubSpawn(child=>child.stderr.write('OWNED OUTPUT ABOVE SIXTEEN BYTES'))}).importDrawing(dwg),/output limit/);assert.equal(state.parseCalls,count);await clean();});
   await check('oversized generated DXF rejects before parsing and leaves no private input/output',async()=>{const count=state.parseCalls;await assert.rejects(()=>make({limits:{...LIMITS,dxf:16},spawn:stubSpawn(async(child,args)=>{await fs.writeFile(args[3],'01234567890123456');child.emit('close',0);})}).importDrawing(dwg),/size limit/);assert.equal(state.parseCalls,count);await clean();});
   await check('a generated output reporting symbolic-link metadata is rejected before reading it',async()=>{const guardedFS={...fs,lstat:async filename=>filename.endsWith('output.dxf')?{isSymbolicLink:()=>true,isFile:()=>true}:fs.lstat(filename)},count=state.parseCalls;await assert.rejects(()=>make({fs:guardedFS}).importDrawing(dwg),/private regular DXF/);assert.equal(state.parseCalls,count);await clean();return{scope:'Malicious reparse metadata is mocked; private files and cleanup use the real filesystem.'};});
@@ -24,6 +31,29 @@ async function main(){
   await check('normalized JSON output size is bounded before document validation or adoption',async()=>{const count=state.validationCalls;await assert.rejects(()=>make({limits:{...LIMITS,drawing:32},parseDXF:async()=>({text:documentJSON,report:{importedEntities:1}})}).importDrawing(dxf),/25 MiB/);assert.equal(state.validationCalls,count);await clean();});
   await check('invalid normalized 3D geometry rejects after conversion without altering the source',async()=>{const corrupt=JSON.parse(documentJSON);corrupt.entities[0].faces[0][0]=999;await assert.rejects(()=>make({parseDXF:async()=>({text:JSON.stringify(corrupt),report:{importedEntities:1}})}).importDrawing(dwg));await clean();});
   await check('unsupported-only imports reject explicit zero-supported documents instead of a blank success',async()=>{await assert.rejects(()=>make({parseDXF:async()=>({text:createEditor().serialize(),report:{importedEntities:0,unsupportedByType:{SOLID:1}}})}).importDrawing(dxf),/no supported objects/);await clean();});
+  await check('zero-entity DXF admits a validated model viewport while the DWG and empty-sheet checks remain strict',async()=>{
+    const paper={size:'A4',orientation:'landscape'};
+    const viewports=[{id:'owned-viewport',frame:{x:50,y:55,width:120,height:60},modelCenter:{x:600,y:400,z:0},scaleDenominator:20,locked:true}];
+    const serialize=views=>createEditor({
+      layouts:[{id:'owned-sheet',name:'Synthetic sheet',paper,viewports:views}],
+    }).serialize();
+    const text=serialize(viewports);
+    const report={importedEntities:0,paperLayouts:[{viewports:1}]};
+    const adapter=make({parseDXF:async()=>({text,report})});
+    const calls=state.calls.length;
+    const accepted=await adapter.importDrawing(dxf);
+    assert.equal(accepted.text,text);
+    assert.equal(accepted.importInfo.importedEntities,0);
+    assert.equal(accepted.importInfo.converted,false);
+    assert.equal(state.calls.length,calls);
+    assert.deepEqual(JSON.parse(accepted.text).layouts[0].viewports[0].frame,viewports[0].frame);
+    assert.equal(JSON.parse(accepted.text).layouts[0].viewports[0].locked,true);
+    await assert.rejects(()=>adapter.importDrawing(dwg),/no supported objects/);
+    const empty=make({parseDXF:async()=>({text:serialize([]),report})});
+    await assert.rejects(()=>empty.importDrawing(dxf),/no supported objects/);
+    assert.equal(await fs.readFile(dxf,'utf8'),'OWNED DXF TEST BYTES');
+    await clean();
+  });
   await check('unsupported extensions/relative paths and malformed parser responses reject safely',async()=>{await assert.rejects(()=>make().importDrawing('relative.dwg'),/absolute/);await assert.rejects(()=>make().importDrawing(path.join(directory,'untrusted.exe')),/DWG or DXF/);await assert.rejects(()=>make({parseDXF:async()=>({text:{},report:{importedEntities:1}})}).importDrawing(dxf),/valid document/);await clean();});
   await check('converter startup failure removes the private copy and preserves original bytes',async()=>{await assert.rejects(()=>make({spawn:()=>{throw Error('Owned spawn failure.');}}).importDrawing(dwg),/could not start/);await clean();});
   await check('successful-exit warnings remain visible instead of claiming complete DWG decoding',async()=>{const result=await make({spawn:stubSpawn(async(child,args)=>{child.stderr.write('WARNING: Owned unsupported diagnostic.\n');await writeOutput(child,args);})}).importDrawing(dwg);assert.equal(result.importInfo.converterWarningCount,1);assert.ok(result.importInfo.warnings.includes('WARNING: Owned unsupported diagnostic.'));await clean();});
