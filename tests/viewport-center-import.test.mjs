@@ -54,7 +54,14 @@ for(const item of viewportControls)test(`preserve beta1 projection plus explicit
  assert.deepEqual(dxfMetadata,{schemaVersion:1,inputVersion:null});
  assert.equal(inputDXFVersion,null);assert.equal(inputDXFVersionCoverage,'unverified');
  assert.equal(sha(JSON.stringify(legacyDocument,null,2)),before.nativeSHA256);
- // Keep the frozen digest for every field except the independently checked report scope.
+ // Compare frozen bytes after translating only the independently checked new diagnosis.
+ if(item.name==='invalid-zero-direction-remains-diagnostic'){
+  assert.deepEqual(legacyReport.warnings,[{
+   message:'Skipped a viewport on QA-CENTER. View direction (DXF groups 16, 26 and 36) must be finite and nonzero. Correct the parameter in the source DXF or create a replacement on the sheet.',
+   count:1,
+  }]);
+  legacyReport.warnings=[{message:'A paper viewport could not be represented: Invalid extrusion normal.',count:1}];
+ }
  assert.equal(legacyReport.scope,currentImportScope);
  assert.equal(sha(JSON.stringify({...legacyReport,scope:historicalImportScope})),before.reportSHA256);
 });

@@ -53,13 +53,52 @@ test('an overall navigation viewport remains distinct from floating views on a r
  assert.ok(result.report.warnings.some(row=>row.message.includes('overall paper navigation viewport')));
 });
 test('a layout with no owned records retains the existing omission behavior',()=>{const result=load({noPaperRecords:true});modelRuler(result);assert.deepEqual(result.report.paperLayouts,[]);});
-test('invalid floating viewport direction reports the reason without retaining an empty sheet',()=>{
- const result=load({badDirection:true});modelRuler(result);
- assert.deepEqual(result.document.layouts,[]);assert.deepEqual(result.report.paperLayouts,[]);assert.equal(result.report.modelSpaceOnly,true);
- assert.deepEqual(result.report.unsupportedByType,{VIEWPORT:1});assert.equal(result.report.unsupportedEntities,1);
- assert.ok(result.report.warnings.some(row=>row.count===1&&row.message==='A paper viewport could not be represented: Invalid extrusion normal.'));
+for(const [label,option,parameter] of [
+ ['zero view direction','badDirection',/view direction/i],
+ ['zero paper width','badFrame',/paper-space width/i],
+]){
+ for(const sentinel of [false,true])test('invalid floating viewport '+label+' keeps Sheet A, paper line='+sentinel,()=>{
+  const result=load({[option]:true,sentinel});modelRuler(result);
+  const layout=sheet(result);
+  assert.deepEqual(layout.paper,{size:'Custom',orientation:'landscape',widthMm:420,heightMm:297});
+  assert.deepEqual(layout.viewports,[]);
+  assert.equal(layout.entities.length,Number(sentinel));
+  if(sentinel)assert.deepEqual(layout.entities[0].start,{x:10,y:20});
+  assert.equal(result.report.modelSpaceOnly,false);
+  assert.deepEqual(result.report.unsupportedByType,{VIEWPORT:1});
+  assert.equal(result.report.unsupportedEntities,1);
+  assert.ok(result.report.warnings.some(row=>row.count===1&&row.message.includes('Sheet A')&&
+   parameter.test(row.message)&&row.message.includes('replacement')),JSON.stringify(result.report.warnings));
+ });
+}
+test('a malformed viewport alone still does not supply usable drawing content',()=>{
+ for(const option of ['badDirection','badFrame']){
+  assert.throws(()=>load({[option]:true,model:false}),{code:'DXF_NO_EDITABLE_CONTENT'});
+ }
 });
-test('paper LINE control already diagnoses invalid floating viewport direction',()=>{const result=load({badDirection:true,sentinel:true});assert.deepEqual(sheet(result).viewports,[]);assert.equal(result.report.unsupportedByType.VIEWPORT,1);assert.ok(result.report.warnings.some(row=>row.message.includes('Invalid extrusion normal')));});
-test('zero-width floating viewport still fails final document validation',()=>{assert.throws(()=>load({badFrame:true}),/Imported geometry did not pass document validation/);});
-test('paper LINE control already rejects zero-width floating viewports at final validation',()=>{assert.throws(()=>load({badFrame:true,sentinel:true}),/Imported geometry did not pass document validation/);});
+test('a replacement on a recovered sheet survives undo, redo, native save and DXF reopen',()=>{
+ const result=load({badDirection:true});modelRuler(result);
+ const saved=createEditor(result.document).serialize();
+ const editor=createEditor(JSON.parse(saved));
+ const recover=()=>JSON.parse(editor.serialize()).layouts.find(layout=>layout.name==='Sheet A');
+ const layout=recover();
+ assert.ok(layout);
+ assert.deepEqual(layout.viewports,[]);
+ const frame={x:50,y:60,width:200,height:100},modelCenter={x:125,y:185,z:0};
+ assert.equal(editor.addViewport(layout.id,frame,{modelCenter,scaleDenominator:4,plotBorder:false}).ok,true);
+ assert.equal(editor.undo().ok,true);
+ assert.deepEqual(recover().viewports,[]);
+ assert.equal(editor.redo().ok,true);
+ const replacement=JSON.parse(editor.serialize());
+ assert.equal(replacement.layouts[0].viewports.length,1);
+ const native=createEditor(replacement);
+ assert.deepEqual(JSON.parse(native.serialize()),replacement);
+ const exported=importDXF(native.exportDXF());
+ const reimported={...exported,document:JSON.parse(exported.text)};
+ modelRuler(reimported);
+ const [reopened]=sheet(reimported).viewports;
+ assert.deepEqual(reopened.frame,frame);
+ assert.deepEqual(reopened.modelCenter,modelCenter);
+ assert.equal(reopened.scaleDenominator,4);
+});
 test('native document serialization and source reopen preserve viewport-only layouts and exact model geometry',()=>{const result=load({secondLayout:true});checkA(result);const editor=createEditor();assert.equal(editor.importJSON(result.text).ok,true);const saved=editor.serialize();assert.deepEqual(JSON.parse(saved),result.document);assert.deepEqual(JSON.parse(createEditor(JSON.parse(saved)).serialize()),result.document);});

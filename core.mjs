@@ -459,7 +459,7 @@ export function parseCoordinate3D(text,base={x:0,y:0,z:0},settings={}){
   const components=source.split(',');if(![2,3].includes(components.length)||source.includes('<'))throw new Error('3D points use Cartesian X,Y,Z or @dX,dY,dZ; 3D polar input is not supported.');
   const origin=relative?point3(base):{x:0,y:0,z:0};return point3({x:origin.x+parseLength(components[0],settings),y:origin.y+parseLength(components[1],settings),z:origin.z+(components[2]===undefined?0:parseLength(components[2],settings))});
 }
-function normalizeCamera3D(raw=DEFAULT_CAMERA3D){
+export function normalizeCamera3D(raw=DEFAULT_CAMERA3D){
   if(!raw||typeof raw!=='object'||Array.isArray(raw))throw new Error('3D camera must be an object.');
   const camera={...DEFAULT_CAMERA3D,...raw,target:point3(raw.target===undefined?DEFAULT_CAMERA3D.target:raw.target),orbitCenter:raw.orbitCenter==null?null:point3(raw.orbitCenter)};
   if(!finite(camera.scale)||camera.scale<MIN_SCALE||camera.scale>MAX_SCALE||!finite(camera.yaw)||!finite(camera.pitch)||!finite(camera.roll)||camera.pitch<-90||camera.pitch>90)throw new Error('3D camera needs finite angles, pitch -90..90, and scale 0.000001..1000000.');

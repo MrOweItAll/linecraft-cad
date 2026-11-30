@@ -1,9 +1,9 @@
 import {ACI_BASIC_COLORS,parseDXF,parseDXFForImport} from './dxf-source.mjs';
 /* Original bounded ASCII DXF importer. DWG decoding is performed separately by GNU LibreDWG. */
-import {createEditor as defaultCreateEditor,textLayout,triangulatePolygon,canonicalFontFamily,modelUnitMillimeters,horizontalPolylineElevation,normalizeDXFLinetypeDefinition,DXF_STOCK_LINETYPE_PATTERNS,validateDXFNativeEnvelope,dimensionTextGuideOnLine,validLayerName,LINETYPES,DXF_LINEWEIGHTS_HUNDREDTHS,MAX_BLOCK_DEFINITIONS,MAX_BLOCK_MEMBERS,MAX_TOTAL_BLOCK_MEMBERS,expandedInsertEntities} from './core.mjs';
+import {createEditor as defaultCreateEditor,textLayout,triangulatePolygon,canonicalFontFamily,modelUnitMillimeters,horizontalPolylineElevation,normalizeDXFLinetypeDefinition,DXF_STOCK_LINETYPE_PATTERNS,validateDXFNativeEnvelope,dimensionTextGuideOnLine,validLayerName,LINETYPES,DXF_LINEWEIGHTS_HUNDREDTHS,MAX_BLOCK_DEFINITIONS,MAX_BLOCK_MEMBERS,MAX_TOTAL_BLOCK_MEMBERS,expandedInsertEntities,normalizeCamera3D} from './core.mjs';
 import {validateEllipse,validateSpline} from './advanced-geometry.mjs';
 import {parseDXFRichText,prepareDXFPercentControls,scaleRichTextSource} from './rich-text.mjs';
-import {normalizeViewportBoundary,viewportFrameFromPoints} from './paper-space.mjs';
+import {normalizePaperViewport,normalizeViewportBoundary,viewportFrameFromPoints} from './paper-space.mjs';
 import {objectCoordinateAxes,polylineInObjectPlane} from './drawing-plane.mjs';
 
 const MAX_BYTES=50*1024*1024,MAX_RECORDS=1000000,MAX_ENTITIES=100000,MAX_WORK_UNITS=1000000;
@@ -27,7 +27,7 @@ const eq=(a,b)=>a.x===b.x&&a.y===b.y&&a.z===b.z;
 const add=(a,b)=>({x:a.x+b.x,y:a.y+b.y,z:a.z+b.z});
 const mul=(a,s)=>({x:a.x*s,y:a.y*s,z:a.z*s});
 const cross=(a,b)=>({x:a.y*b.z-a.z*b.y,y:a.z*b.x-a.x*b.z,z:a.x*b.y-a.y*b.x});
-const unit=a=>{const n=Math.hypot(a.x,a.y,a.z);if(!Number.isFinite(n)||!n)throw Error('Invalid extrusion normal.');return mul(a,1/n);};
+const unit=(a,message='Invalid extrusion normal.')=>{const n=Math.hypot(a.x,a.y,a.z);if(!Number.isFinite(n)||!n)throw Error(message);return mul(a,1/n);};
 const xy=a=>{if(a.z!==0)throw Error('Non-XY annotation.');return{x:a.x,y:a.y};};
 const angle=a=>a*180/Math.PI;
 const radians=a=>a*Math.PI/180;
@@ -1627,6 +1627,8 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
   const legacySequences=layoutRecords.length?legacyPaperPolylineSequences(records,sectionStarts,layoutRecords):new Map();
   const isModelViewportId=id=>Number.isSafeInteger(id)&&id>1;
   const clipTargets=dwgMetadata===null&&layoutRecords.length?viewportClipTargets(records):new Map();
+  const acceptedViewportIds=new Set();
+  let viewportLayers=[],hasUsableLayout=false;
   let activePaperSource,activePaperId,activeModelViewportId;
   const tileMode=header.$TILEMODE?.filter(([code])=>code!==999);
   const explicitTileMode=dwgMetadata===null&&!duplicateHeaderNames.has('$TILEMODE')&&
@@ -1674,6 +1676,7 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
       decodeRecords(recordsForSheet,paperContext);
     };
     if(!hasClips)decodePaper();
+    let retainForReplacement=false;
     for(const viewport of viewports){
       const sourceViewportId=num(viewport,69,1);
       if(sourceViewportId===1){warn('overall-paper-viewport','The overall paper navigation viewport is represented by the layout itself and written as one overall viewport on export.');continue;}
@@ -1682,9 +1685,16 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
         continue;
       }
       if(layout.viewports.length>=16)throw Error('Imported layout exceeds 16 model viewports.');
+      const canReplace=dwgMetadata===null&&isModelViewportId(sourceViewportId);
       try{
-        const center=xyz(viewport),w=num(viewport,40)*paperFactor,h=num(viewport,41)*paperFactor,viewHeight=num(viewport,45);
-        const normal=unit({x:num(viewport,16,0),y:num(viewport,26,0),z:num(viewport,36,1)});
+        const readSize=(code,name)=>{
+          const value=canReplace?Number(first(viewport,code)):num(viewport,code);
+          if(canReplace&&(!Number.isFinite(value)||value<=0))throw Error(name+' (DXF group '+code+') must be positive and finite.');
+          return value;
+        };
+        const center=xyz(viewport),w=readSize(40,'Paper-space width')*paperFactor,h=readSize(41,'Paper-space height')*paperFactor,viewHeight=readSize(45,'Model-space view height');
+        const normal=unit({x:num(viewport,16,0),y:num(viewport,26,0),z:num(viewport,36,1)},
+          canReplace?'View direction (DXF groups 16, 26 and 36) must be finite and nonzero.':undefined);
         const yaw=angle(Math.atan2(normal.y,normal.x)),pitch=angle(Math.asin(normal.z)),roll=num(viewport,51,0);
         const cy=Math.cos(radians(yaw)),sy=Math.sin(radians(yaw)),cp=Math.cos(radians(pitch)),sp=Math.sin(radians(pitch)),cr=Math.cos(radians(roll)),sr=Math.sin(radians(roll));
         const right={x:-sy*cr-cy*sp*sr,y:cy*cr-sy*sp*sr,z:cp*sr};
@@ -1696,6 +1706,8 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
         const units=({0:'unitless',1:'in',2:'ft',4:'mm',5:'cm',6:'m'})[Number(hv('$INSUNITS'))]??'unitless';
         const scaleDenominator=modelUnitMillimeters({units})*viewHeight/h;
         const frame={x:center.x*paperFactor-w/2,y:center.y*paperFactor-h/2,width:w,height:h},frozenLayers=viewport.groups.filter(([c])=>c===331).map(([,handle])=>records.find(r=>r.type==='LAYER'&&first(r,5)===handle)).filter(Boolean).map(r=>safeName(first(r,2),'0')),view={id:`viewport-${first(viewport,5,`${layout.id}-${layout.viewports.length+1}`)}`,frame,modelCenter,scaleDenominator,locked:!!(num(viewport,90,0)&16384),frozenLayers,layer:ensureLayer(safeName(first(viewport,8,'0'),'0')),workspace:top?'2d':'3d',camera3d:{yaw:top?-90:yaw,pitch:top?90:pitch,roll,mode:top?'top':'custom',projection:'orthographic'},plotBorder:false};
+        let consumedClip;
+        const viewportWarnings=[];
         if(clipTargets.has(viewport)){
           const target=clipTargets.get(viewport);
           const boundary=!sharedLayoutOwner&&isModelViewportId(sourceViewportId)&&paperRecords.includes(target)
@@ -1707,24 +1719,44 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
             const layerStyle=layers.get(clipLayer),plots=layerStyle.plot!==false;
             const hasPattern=dxfLinetype||(!linetype&&layerStyle.dxfLinetype)||entityLinetypeScale(target)!==undefined;
             if(!plots||clipLayer===view.layer&&!hasPattern){
-              consumedClips.add(target);
-              for(const warning of outlineWarnings)warn(...warning);
+              consumedClip=target;
+              viewportWarnings.push(...outlineWarnings);
               if(plots)Object.assign(view,{plotBorder:true,color,colorSource,lineweight,linetype});
-            }else warn('viewport-clip-outline','The viewport clip was restored and its plotted outline was retained as paper geometry.');
-          }else warn('viewport-clip','A viewport clipping boundary could not be restored. The viewport uses its rectangular frame. Any available outline follows ordinary paper import.');
+            }else viewportWarnings.push(['viewport-clip-outline','The viewport clip was restored and its plotted outline was retained as paper geometry.']);
+          }else viewportWarnings.push(['viewport-clip','A viewport clipping boundary could not be restored. The viewport uses its rectangular frame. Any available outline follows ordinary paper import.']);
         }
+        if(canReplace){
+          if(viewportLayers.length!==layers.size)viewportLayers=[...layers.values()];
+          normalizePaperViewport(view,layout.paper,viewportLayers,normalizeCamera3D);
+          if(acceptedViewportIds.has(view.id))throw Error('Viewport handle (DXF group 5) duplicates another viewport.');
+          acceptedViewportIds.add(view.id);
+        }
+        // The clip remains ordinary paper content until its viewport is accepted.
+        if(consumedClip)consumedClips.add(consumedClip);
+        for(const warning of viewportWarnings)warn(...warning);
         layout.viewports.push(view);
         if(viewport===activeViewport&&isModelViewportId(sourceViewportId))activeModelViewportId=view.id;
-      }catch(error){skip('VIEWPORT',`A paper viewport could not be represented: ${error.message}`);}
+      }catch(error){
+        if(!canReplace){
+          skip('VIEWPORT','A paper viewport could not be represented: '+error.message);
+          continue;
+        }
+        retainForReplacement=true;
+        skip('VIEWPORT');
+        warn('viewport-replacement:'+layout.id+':'+error.message,
+          'Skipped a viewport on '+layout.name+'. '+error.message+' Correct the parameter in the source DXF or create a replacement on the sheet.');
+      }
     }
     if(hasClips)decodePaper();
     currentPaperLayout=null;
-    if(paperRecords.length||layout.viewports.length){
+    const layoutHasContent=paperRecords.length>0||layout.viewports.length>0;
+    hasUsableLayout ||= layoutHasContent;
+    if(layoutHasContent||retainForReplacement){
       layouts.push(layout);
       if(sourceLayout===activePaperSource)activePaperId=layout.id;
     }
   }
-  if(!entities.length&&!layouts.length){
+  if(!entities.length&&!hasUsableLayout){
     throw Object.assign(Error('The file has no supported model-space drawing geometry or paper layout content.'),{
       code:'DXF_NO_EDITABLE_CONTENT',
     });
