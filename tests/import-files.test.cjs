@@ -24,6 +24,37 @@ async function main(){
   await check('normalized JSON output size is bounded before document validation or adoption',async()=>{const count=state.validationCalls;await assert.rejects(()=>make({limits:{...LIMITS,drawing:32},parseDXF:async()=>({text:documentJSON,report:{importedEntities:1}})}).importDrawing(dxf),/25 MiB/);assert.equal(state.validationCalls,count);await clean();});
   await check('invalid normalized 3D geometry rejects after conversion without altering the source',async()=>{const corrupt=JSON.parse(documentJSON);corrupt.entities[0].faces[0][0]=999;await assert.rejects(()=>make({parseDXF:async()=>({text:JSON.stringify(corrupt),report:{importedEntities:1}})}).importDrawing(dwg));await clean();});
   await check('unsupported-only imports reject explicit zero-supported documents instead of a blank success',async()=>{await assert.rejects(()=>make({parseDXF:async()=>({text:createEditor().serialize(),report:{importedEntities:0,unsupportedByType:{SOLID:1}}})}).importDrawing(dxf),/no supported objects/);await clean();});
+  await check('zero-entity admission requires a validated direct DXF model viewport',async()=>{
+    const viewportEditor=createEditor({settings:{units:'mm'}});
+    const sheet=viewportEditor.addLayout('Synthetic viewport sheet');
+    assert.equal(sheet.ok,true);
+    const emptySheet=viewportEditor.serialize();
+    const added=viewportEditor.addViewport(sheet.layoutId,{x:50,y:55,width:120,height:60},
+      {modelCenter:{x:600,y:400,z:0},scaleDenominator:20,locked:true});
+    assert.equal(added.ok,true);
+    assert.equal(viewportEditor.getModelEntities().length,0);
+    assert.equal(viewportEditor.getPaperEntities(sheet.layoutId).length,0);
+    const text=viewportEditor.serialize(),originalDXF=hash(await fs.readFile(dxf));
+    const parse=(projection,report)=>async()=>({text:projection,report});
+    const validReport={importedEntities:0,paperLayouts:[{entities:0,viewports:1}]};
+    const calls=state.calls.length,validations=state.validationCalls;
+    const accepted=await make({parseDXF:parse(text,{importedEntities:0})}).importDrawing(dxf);
+    assert.equal(accepted.text,text);
+    assert.equal(accepted.importInfo.importedEntities,0);
+    assert.equal(accepted.importInfo.sourceFormat,'DXF');
+    assert.equal(accepted.importInfo.converted,false);
+    assert.equal(state.calls.length,calls);
+    assert.equal(state.validationCalls,validations+1);
+    await assert.rejects(()=>make({parseDXF:parse(emptySheet,validReport)}).importDrawing(dxf),/no supported objects/);
+    const malformed=JSON.parse(text);
+    malformed.layouts[0].viewports[0].frame.width=-120;
+    await assert.rejects(()=>make({parseDXF:parse(JSON.stringify(malformed),validReport)}).importDrawing(dxf),/Viewport frame/);
+    await assert.rejects(()=>make({parseDXF:parse(text,{...validReport,importedEntities:-1})}).importDrawing(dxf),/no supported objects/);
+    await assert.rejects(()=>make({parseDXF:parse(text,validReport)}).importDrawing(dwg),/no supported objects/);
+    assert.equal(state.calls.length,calls+1);
+    assert.equal(hash(await fs.readFile(dxf)),originalDXF);
+    await clean();
+  });
   await check('unsupported extensions/relative paths and malformed parser responses reject safely',async()=>{await assert.rejects(()=>make().importDrawing('relative.dwg'),/absolute/);await assert.rejects(()=>make().importDrawing(path.join(directory,'untrusted.exe')),/DWG or DXF/);await assert.rejects(()=>make({parseDXF:async()=>({text:{},report:{importedEntities:1}})}).importDrawing(dxf),/valid document/);await clean();});
   await check('converter startup failure removes the private copy and preserves original bytes',async()=>{await assert.rejects(()=>make({spawn:()=>{throw Error('Owned spawn failure.');}}).importDrawing(dwg),/could not start/);await clean();});
   await check('successful-exit warnings remain visible instead of claiming complete DWG decoding',async()=>{const result=await make({spawn:stubSpawn(async(child,args)=>{child.stderr.write('WARNING: Owned unsupported diagnostic.\n');await writeOutput(child,args);})}).importDrawing(dwg);assert.equal(result.importInfo.converterWarningCount,1);assert.ok(result.importInfo.warnings.includes('WARNING: Owned unsupported diagnostic.'));await clean();});

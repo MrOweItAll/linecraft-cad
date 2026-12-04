@@ -307,22 +307,49 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
   // Paper geometry is owned by its persisted block record, including inactive
   // layouts stored in BLOCKS. Do not relocate it to Model or invent geometry.
   const layoutRecords=records.filter(r=>r.type==='LAYOUT').map(record=>{const split=record.groups.findIndex(([c,v])=>c===100&&v==='AcDbLayout'),plot={...record,groups:record.groups.slice(0,split)},layout={...record,groups:record.groups.slice(split+1)};return{record,plot,layout,name:first(layout,1,''),owner:layout.groups.filter(([c])=>c===330).at(-1)?.[1],order:num(layout,71,0)};}).filter(r=>r.name&&r.name!=='Model').sort((a,b)=>a.order-b.order);
+  const isModelViewportId=id=>Number.isSafeInteger(id)&&id>1;
   for(const sourceLayout of layoutRecords){
-    const owned=records.filter(r=>['ENTITIES','BLOCKS'].includes(r.section)&&!['BLOCK','ENDBLK','VERTEX','SEQEND'].includes(r.type)&&(first(r,330)===sourceLayout.owner||first(r,410)===sourceLayout.name));
-    if(!owned.some(r=>r.type!=='VIEWPORT'))continue;if(layouts.length>=32)throw Error('Imported drawing exceeds 32 paper layouts.');
+    const owned=records.filter(r=>['ENTITIES','BLOCKS'].includes(r.section)&&!['BLOCK','ENDBLK','VERTEX','SEQEND'].includes(r.type)&&
+      ((sourceLayout.owner&&first(r,330)===sourceLayout.owner)||first(r,410)===sourceLayout.name));
+    const paperRecords=owned.filter(r=>r.type!=='VIEWPORT'),viewports=owned.filter(r=>r.type==='VIEWPORT');
+    // The overall navigation viewport alone does not supply a model view.
+    if(!paperRecords.length&&!viewports.some(viewport=>isModelViewportId(num(viewport,69,1))))continue;
+    if(layouts.length>=32)throw Error('Imported drawing exceeds 32 paper layouts.');
     const inch=num(sourceLayout.plot,72,1)===0,paperFactor=inch?25.4:1,sourceWidth=num(sourceLayout.plot,44,420),sourceHeight=num(sourceLayout.plot,45,297),media=first(sourceLayout.plot,4,''),canonical=/ARCH_D_\(36\.00_x_24\.00_Inches\)/i.test(media)&&Math.abs(sourceWidth-914.4)<.001&&Math.abs(sourceHeight-609.6)<.001;
-    const width=canonical?914.4:sourceWidth,height=canonical?609.6:sourceHeight,marginsMm={left:num(sourceLayout.plot,40,0),bottom:num(sourceLayout.plot,41,0),right:num(sourceLayout.plot,42,0),top:num(sourceLayout.plot,43,0)},originMm={x:num(sourceLayout.plot,46,0),y:num(sourceLayout.plot,47,0)},layout={id:`layout${layouts.length+1}`,name:safeName(sourceLayout.name,`Imported sheet ${layouts.length+1}`),paper:{size:'Custom',orientation:width>=height?'landscape':'portrait',widthMm:width,heightMm:height},entities:[],viewports:[],plotSettings:{marginsMm,originMm,renderOffsetMm:{x:marginsMm.left+originMm.x,y:marginsMm.bottom+originMm.y},sourcePaperUnits:inch?'in':'mm',sourceMediaMm:{width:sourceWidth,height:sourceHeight},deviceName:first(sourceLayout.plot,2,''),mediaName:media}};layouts.push(layout);currentPaperLayout=layout;
-    decodeRecords(owned.filter(r=>r.type!=='VIEWPORT'),{transform:p=>mul(p,paperFactor),layer:null,color:null});
-    for(const viewport of owned.filter(r=>r.type==='VIEWPORT')){
-      if(num(viewport,69,1)===1){warn('overall-paper-viewport','The overall paper navigation viewport is represented by the layout itself and written as one overall viewport on export.');continue;}
+    const width=canonical?914.4:sourceWidth,height=canonical?609.6:sourceHeight,marginsMm={left:num(sourceLayout.plot,40,0),bottom:num(sourceLayout.plot,41,0),right:num(sourceLayout.plot,42,0),top:num(sourceLayout.plot,43,0)},originMm={x:num(sourceLayout.plot,46,0),y:num(sourceLayout.plot,47,0)},layout={id:`layout${layouts.length+1}`,name:safeName(sourceLayout.name,`Imported sheet ${layouts.length+1}`),paper:{size:'Custom',orientation:width>=height?'landscape':'portrait',widthMm:width,heightMm:height},entities:[],viewports:[],plotSettings:{marginsMm,originMm,renderOffsetMm:{x:marginsMm.left+originMm.x,y:marginsMm.bottom+originMm.y},sourcePaperUnits:inch?'in':'mm',sourceMediaMm:{width:sourceWidth,height:sourceHeight},deviceName:first(sourceLayout.plot,2,''),mediaName:media}};currentPaperLayout=layout;
+    decodeRecords(paperRecords,{transform:p=>mul(p,paperFactor),layer:null,color:null});
+    for(const viewport of viewports){
+      const sourceViewportId=num(viewport,69,1);
+      if(sourceViewportId===1){warn('overall-paper-viewport','The overall paper navigation viewport is represented by the layout itself and written as one overall viewport on export.');continue;}
+      if(!paperRecords.length&&!isModelViewportId(sourceViewportId)){
+        skip('VIEWPORT','A paper viewport without a valid model viewport ID was skipped.');
+        continue;
+      }
       if(layout.viewports.length>=16)throw Error('Imported layout exceeds 16 model viewports.');
-      try{const center=xyz(viewport),w=num(viewport,40)*paperFactor,h=num(viewport,41)*paperFactor,viewHeight=num(viewport,45),normal=unit({x:num(viewport,16,0),y:num(viewport,26,0),z:num(viewport,36,1)}),yaw=angle(Math.atan2(normal.y,normal.x)),pitch=angle(Math.asin(normal.z)),roll=num(viewport,51,0),cy=Math.cos(radians(yaw)),sy=Math.sin(radians(yaw)),cp=Math.cos(radians(pitch)),sp=Math.sin(radians(pitch)),cr=Math.cos(radians(roll)),sr=Math.sin(radians(roll)),right={x:-sy*cr-cy*sp*sr,y:cy*cr-sy*sp*sr,z:cp*sr},up={x:-cy*sp*cr+sy*sr,y:-sy*sp*cr-cy*sr,z:cp*cr},target={x:num(viewport,17,0),y:num(viewport,27,0),z:num(viewport,37,0)},modelCenter=add(target,add(mul(right,num(viewport,12,0)),mul(up,num(viewport,22,0)))),units=({0:'unitless',1:'in',2:'ft',4:'mm',5:'cm',6:'m'})[Number(hv('$INSUNITS'))]??'unitless',scaleDenominator=modelUnitMillimeters({units})*viewHeight/h,top=Math.abs(normal.x)<1e-12&&Math.abs(normal.y)<1e-12&&normal.z>0&&roll===0;
+      try{
+        const center=xyz(viewport),w=num(viewport,40)*paperFactor,h=num(viewport,41)*paperFactor,viewHeight=num(viewport,45);
+        const normal=unit({x:num(viewport,16,0),y:num(viewport,26,0),z:num(viewport,36,1)});
+        const yaw=angle(Math.atan2(normal.y,normal.x)),pitch=angle(Math.asin(normal.z)),roll=num(viewport,51,0);
+        const cy=Math.cos(radians(yaw)),sy=Math.sin(radians(yaw)),cp=Math.cos(radians(pitch)),sp=Math.sin(radians(pitch)),cr=Math.cos(radians(roll)),sr=Math.sin(radians(roll));
+        const right={x:-sy*cr-cy*sp*sr,y:cy*cr-sy*sp*sr,z:cp*sr};
+        const up={x:-cy*sp*cr+sy*sr,y:-sy*sp*cr-cy*sr,z:cp*cr};
+        const target={x:num(viewport,17,0),y:num(viewport,27,0),z:num(viewport,37,0)};
+        const viewCenter={x:num(viewport,12,0),y:num(viewport,22,0),z:0};
+        const top=Math.abs(normal.x)<1e-12&&Math.abs(normal.y)<1e-12&&normal.z>0&&roll===0;
+        const modelCenter=add(target,top?viewCenter:add(mul(right,viewCenter.x),mul(up,viewCenter.y)));
+        const units=({0:'unitless',1:'in',2:'ft',4:'mm',5:'cm',6:'m'})[Number(hv('$INSUNITS'))]??'unitless';
+        const scaleDenominator=modelUnitMillimeters({units})*viewHeight/h;
         const frame={x:center.x*paperFactor-w/2,y:center.y*paperFactor-h/2,width:w,height:h},frozenLayers=viewport.groups.filter(([c])=>c===331).map(([,handle])=>records.find(r=>r.type==='LAYER'&&first(r,5)===handle)).filter(Boolean).map(r=>safeName(first(r,2),'0')),view={id:`viewport-${first(viewport,5,`${layout.id}-${layout.viewports.length+1}`)}`,frame,modelCenter,scaleDenominator,locked:!!(num(viewport,90,0)&16384),frozenLayers,layer:ensureLayer(safeName(first(viewport,8,'0'),'0')),workspace:top?'2d':'3d',camera3d:{yaw:top?-90:yaw,pitch:top?90:pitch,roll,mode:top?'top':'custom',projection:'orthographic'},plotBorder:false};layout.viewports.push(view);
       }catch(error){skip('VIEWPORT',`A paper viewport could not be represented: ${error.message}`);}
     }
     currentPaperLayout=null;
+    if(paperRecords.length||layout.viewports.length)layouts.push(layout);
   }
-  if(!entities.length&&!layouts.length)throw Error('The file has no supported model-space drawing geometry or paper layout content.');
+  if(!entities.length&&!layouts.length){
+    throw Object.assign(Error('The file has no supported model-space drawing geometry or paper layout content.'),{
+      code:'DXF_NO_EDITABLE_CONTENT',
+    });
+  }
   const units=({0:'unitless',1:'in',2:'ft',4:'mm',5:'cm',6:'m'})[Number(hv('$INSUNITS'))]??'unitless',rawPrecision=Number(hv('$LUPREC')??4),currentLayer=safeName(hv('$CLAYER'),'0');ensureLayer(currentLayer);
   const linearCode=Number(hv('$LUNITS')??2),angularCode=Number(hv('$AUNITS')??0),rawAngularPrecision=Number(hv('$AUPREC')??([1,4].includes(angularCode)?0:4)),precision=Number.isInteger(rawPrecision)&&rawPrecision>=0&&rawPrecision<=8?rawPrecision:4;
   const linearFormat=({2:'decimal',3:'engineering',4:'architectural'})[linearCode]??'decimal',angularFormat=({0:'decimal-degrees',1:'dms',3:'radians',4:'dms'})[angularCode]??'decimal-degrees';
@@ -335,6 +362,11 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
   const document={format:'Linecraft/1',entities,layers:[...layers.values()],currentLayer,textStyles:[...styles.values()],dimStyles:[...dimStyles.values()],settings:unitSettings,workspace:entities.some(entity=>['MESH','POLY3D','CIRCLE3D','ARC3D'].includes(entity.type))?'3d':'2d',...(layouts.length?{layouts,activeSpace:'paper',activeLayoutId:layouts[0].id}:{}),...(imageResources.length?{imageResources,rasterSettings:{frame:num(records.find(record=>record.type==='RASTERVARIABLES')??{groups:[]},70,1)}}:{})};
   const editor=createEditor(),accepted=editor.importJSON(JSON.stringify(document));if(!accepted.ok)throw Error(`Imported geometry did not pass document validation: ${accepted.message}`);
   const text=editor.serialize();if(new TextEncoder().encode(text).length>25*1024*1024)throw Error('Normalized drawing exceeds the 25MiB document limit.');
-  const report={sourceFormat:'DXF',sourceName:String(sourceName).slice(0,1024),modelSourceEntities:modelRecords.filter(record=>!['VERTEX','SEQEND'].includes(record.type)).length,importedEntities:editor.state.entities.length,unsupportedByType:Object.fromEntries(unsupported),unsupportedEntities:[...unsupported.values()].reduce((sum,n)=>sum+n,0),warnings:[...warnings.values()],modelSpaceOnly:!layouts.length,paperLayouts:layouts.map(l=>({id:l.id,name:l.name,entities:editor.state.entities.filter(e=>e.layoutId===l.id).length,viewports:l.viewports.length,paper:l.paper,plotSettings:l.plotSettings})),sourceLayerStatesFromDWG:dwgMetadata!==null,sourceAssociationAdopted:false,originalFileWritten:false,scope:'Supported model and owned paper primitives with bounded ordinary block expansion, editable rich MTEXT and linked raster resources. Unsupported objects, missing image/font resources and rich-text layout limitations are reported; proprietary solids, xrefs and unrestricted native compatibility are not claimed.'};
+  const paperLayouts=editor.state.layouts.map(layout=>({
+    id:layout.id,name:layout.name,
+    entities:editor.state.entities.filter(entity=>entity.layoutId===layout.id).length,
+    viewports:layout.viewports.length,paper:layout.paper,plotSettings:layout.plotSettings,
+  }));
+  const report={sourceFormat:'DXF',sourceName:String(sourceName).slice(0,1024),modelSourceEntities:modelRecords.filter(record=>!['VERTEX','SEQEND'].includes(record.type)).length,importedEntities:editor.state.entities.length,unsupportedByType:Object.fromEntries(unsupported),unsupportedEntities:[...unsupported.values()].reduce((sum,n)=>sum+n,0),warnings:[...warnings.values()],modelSpaceOnly:!paperLayouts.length,paperLayouts,sourceLayerStatesFromDWG:dwgMetadata!==null,sourceAssociationAdopted:false,originalFileWritten:false,scope:'Supported model and owned paper primitives with bounded ordinary block expansion, editable rich MTEXT and linked raster resources. Unsupported objects, missing image/font resources and rich-text layout limitations are reported; proprietary solids, xrefs and unrestricted native compatibility are not claimed.'};
   return{text,report};
 }

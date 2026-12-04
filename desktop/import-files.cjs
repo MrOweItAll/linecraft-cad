@@ -71,7 +71,14 @@ function createDrawingImporter({converterPath,converterArguments,parseDXF,parseD
       if(Buffer.byteLength(parsed.text,'utf8')>limits.drawing)throw new Error('Imported document exceeds the 25 MiB drawing size limit.');
       await validateDrawing(parsed.text);
       const summary=parsed.report;
-      if(!summary||!Number.isInteger(summary.importedEntities)||summary.importedEntities<=0)throw new Error('This drawing contains no supported objects.');
+      if(!summary||!Number.isInteger(summary.importedEntities)||summary.importedEntities<0)throw new Error('This drawing contains no supported objects.');
+      if(summary.importedEntities===0){
+        // A direct DXF can contain a model viewport in a validated paper layout without any drawing entities.
+        const layouts=extension==='.dxf'?JSON.parse(parsed.text)?.layouts:null;
+        if(!Array.isArray(layouts)||!layouts.some(layout=>Array.isArray(layout?.viewports)&&layout.viewports.length>0)){
+          throw new Error('This drawing contains no supported objects.');
+        }
+      }
       return {text:parsed.text,importInfo:{...summary,warnings:[...(Array.isArray(summary.warnings)?summary.warnings:[]),...conversion.warnings],converterWarningCount:conversion.warningCount,sourceFormat:extension.slice(1).toUpperCase(),converted:extension==='.dwg'}};
     }finally{if(temporary)await safelyRemove(temporary,realTemporary);}
   }

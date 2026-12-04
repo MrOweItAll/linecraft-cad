@@ -20,8 +20,8 @@
     },
     {
       "file": "app.mjs",
-      "sha256": "cb3fb38b1b577f1de2297a14b475b61e2e4dbdd44b1f347fe73b0aa7ccb1a76d",
-      "bytes": 553301
+      "sha256": "74ddf0af174c7d673968006728c17a2778cf565775aa3549ef8e58002f844e4d",
+      "bytes": 553930
     },
     {
       "file": "architecture/alternative-report.mjs",
@@ -190,13 +190,13 @@
     },
     {
       "file": "desktop/import-files.cjs",
-      "sha256": "864499054c083f5332e1fe50437a529b5b009163f9c9c7ec543d6210117c94d3",
-      "bytes": 7738
+      "sha256": "b3fe277b88b122bc3c4732bbb55355a56cdc09022ed10090262818805beb6664",
+      "bytes": 8181
     },
     {
       "file": "desktop/main.cjs",
-      "sha256": "fc4e12b6831a5e9feb4e91b4cd7c8d167e7290315dd38ce5963efe0e56e13fcf",
-      "bytes": 44049
+      "sha256": "a26d803ecdfb3935a7596a8c5f1a3d76f246f2432d69f299cee78939ff243276",
+      "bytes": 44412
     },
     {
       "file": "desktop/open-files.cjs",
@@ -230,8 +230,8 @@
     },
     {
       "file": "dwg-import.mjs",
-      "sha256": "db44bcabf1b0825f0f132f2dd81afa1b2ee60aed8ec76916e6ffe43d1b36263f",
-      "bytes": 45105
+      "sha256": "3f6b15dab5f0f97819556045a53692564e9c6bac66f93cd62e5761baaa5253cd",
+      "bytes": 46083
     },
     {
       "file": "favicon.svg",

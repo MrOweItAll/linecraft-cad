@@ -411,8 +411,16 @@ function registerIPC() {
       });
       if (chosen.canceled || !chosen.filePaths[0]) return canceled();
       const destination = path.resolve(chosen.filePaths[0]);
-      if(['.dwg','.dxf'].includes(path.extname(destination).toLowerCase())){
-        const imported=await importExchangeDrawing(destination);
+      const extension=path.extname(destination).toLowerCase();
+      if(['.dwg','.dxf'].includes(extension)){
+        let imported;
+        try{imported=await importExchangeDrawing(destination);}
+        catch(error){
+          if(extension==='.dxf'&&error?.code==='DXF_NO_EDITABLE_CONTENT'){
+            return failure('This DXF contains no supported drawing geometry or model viewports. Your current drawing is still open. Choose another drawing.');
+          }
+          throw error;
+        }
         // Import is complete and validated before changing any private association.
         // A source DWG/DXF is never an eligible native Save destination.
         drawingPath=null;importSaveName=`${path.parse(destination).name}.linecraft`;discardAuthorization=null;

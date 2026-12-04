@@ -1,11 +1,132 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 import {importDXF,decodeCADText,readDWGMetadata} from '../dwg-import.mjs';
 import {createEditor,formatDimension,spatialCurvePoint,spatialCurveBounds} from '../core.mjs';
 const record=(type,...groups)=>[0,type,...groups.flat()];
 const file=(entities,tables=[],blocks=[],ending='\n')=>[0,'SECTION',2,'TABLES',...tables,0,'ENDSEC',0,'SECTION',2,'BLOCKS',...blocks,0,'ENDSEC',0,'SECTION',2,'ENTITIES',...entities,0,'ENDSEC',0,'EOF'].join(ending)+ending;
 const load=source=>{const r=importDXF(source);return{...r,document:JSON.parse(r.text)};};
 const line=(a,b,layer='0')=>record('LINE',[8,layer],[10,a[0]],[20,a[1]],[30,a[2]??0],[11,b[0]],[21,b[1]],[31,b[2]??0]);
+
+const paperSheet = 'Synthetic view sheet';
+const paperOwner = '30';
+function paperDrawing(entities) {
+ const layout = record('LAYOUT',[100,'AcDbPlotSettings'],[44,297],[45,210],[72,1],
+  [100,'AcDbLayout'],[1,paperSheet],[71,1],[330,paperOwner]);
+ return [0,'SECTION',2,'HEADER',9,'$INSUNITS',70,4,0,'ENDSEC',
+  0,'SECTION',2,'ENTITIES',...entities,0,'ENDSEC',
+  0,'SECTION',2,'OBJECTS',...layout,0,'ENDSEC',0,'EOF',''].join('\n');
+}
+
+function paperViewport(id,{status,direction=[0,0,1]}={}) {
+ return record('VIEWPORT',[5,String(40+id)],[330,paperOwner],[67,1],[410,paperSheet],
+  [10,110],[20,85],[30,0],[40,120],[41,60],...(status===undefined?[]:[[68,status]]),[69,id],
+  [12,600],[22,400],[16,direction[0]],[26,direction[1]],[36,direction[2]],[17,100],[27,200],[37,5],
+  [45,1200],[51,0],[90,16384]);
+}
+
+test('detached DXF import retains a paper layout containing only a model viewport', () => {
+ const {document,report} = load(paperDrawing([...paperViewport(1),...paperViewport(3)]));
+ assert.equal(report.importedEntities,0);
+ assert.equal(report.modelSourceEntities,0);
+ assert.equal(document.activeSpace,'paper');
+ const layout = document.layouts.find(item => item.name === paperSheet);
+ assert.ok(layout);
+ assert.equal(layout.entities.length,0);
+ assert.deepEqual([layout.paper.widthMm,layout.paper.heightMm],[297,210]);
+ assert.equal(layout.viewports.length,1);
+ const [viewport] = layout.viewports;
+ assert.deepEqual(viewport.frame,{x:50,y:55,width:120,height:60});
+ assert.equal(viewport.scaleDenominator,20);
+ assert.equal(viewport.locked,true);
+ assert.equal(report.paperLayouts[0].viewports,1);
+});
+
+test('unrotated top viewport applies its display center in world XY about the target', () => {
+ const paperLine = record('LINE',[330,paperOwner],[67,1],[410,paperSheet],
+  [10,10],[20,20],[11,35],[21,20]);
+ const {document,report} = load(paperDrawing([...paperViewport(1),...paperViewport(3),...paperLine]));
+ const layout = document.layouts.find(item => item.name === paperSheet);
+ assert.equal(layout.entities.length,1);
+ assert.equal(report.modelSourceEntities,0);
+ assert.equal(layout.viewports.length,1);
+ assert.deepEqual(layout.viewports[0].modelCenter,{x:700,y:600,z:5});
+ assert.equal(layout.viewports[0].workspace,'2d');
+});
+
+test('overall navigation alone supplies no editable paper view', () => {
+ assert.throws(() => load(paperDrawing(paperViewport(1))),{code:'DXF_NO_EDITABLE_CONTENT'});
+ const {report} = load(paperDrawing([...paperViewport(1),...line([0,0],[10,0])]));
+ assert.equal(report.importedEntities,1);
+ assert.equal(report.modelSourceEntities,1);
+ assert.deepEqual(report.paperLayouts,[]);
+});
+
+test('only eligible model viewport IDs can supply viewport-only paper content', () => {
+ const navigation=paperViewport(1),disabled=paperViewport(0,{status:0});
+ const malformed=paperViewport(3,{direction:[0,0,0]});
+ for(const candidates of [disabled,malformed,[...malformed,...disabled]]){
+  assert.throws(()=>load(paperDrawing([...navigation,...candidates])),{code:'DXF_NO_EDITABLE_CONTENT'});
+ }
+ const {document,report}=load(paperDrawing([...navigation,...disabled,...paperViewport(4)]));
+ assert.equal(report.importedEntities,0);
+ assert.equal(report.paperLayouts[0].viewports,1);
+ assert.deepEqual(report.unsupportedByType,{VIEWPORT:1});
+ assert.deepEqual(document.layouts[0].viewports.map(viewport=>viewport.id),['viewport-44']);
+});
+
+test('empty DXF projection has a stable classification separate from invalid input', () => {
+ const elevated=record('MTEXT',[10,12],[20,7],[30,4],[40,2],[1,'Synthetic elevated MTEXT']);
+ const tilted=record('MTEXT',[10,12],[20,7],[40,2],[210,0],[220,1],[230,1],[1,'Synthetic tilted MTEXT']);
+ for(const text of [elevated,tilted]){
+  assert.throws(()=>load(file(text)),{
+   code:'DXF_NO_EDITABLE_CONTENT',
+   message:'The file has no supported model-space drawing geometry or paper layout content.',
+  });
+  const accepted=load(file([...text,...line([0,0],[10,0])]));
+  assert.equal(accepted.report.importedEntities,1);
+  assert.deepEqual(accepted.report.unsupportedByType,{MTEXT:1});
+ }
+ assert.throws(()=>load('0\nSECTION\n2\nENTITIES\n0'),error=>error.code!=='DXF_NO_EDITABLE_CONTENT');
+});
+
+test('ordinary import summary separates model entities, paper entities and model viewports', () => {
+ const source=readFileSync(new URL('../app.mjs',import.meta.url),'utf8');
+ const start=source.indexOf('function showImportReport(');
+ const end=source.indexOf('\nfunction setDocumentBusy(',start);
+ assert.ok(start>=0&&end>start);
+ const formatReport=info=>{
+  const node=()=>({children:[],textContent:'',
+   append(...items){this.children.push(...items);},replaceChildren(){this.children=[];}});
+  const box=node(),logs=[];
+  let opened=false;
+  runInNewContext(source.slice(start,end)+'\nshowImportReport(info);',{
+   info,document:{createElement:node},
+   $:id=>id==='import-report-content'?box:{showModal(){opened=true;}},
+   addLog:value=>logs.push(value),toast:value=>logs.push(value),
+  });
+  assert.equal(opened,true);
+  assert.equal(logs[0],box.children[0].textContent);
+  return {headline:box.children[0].textContent,layout:box.children[1].children[0].textContent};
+ };
+ const standalone=load(paperDrawing([...paperViewport(1),...paperViewport(3)])).report;
+ assert.deepEqual(formatReport(standalone),{
+  headline:'DXF import retained 0 model-space entities, 0 paper-space entities and 1 model viewport. Model space contained 0 source records.',
+  layout:paperSheet+' · 0 paper-space entities · 1 model viewport · 297 × 210 mm · source origin offset 0, 0 mm',
+ });
+ const paperLine=record('LINE',[330,paperOwner],[67,1],[410,paperSheet],
+  [10,10],[20,20],[11,35],[21,20]);
+ const mixed=load(paperDrawing([...paperViewport(1),...paperViewport(3),...paperViewport(4),
+  ...paperLine,...line([0,0],[10,0])])).report;
+ assert.equal(mixed.importedEntities,2);
+ assert.equal(mixed.paperLayouts[0].entities,1);
+ assert.equal(mixed.paperLayouts[0].viewports,2);
+ assert.deepEqual(formatReport(mixed),{
+  headline:'DXF import retained 1 model-space entity, 1 paper-space entity and 2 model viewports. Model space contained 1 source record.',
+  layout:paperSheet+' · 1 paper-space entity · 2 model viewports · 297 × 210 mm · source origin offset 0, 0 mm',
+ });
+});
 
 test('ordinary standalone negative-Z MTEXT preserves its world insertion and selected baseline', () => {
  const warning = warnings => warnings.find(row => row.message.includes('text-up direction reversed'))?.count ?? 0;
