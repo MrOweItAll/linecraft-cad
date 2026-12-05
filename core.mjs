@@ -1,5 +1,5 @@
 /* Linecraft geometry and command engine. Original implementation; no external dependencies. */
-import {validateEllipse,ellipsePoint,ellipseBoundsPoints,validateSpline,makeClampedKnots,splinePoint,splineBezierSegments,splineBoundsPoints,sampleCurve,boundaryPolygon,boundaryContains,hatchGeometry,filletLines,chamferLines} from './advanced-geometry.mjs';
+import {validateEllipse,ellipsePoint,ellipseBoundsPoints,ellipseContainsParameter,wrapEllipseParameter,validateSpline,makeClampedKnots,splinePoint,splineBezierSegments,splineBoundsPoints,sampleCurve,boundaryPolygon,boundaryContains,hatchGeometry,filletLines,chamferLines} from './advanced-geometry.mjs';
 import {parseLength,parseAngle,formatLength,formatAngle,formatArea,UNIT_PRESETS,UNIT_SETTINGS_DEFAULTS,normalizeUnitSettings,dxfUnitFormat} from './units.mjs';
 import {PAPER_SIZES,LINETYPES,modelUnitMillimeters,normalizePaper,normalizeLayouts,normalizePaperViewport,normalizePaperView,normalizeFrame,viewportModelToPaper,viewportPaperToModel,pointInViewport,isEntityVisible,viewportBoundaryPoints,viewportFrameFromPoints,normalizeViewportBoundary,viewportAsObject,compensateViewportResize,worldToScreen,screenToWorld,zoomAt,pan} from './paper-space.mjs';
 import {presetUCS,normalizeUCS,ucsFromThreePoints,constructionPlane,planeToWorld,worldToPlane,intersectPlaneRay,planeCamera,spatialCurvePoint,spatialAngleOnArc,spatialCurveBounds,validateSpatialCurve,sampleSpatialCurve,spatialCurveOCS,polylineInObjectPlane} from './drawing-plane.mjs';
@@ -23,7 +23,7 @@ export {PAPER_SIZES,LINETYPES,modelUnitMillimeters,viewportModelToPaper,viewport
 export {spatialCurvePoint,spatialCurveBounds,validateSpatialCurve,sampleSpatialCurve};
 export {parseLength,parseAngle,formatLength,formatAngle,formatArea,UNIT_PRESETS,dxfUnitFormat};
 export {VIEWPORT_SCALE_GROUPS,VIEWPORT_SCALES,MIN_VIEWPORT_SCALE_DENOMINATOR,MAX_VIEWPORT_SCALE_DENOMINATOR,getViewportScale,parseViewportScale,matchViewportScale,formatViewportScale,parseViewportZoomFactor} from './viewport-scales.mjs';
-export {ellipsePoint,splinePoint,splineBezierSegments,sampleCurve,hatchGeometry,filletLines,chamferLines};
+export {ellipsePoint,ellipseBoundsPoints,splinePoint,splineBezierSegments,sampleCurve,hatchGeometry,filletLines,chamferLines};
 export const ADVANCED_COMMANDS=Object.freeze(['HATCH','DIMANGULAR','BLOCK','INSERT','ARRAYRECT','FILLET','CHAMFER','ELLIPSE','SPLINE','STRETCH','PEDIT']);
 const NUMBER = '[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?';
 const CARTESIAN = new RegExp(`^(${NUMBER})\\s*,\\s*(${NUMBER})(?:\\s*,\\s*(${NUMBER}))?$`);
@@ -862,7 +862,14 @@ export function mirrorEntity(entity, rawFirst, rawSecond,document={}) {
   const cosine=ux*ux-uy*uy,sine=2*ux*uy;
   const source=clone(entity),reflectAngle=angle=>{const[x,y]=angleBasis(angle);return Math.atan2(x*sine-y*cosine,x*cosine+y*sine)*180/Math.PI;};
   if(entity.type==='INSERT')throw new Error('MIRROR of INSERT requires a reflected block scale and is outside the supported positive-scale block workflow.');
-  const reflectMetadata=shape=>{if(shape.type==='ELLIPSE')shape.major=point({x:shape.major.x*cosine+shape.major.y*sine,y:shape.major.x*sine-shape.major.y*cosine});if(shape.type==='HATCH'){shape.angle=reflectAngle(shape.angle);reflectMetadata(shape.boundary);}};reflectMetadata(source);
+  const reflectMetadata=shape=>{
+    if(shape.type==='ELLIPSE'){
+      shape.major=point({x:shape.major.x*cosine+shape.major.y*sine,y:shape.major.x*sine-shape.major.y*cosine});
+      if(shape.sweepParam!==undefined)shape.startParam=wrapEllipseParameter(-shape.startParam-shape.sweepParam);
+    }
+    if(shape.type==='HATCH'){shape.angle=reflectAngle(shape.angle);reflectMetadata(shape.boundary);}
+  };
+  reflectMetadata(source);
   if(TEXT_TYPES.has(entity.type))source.rotation=reflectAngle(entity.rotation);
   if(entity.type==='DIMENSION'&&entity.kind==='linear')source.axisAngle=reflectAngle(entity.axisAngle);
   if(entity.type==='DIMENSION'&&entity.obliqueAngle!==undefined)source.obliqueAngle=-entity.obliqueAngle;
@@ -1057,7 +1064,7 @@ export function entityDisplayPrimitives(entity,document={}){
   if(entity.type==='VIEWPORT')return{...empty,paths:[{points:viewportBoundaryPoints(entity),closed:true}]};
   if(entity.type==='INSERT'){const all=visibleInsertEntities(entity,document).map(child=>entityDisplayPrimitives(child,document));return Object.fromEntries(Object.keys(empty).map(key=>[key,all.flatMap(item=>item[key])]));}
   if(entity.type==='HATCH')return hatchGeometry(entity);
-  if(['ELLIPSE','SPLINE'].includes(entity.type))return{...empty,paths:[{points:sampleCurve(entity,128),closed:entity.type==='ELLIPSE'}],...(entity.type==='SPLINE'?{beziers:splineBezierSegments(entity)}:{})};
+  if(['ELLIPSE','SPLINE'].includes(entity.type))return{...empty,paths:[{points:sampleCurve(entity,128),closed:entity.type==='ELLIPSE'&&entity.sweepParam===undefined}],...(entity.type==='SPLINE'?{beziers:splineBezierSegments(entity)}:{})};
   if(TEXT_TYPES.has(entity.type))return{...empty,texts:textLayout(entity,document).lines};
   if(entity.type==='DIMENSION'){const p=annotationPrimitives(entity,document);return{...empty,segments:p.segments.filter((_,index)=>!p.tickSegmentIndices?.includes(index)),texts:p.texts,fills:p.arrows.map(points=>({points,closed:true}))};}
   if(entity.type==='MESH')return{...empty,segments:entityEdges(entity,document),fills:entity.faces.map(face=>({points:face.map(index=>entity.vertices[index]),closed:true}))};
@@ -1328,7 +1335,13 @@ export function snapCandidates(entity,document={},options={}){
 function staticSnapCandidates(entity,document={}){
     if(entity.type==='CIRCLE3D')return[{point:entity.center,type:'center'},...[0,.25,.5,.75].map(t=>({point:spatialCurvePoint(entity,t),type:'quadrant'}))];
     if(entity.type==='ARC3D')return[{point:entity.center,type:'center'},{point:spatialCurvePoint(entity,0),type:'endpoint'},{point:spatialCurvePoint(entity,.5),type:'midpoint'},{point:spatialCurvePoint(entity,1),type:'endpoint'}];
-    if(entity.type==='ELLIPSE')return[{point:entity.center,type:'center'},...[0,.25,.5,.75].map(f=>({point:ellipsePoint(entity,f),type:'quadrant'}))];
+    if(entity.type==='ELLIPSE'){
+      const quadrants=[0,.25,.5,.75].filter(f=>ellipseContainsParameter(entity,f*Math.PI*2))
+        .map(f=>({point:ellipsePoint(entity,f),type:'quadrant'}));
+      const endpoints=entity.sweepParam===undefined?[]:[entity.startParam,entity.startParam+entity.sweepParam]
+        .map(parameter=>({point:ellipsePoint(entity,parameter/(Math.PI*2)),type:'endpoint'}));
+      return [{point:entity.center,type:'center'},...endpoints,...quadrants];
+    }
     if(entity.type==='SPLINE')return[{point:splinePoint(entity,0),type:'endpoint'},{point:splinePoint(entity,1),type:'endpoint'}];
     const candidates = TEXT_TYPES.has(entity.type)?[{point:entity.position,type:'endpoint'}]:entity.type==='DIMENSION'?entityGripPoints(entity,document).map(point=>({point,type:'endpoint'})):entity.type === 'ARC'
       ? [{point:arcPoint(entity,0),type:'endpoint'},{point:arcPoint(entity,1),type:'endpoint'},{point:arcPoint(entity,0.5),type:'midpoint'},{point:entity.center,type:'center'}]
@@ -1743,7 +1756,10 @@ export function validateScriptViewportStep(step){
   if(Object.hasOwn(patch,'linetype')&&!LINETYPES.includes(patch.linetype))throw Error('Unsupported viewport linetype.');
 }
 function normalizeHatchBoundary(raw){
-  if(!raw||!['RECTANG','PLINE','CIRCLE','ELLIPSE'].includes(raw.type))throw new Error('HATCH supports one closed RECTANG/PLINE, CIRCLE or ELLIPSE boundary.');
+  if(!raw||!['RECTANG','PLINE','CIRCLE','ELLIPSE'].includes(raw.type)||
+    (raw.type==='ELLIPSE'&&(raw.startParam!==undefined||raw.sweepParam!==undefined))){
+    throw new Error('HATCH supports one closed RECTANG/PLINE, CIRCLE or ELLIPSE boundary.');
+  }
   if(['RECTANG','PLINE'].includes(raw.type)&&(!Array.isArray(raw.points)||raw.points.length>4096))throw new Error('HATCH boundary exceeds the 4096-vertex limit or has malformed vertices.');
   const boundary={type:raw.type};if(['RECTANG','PLINE'].includes(raw.type)){boundary.points=Array.isArray(raw.points)?raw.points.map(point):null;if(raw.type==='RECTANG'){if(boundary.points?.length!==4)throw new Error('RECTANG boundary needs four vertices.');validateRectangle(boundary.points);}else{if(raw.closed!==true)throw new Error('HATCH PLINE boundary must be closed.');boundary.closed=true;validatePolyline(boundary.points,true);}triangulatePolygon(boundary.points);}
   else{boundary.center=point(raw.center);if(raw.type==='CIRCLE'){boundary.radius=raw.radius;validateCircle(boundary.center,boundary.radius);}else{boundary.major=point(raw.major);boundary.ratio=raw.ratio;validateEllipse(boundary);}}return boundary;
@@ -1850,7 +1866,14 @@ function normalizeDocument(input = {}, {blockMembers=false}={}) {
     const entity = { id, type: raw.type, layer };
     if(raw.layoutId!==undefined){if(typeof raw.layoutId!=='string'||!layouts.some(layout=>layout.id===raw.layoutId))throw new Error('Paper entity layout does not exist.');if(TYPES3D.has(raw.type))throw new Error('Paper entities must be planar 2D geometry.');entity.layoutId=raw.layoutId;}
     if(SPATIAL_CURVES.has(raw.type)){entity.center=point3(raw.center);entity.radius=raw.radius;entity.xAxis=point3(raw.xAxis);entity.yAxis=point3(raw.yAxis);if(raw.type==='ARC3D'){entity.startAngle=raw.startAngle;entity.sweepAngle=raw.sweepAngle;}validateSpatialCurve(entity);}
-    else if(raw.type==='ELLIPSE'){entity.center=point(raw.center);entity.major=point(raw.major);entity.ratio=raw.ratio;validateEllipse(entity);}
+    else if(raw.type==='ELLIPSE'){
+      entity.center=point(raw.center);entity.major=point(raw.major);entity.ratio=raw.ratio;
+      if(raw.startParam!==undefined||raw.sweepParam!==undefined){
+        if(blockMembers||raw.layoutId!==undefined)throw Error('Elliptical arcs require model space outside block definitions.');
+        entity.startParam=raw.startParam;entity.sweepParam=raw.sweepParam;
+      }
+      validateEllipse(entity);
+    }
     else if(raw.type==='SPLINE'){entity.controlPoints=Array.isArray(raw.controlPoints)&&raw.controlPoints.length<=1024?raw.controlPoints.map(point):null;entity.degree=raw.degree;entity.knots=Array.isArray(raw.knots)?[...raw.knots]:null;entity.closed=raw.closed;validateSpline(entity);splineBoundsPoints(entity).forEach(point);}
     else if(raw.type==='HATCH'){entity.boundary=normalizeHatchBoundary(raw.boundary);entity.pattern=raw.pattern;entity.angle=raw.angle;entity.spacing=raw.spacing;entity.origin=point(raw.origin);if(raw.pattern==='parallel'&&raw.ansi31Pitch!==undefined)entity.ansi31Pitch=raw.ansi31Pitch;validateHatch(entity);}
     else if(raw.type==='INSERT'){entity.blockName=raw.blockName;entity.position=point(raw.position);entity.scale=raw.scale;entity.rotation=raw.rotation;validateInsert(entity,annotationContext);}
@@ -2301,7 +2324,12 @@ function writeDXF(document) {
       entityHeader('SEQEND',resources.end,entity,handle);return;
     }
     entityHeader(['RECTANG','PLINE'].includes(entity.type)?'LWPOLYLINE':entity.type,handle,entity,owner);
-    if(entity.type==='ELLIPSE'){pair(100,'AcDbEllipse');point3(10,entity.center);point3(11,entity.major);point3(210,{x:0,y:0,z:1});pair(40,entity.ratio);pair(41,0);pair(42,Math.PI*2);}
+    if(entity.type==='ELLIPSE'){
+      pair(100,'AcDbEllipse');point3(10,entity.center);point3(11,entity.major);point3(210,{x:0,y:0,z:1});pair(40,entity.ratio);
+      const start=entity.startParam??0,remaining=2*Math.PI-start,sweep=entity.sweepParam;
+      const end=sweep===undefined?2*Math.PI:sweep<remaining?start+sweep:sweep-remaining;
+      pair(41,start);pair(42,end);
+    }
     else if(entity.type==='SPLINE'){pair(100,'AcDbSpline');point3(210,{x:0,y:0,z:1});pair(70,8);pair(71,3);pair(72,entity.knots.length);pair(73,entity.controlPoints.length);pair(74,0);pair(42,1e-7);pair(43,1e-7);pair(44,1e-10);entity.knots.forEach(k=>pair(40,k));entity.controlPoints.forEach(p=>point3(10,p));}
     else if(entity.type==='HATCH'){
       const boundary=entity.boundary,ansi31=entity.ansi31Pitch!==undefined;pair(100,'AcDbHatch');point3(10,{x:0,y:0,z:0});point3(210,{x:0,y:0,z:1});pair(2,entity.pattern==='solid'?'SOLID':ansi31?'ANSI31':'LINECRAFT_PARALLEL');pair(70,entity.pattern==='solid'?1:0);pair(71,0);pair(91,1);
@@ -2591,6 +2619,9 @@ export function createEditor(initialState = {}, options) {
   };
   const clipboardGeometry = rawTarget => {
     if (!clipboard) throw new Error('The geometry clipboard is empty.');
+    if(state.activeSpace==='paper'&&clipboard.entities.some(entity=>entity.type==='ELLIPSE'&&entity.sweepParam!==undefined)){
+      throw Error('Elliptical arcs can only be pasted into model space.');
+    }
     const proposedBlocks=[...state.blocks,...clipboard.blocks.filter(block=>!state.blocks.some(existing=>existing.name===block.name))];validateExpandedResources({entities:[...state.entities,...clipboard.entities],blocks:proposedBlocks,dimStyles:[...state.dimStyles,...clipboard.dimStyles.filter(style=>!state.dimStyles.some(existing=>existing.name===style.name))]});
     const is3D=clipboard.entities.some(entity=>TYPES3D.has(entity.type)),target = is3D?point3(rawTarget):point(rawTarget), delta = is3D?point3({x:target.x-clipboard.base.x,y:target.y-clipboard.base.y,z:target.z-(clipboard.base.z??0)}):point({ x: target.x - clipboard.base.x, y: target.y - clipboard.base.y });
     return clipboard.entities.map(entity => translateEntity(entity, delta,clipboard));

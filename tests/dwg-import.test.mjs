@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {importDXF,decodeCADText,readDWGMetadata,readDXF} from '../dwg-import.mjs';
-import {createEditor,formatDimension,spatialCurvePoint,spatialCurveBounds,pointInViewport,vertexAlignedPolylinePaths,modelUnitMillimeters} from '../core.mjs';
+import {createEditor,formatDimension,spatialCurvePoint,spatialCurveBounds,pointInViewport,vertexAlignedPolylinePaths,modelUnitMillimeters,entityDisplayPrimitives,sampleCurve,mirrorEntity} from '../core.mjs';
 const record=(type,...groups)=>[0,type,...groups.flat()];
 const file=(entities,tables=[],blocks=[],ending='\n')=>[0,'SECTION',2,'TABLES',...tables,0,'ENDSEC',0,'SECTION',2,'BLOCKS',...blocks,0,'ENDSEC',0,'SECTION',2,'ENTITIES',...entities,0,'ENDSEC',0,'EOF'].join(ending)+ending;
 const load=source=>{const r=importDXF(source);return{...r,document:JSON.parse(r.text)};};
@@ -1110,8 +1110,80 @@ test('2D editor strokes align disabled polyline dashes at each vertex',()=>{
   assert.deepEqual(strokes.at(-1).pattern,expected);
  }
 });
-test('unsupported elliptical arcs and rational splines are reported alongside accepted geometry',()=>{
- const a=load(file([...line([0,0],[10,0]),...record('ELLIPSE',[10,0],[20,0],[11,10],[21,0],[40,.5],[41,0],[42,Math.PI]),...record('SPLINE',[70,4],[71,3])]));assert.equal(a.document.entities.length,1);assert.deepEqual(a.report.unsupportedByType,{ELLIPSE:1,SPLINE:1});
+test('planar partial DXF ELLIPSE keeps its analytic sweep through editing and exchange',()=>{
+ const imported=load(file([...line([0,0],[10,0]),...record('ELLIPSE',
+  [10,20],[20,30],[11,10],[21,0],[40,.5],[41,Math.PI/2],[42,Math.PI])]));
+ assert.deepEqual(imported.document.entities.map(entity=>entity.type),['LINE','ELLIPSE']);
+ assert.equal(imported.report.unsupportedEntities,0);
+ const editor=createEditor(imported.document);
+ const arc=editor.state.entities.find(entity=>entity.type==='ELLIPSE');
+ assert.equal(editor.moveGrip(arc.id,0,{x:24,y:27}).ok,true);
+ assert.equal(editor.undo().ok,true);
+ assert.deepEqual(editor.state.entities.find(entity=>entity.id===arc.id).center,{x:20,y:30});
+ assert.equal(editor.redo().ok,true);
+ const reopened=createEditor(JSON.parse(editor.serialize()));
+ const reopenedArc=reopened.state.entities.find(entity=>entity.id===arc.id);
+ const [path]=entityDisplayPrimitives(reopenedArc,reopened.state).paths;
+ assert.equal(path.closed,false);
+ const samples=sampleCurve(reopenedArc,8);
+ const expected=[{x:24,y:32},{x:24-Math.sqrt(50),y:27+Math.sqrt(12.5)},{x:14,y:27}];
+ for(const [i,actual] of [samples[0],samples[4],samples[8]].entries()){
+  assert.ok(Math.abs(actual.x-expected[i].x)<1e-9);
+  assert.ok(Math.abs(actual.y-expected[i].y)<1e-9);
+ }
+ const dxf=reopened.exportDXF();
+ const roundTrip=load(dxf);
+ assert.deepEqual(roundTrip.document.entities.map(entity=>entity.type),['LINE','ELLIPSE']);
+ const ellipse=readDXF(dxf).records.find(row=>row.section==='ENTITIES'&&row.type==='ELLIPSE');
+ const value=code=>Number(ellipse.groups.find(group=>group[0]===code)[1]);
+ assert.equal(value(41),Math.PI/2);
+ assert.equal(value(42),Math.PI);
+});
+
+test('wrapped and nearly full ellipses stay open through reflection and DXF round trip',()=>{
+ const turn=2*Math.PI;
+ const almostTurn=turn-4*Number.EPSILON;
+ for(const [start,end,sweep] of [[3*Math.PI/2,Math.PI/2,Math.PI],[0,turn-1e-9,turn-1e-9],
+  [0,almostTurn,almostTurn],[4,4-4*Number.EPSILON,almostTurn]]){
+  const imported=load(file(record('ELLIPSE',[10,20],[20,30],[11,8],[21,6],[40,.5],[41,start],[42,end])));
+  const editor=createEditor(imported.document);
+  const [arc]=editor.state.entities;
+  const [roundTrip]=load(editor.exportDXF()).document.entities;
+  assert.ok(Math.abs(roundTrip.sweepParam-sweep)<1e-12);
+  assert.equal(entityDisplayPrimitives(roundTrip).paths[0].closed,false);
+  const reflected=mirrorEntity(arc,{x:0,y:0},{x:1,y:0});
+  const before=sampleCurve(arc,8).reverse();
+  for(const [index,after] of sampleCurve(reflected,8).entries()){
+   assert.ok(Math.abs(after.x-before[index].x)<1e-9);
+   assert.ok(Math.abs(after.y+before[index].y)<1e-9);
+  }
+ }
+});
+
+test('elliptical arcs cannot move into unsupported DXF ownership through clipboard or native loading',()=>{
+ const imported=load(file(record('ELLIPSE',[10,20],[20,30],[11,10],[21,0],[40,.5],[41,0],[42,Math.PI])));
+ const editor=createEditor(imported.document);
+ const [arc]=editor.state.entities;
+ editor.select([arc.id]);
+ assert.equal(editor.copySelection({x:0,y:0}).ok,true);
+ const sheet=editor.addLayout('Paper');
+ assert.equal(editor.setSpace('paper',sheet.layoutId).ok,true);
+ const before=editor.serialize();
+ assert.equal(editor.execute('PASTECLIP').ok,true);
+ const rejected=editor.execute('20,30');
+ assert.equal(rejected.ok,false);
+ assert.match(rejected.message,/only be pasted into model space/);
+ assert.equal(editor.serialize(),before);
+ assert.throws(()=>createEditor({blocks:[{name:'EllipseBlock',base:{x:0,y:0},entities:[arc]}]}),/outside block definitions/);
+});
+
+test('invalid or nonplanar elliptical arcs and rational splines are reported alongside accepted geometry',()=>{
+ const a=load(file([...line([0,0],[10,0]),
+  ...record('ELLIPSE',[10,0],[20,0],[11,10],[21,0],[40,.5],[41,1],[42,1]),
+  ...record('ELLIPSE',[10,0],[20,0],[30,3],[11,10],[21,0],[40,.5],[41,0],[42,Math.PI]),
+  ...record('SPLINE',[70,4],[71,3])]));
+ assert.equal(a.document.entities.length,1);
+ assert.deepEqual(a.report.unsupportedByType,{ELLIPSE:2,SPLINE:1});
 });
 
 test('three-point angular dimensions import editable definitions with measured degree labels',()=>{

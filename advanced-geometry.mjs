@@ -8,15 +8,35 @@ const normalize=v=>{const length=Math.hypot(v.x,v.y);if(!finite(length)||!length
 export function validateEllipse(entity){
   point(entity.center);point(entity.major);const length=Math.hypot(entity.major.x,entity.major.y);
   if(!finite(length)||length<=0||!finite(entity.ratio)||entity.ratio<=0||entity.ratio>1||!finite(length*entity.ratio)||length*entity.ratio===0)throw Error('ELLIPSE requires finite nonzero axes and ratio greater than zero through one.');
+  const {startParam,sweepParam}=entity;
+  if((startParam!==undefined||sweepParam!==undefined)&&
+    (!finite(startParam)||startParam<0||startParam>=TAU||!finite(sweepParam)||sweepParam<=0||sweepParam>=TAU||startParam+sweepParam===startParam)){
+    throw Error('ELLIPSE requires a valid start parameter and a sweep between zero and one turn.');
+  }
   ellipseBoundsPoints(entity).forEach(point);return entity;
 }
 export function ellipsePoint(entity,fraction){
   if(!finite(fraction))throw Error('Ellipse parameter must be finite.');const angle=TAU*fraction,c=Math.cos(angle),s=Math.sin(angle),a=entity.major;
   return point({x:entity.center.x+a.x*c-a.y*entity.ratio*s,y:entity.center.y+a.y*c+a.x*entity.ratio*s});
 }
-export function ellipseBoundsPoints(entity){
-  const a=entity.major,b={x:-a.y*entity.ratio,y:a.x*entity.ratio},tx=Math.atan2(b.x,a.x)/TAU,ty=Math.atan2(b.y,a.y)/TAU;
-  return[tx,tx+.5,ty,ty+.5].map(t=>ellipsePoint(entity,t));
+export function wrapEllipseParameter(parameter){
+  const angle=parameter%TAU;
+  const wrapped=angle<0?angle+TAU:angle;
+  return wrapped===TAU?0:wrapped;
+}
+export function ellipseContainsParameter(entity,parameter){
+  return entity.sweepParam===undefined||wrapEllipseParameter(parameter-entity.startParam)<=entity.sweepParam;
+}
+export function ellipseBoundsPoints(entity,axes=[{x:1,y:0},{x:0,y:1}]){
+  const a=entity.major,b={x:-a.y*entity.ratio,y:a.x*entity.ratio};
+  const parameters=entity.sweepParam===undefined?[]:[entity.startParam,entity.startParam+entity.sweepParam];
+  for(const axis of axes){
+    const angle=Math.atan2(dot(b,axis),dot(a,axis));
+    for(const extremum of [angle,angle+Math.PI]){
+      if(ellipseContainsParameter(entity,extremum))parameters.push(extremum);
+    }
+  }
+  return parameters.map(parameter=>ellipsePoint(entity,parameter/TAU));
 }
 export function makeClampedKnots(count){
   if(!Number.isInteger(count)||count<4||count>1024)throw Error('SPLINE requires 4..1024 control vertices.');const spans=count-3;return[0,0,0,0,...Array.from({length:count-4},(_,i)=>(i+1)/spans),1,1,1,1];
@@ -48,7 +68,12 @@ export function splineBoundsPoints(entity){
   }}return result;
 }
 export function sampleCurve(entity,count=128){
-  if(!Number.isInteger(count)||count<8||count>4096)throw Error('Curve sampling count must be 8..4096.');const evaluate=entity.type==='ELLIPSE'?ellipsePoint:entity.type==='SPLINE'?splinePoint:null;if(!evaluate)throw Error('Unsupported curve type.');return Array.from({length:count+1},(_,i)=>evaluate(entity,i/count));
+  if(!Number.isInteger(count)||count<8||count>4096)throw Error('Curve sampling count must be 8..4096.');
+  if(entity.type==='ELLIPSE'){
+    return Array.from({length:count+1},(_,i)=>ellipsePoint(entity,entity.sweepParam===undefined?i/count:(entity.startParam+entity.sweepParam*i/count)/TAU));
+  }
+  if(entity.type==='SPLINE')return Array.from({length:count+1},(_,i)=>splinePoint(entity,i/count));
+  throw Error('Unsupported curve type.');
 }
 export function boundaryPolygon(boundary,count=128){
   if(['RECTANG','PLINE'].includes(boundary.type)){if(!Array.isArray(boundary.points)||boundary.points.length>4096)throw Error('HATCH boundary exceeds the 4096-vertex limit.');return boundary.points.map(point);}

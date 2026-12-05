@@ -1386,7 +1386,18 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
         }
         if(record.type==='ELLIPSE'){
           const center=xyz(record),major=xyz(record,11),normal=ocs(record).n,ratio=num(record,40),start=num(record,41,0),end=num(record,42,2*Math.PI);
-          if(!(ratio>0&&ratio<=1)||Math.abs(end-start-2*Math.PI)>1e-8)throw Error('Only complete ellipses are supported.');
+          const turn=2*Math.PI;
+          if(!(ratio>0&&ratio<=1))throw Error('Ellipse axis ratio must be greater than zero through one.');
+          const span=end-start;
+          if(span<turn||span-turn>16*Number.EPSILON*turn){
+            if(depth!==0||currentPaperLayout||dwgMetadata!==null||center.z!==0||major.z!==0||normal.x!==0||normal.y!==0||normal.z!==1){
+              throw Error('Partial ellipses require a top-level World XY model-space DXF entity.');
+            }
+            if(start<0||start>=turn||end<0||end>turn||start===end)throw Error('Invalid partial ellipse parameters.');
+            const sweepParam=end>start?end-start:turn-start+end;
+            const entity={...common,type:'ELLIPSE',center:xy(center),major:xy(major),ratio,startParam:start,sweepParam};
+            validateEllipse(entity);publish(entity);continue;
+          }
           const minor=mul(cross(normal,major),ratio),c=transform(center),a=transform(add(center,major)),b=transform(add(center,minor)),u={x:a.x-c.x,y:a.y-c.y,z:a.z-c.z},v={x:b.x-c.x,y:b.y-c.y,z:b.z-c.z};
           if(c.z===0&&u.z===0&&v.z===0){
             // Singular axes of the transformed conic retain exact ellipses even under shear.

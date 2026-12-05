@@ -74,9 +74,8 @@ function projectedBoundsPoints(entity,document,camera){
   if(entity.type==='ELLIPSE'){
     const sampled=core.sampleCurve(entity,128);
     if(camera.projection==='perspective')return sampled;
-    const {right,up}=cameraBasis(camera),a=entity.major,b={x:-a.y*entity.ratio,y:a.x*entity.ratio},extrema=[];
-    for(const axis of [right,up]){const parameter=Math.atan2(b.x*axis.x+b.y*axis.y,a.x*axis.x+a.y*axis.y)/(2*Math.PI);extrema.push(core.ellipsePoint(entity,parameter),core.ellipsePoint(entity,parameter+.5));}
-    return [...sampled,...extrema];
+    const {right,up}=cameraBasis(camera);
+    return [...sampled,...core.ellipseBoundsPoints(entity,[right,up])];
   }
   if(entity.type==='SPLINE'){
     // The exact span control hull is conservative under orthographic projection.
@@ -277,7 +276,14 @@ function renderEntities(entities,document,options,map,scale,is3D=false,perspecti
       body=`<path d="M${pointString(a)} A${r},${r} 0 ${Math.abs(entity.sweepAngle)>180?1:0} ${entity.sweepAngle<0?1:0} ${pointString(b)}" fill="none" ${attrs}/>`;
     }else if(entity.type==='ELLIPSE'&&!is3D){
       const p=map(entity.center),major=Math.hypot(entity.major.x,entity.major.y)*scale,angle=-Math.atan2(entity.major.y,entity.major.x)*180/Math.PI;
-      body=`<ellipse cx="${numeric(p.x)}" cy="${numeric(p.y)}" rx="${numeric(major)}" ry="${numeric(major*entity.ratio)}" transform="rotate(${numeric(angle)} ${numeric(p.x)} ${numeric(p.y)})" fill="none" ${attrs}/>`;
+      if(entity.sweepParam===undefined){
+        body=`<ellipse cx="${numeric(p.x)}" cy="${numeric(p.y)}" rx="${numeric(major)}" ry="${numeric(major*entity.ratio)}" transform="rotate(${numeric(angle)} ${numeric(p.x)} ${numeric(p.y)})" fill="none" ${attrs}/>`;
+      }else{
+        const at=offset=>map(core.ellipsePoint(entity,(entity.startParam+offset)/(2*Math.PI)));
+        const segmentEnds=entity.sweepParam>Math.PI?[entity.sweepParam/2,entity.sweepParam]:[entity.sweepParam];
+        const arcs=segmentEnds.map(offset=>` A${numeric(major)},${numeric(major*entity.ratio)} ${numeric(angle)} 0 0 ${pointString(at(offset))}`).join('');
+        body=`<path d="M${pointString(at(0))}${arcs}" fill="none" ${attrs}/>`;
+      }
     }else if(entity.type==='SPLINE'&&!perspective){
       body=core.splineBezierSegments(entity).map(points=>{const mapped=points.map(map);if(mapped.some(p=>!p))return '';return`<path d="M${pointString(mapped[0])} C${mapped.slice(1).map(pointString).join(' ')}" fill="none" ${attrs}/>`;}).join('');
     }else if(entity.type==='HATCH'){

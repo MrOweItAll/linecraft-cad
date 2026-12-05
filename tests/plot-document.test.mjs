@@ -21,6 +21,21 @@ test('model SVG shows entity linetype scale on a straight legacy DXF polyline',(
  }
 });
 
+test('model SVG plots an open analytic elliptical arc alongside a complete ellipse',()=>{
+ const editor=createEditor({settings:{units:'mm'},entities:[
+  {id:'partialEllipse',type:'ELLIPSE',center:{x:20,y:30},major:{x:10,y:0},ratio:.5,startParam:Math.PI/2,sweepParam:Math.PI/2},
+  {id:'fullEllipse',type:'ELLIPSE',center:{x:55,y:30},major:{x:10,y:0},ratio:.5},
+  {id:'nearFullEllipse',type:'ELLIPSE',center:{x:90,y:30},major:{x:10,y:0},ratio:.5,startParam:0,sweepParam:2*Math.PI-1e-12}
+ ]});
+ const {previewSVG}=buildPlotHTML(source(editor.serialize()),{options:{space:'model',scaleMode:'scale',ratio:1}});
+ assert.match(previewSVG,/data-entity="partialEllipse"><path d="M[^"]+ A10,5 0 0 0 [^"Z]+" fill="none"/);
+ assert.match(previewSVG,/data-entity="fullEllipse"><ellipse /);
+ const nearFull=previewSVG.match(/data-entity="nearFullEllipse"><path d="([^"]+)"/)?.[1];
+ const segments=nearFull?.match(/ A10,5 0 0 0 /g)??[];
+ assert.equal(segments.length,2);
+ assert.notEqual(nearFull.split(' A')[0].slice(1),nearFull.split(' A')[1].split(' 0 0 0 ')[1]);
+});
+
 test('2D SVG plotting distinguishes explicit polyline dash modes from legacy paths',()=>{
  const points=[{x:0,y:0},{x:35,y:0},{x:35,y:20}];
  const make=(id,continuousLinetype)=>({id,type:'PLINE',layer:'0',points,closed:false,
