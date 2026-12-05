@@ -1140,6 +1140,19 @@ test('planar partial DXF ELLIPSE keeps its analytic sweep through editing and ex
  assert.equal(value(42),Math.PI);
 });
 
+test('DXF full ellipses tolerate small positive endpoint rounding and report larger overshoots',()=>{
+ const turn=2*Math.PI;
+ const ellipse=end=>record('ELLIPSE',[10,20],[20,30],[11,10],[21,0],[40,.5],[41,0],[42,end]);
+ const imported=load(file([...line([0,0],[10,0]),...ellipse(turn+1e-9),...ellipse(turn+1e-5)]));
+ assert.deepEqual(imported.document.entities.map(entity=>entity.type),['LINE','ELLIPSE']);
+ assert.deepEqual(imported.report.unsupportedByType,{ELLIPSE:1});
+ const entity=imported.document.entities[1];
+ assert.equal(entity.sweepParam,undefined);
+ assert.equal(entityDisplayPrimitives(entity).paths[0].closed,true);
+ const [roundTrip]=load(createEditor(imported.document).exportDXF()).document.entities.filter(entity=>entity.type==='ELLIPSE');
+ assert.equal(entityDisplayPrimitives(roundTrip).paths[0].closed,true);
+});
+
 test('wrapped and nearly full ellipses stay open through reflection and DXF round trip',()=>{
  const turn=2*Math.PI;
  const almostTurn=turn-4*Number.EPSILON;

@@ -1389,7 +1389,8 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
           const turn=2*Math.PI;
           if(!(ratio>0&&ratio<=1))throw Error('Ellipse axis ratio must be greater than zero through one.');
           const span=end-start;
-          if(span<turn||span-turn>16*Number.EPSILON*turn){
+          // Keep the legacy positive rounding tolerance while preserving under-turn sweeps as arcs.
+          if(span<turn||span-turn>1e-8){
             if(depth!==0||currentPaperLayout||dwgMetadata!==null||center.z!==0||major.z!==0||normal.x!==0||normal.y!==0||normal.z!==1){
               throw Error('Partial ellipses require a top-level World XY model-space DXF entity.');
             }
