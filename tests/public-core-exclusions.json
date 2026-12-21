@@ -55,21 +55,21 @@
     },
     {
       "name": "paper BLOCK definitions are owner-neutral while inserted children inherit sheet millimeter labels and scope",
-      "line": 1982,
+      "line": 1984,
       "missingPrivateEvidence": [
         "../evidence/study-1.6/native-layout-observed.json"
       ]
     },
     {
       "name": "actual native viewport SCALE DXF retains scale but compensates model view center to keep paper projection anchored",
-      "line": 2076,
+      "line": 2078,
       "missingPrivateEvidence": [
         "../evidence/study-1.7/native-scale.dxf"
       ]
     },
     {
       "name": "actual native corner grip and subsequent MOVE retain physical ratio with resize compensation versus whole-window translation",
-      "line": 2086,
+      "line": 2088,
       "missingPrivateEvidence": [
         "../evidence/study-1.7/native-viewport-values.json",
         "../evidence/study-1.7/${name}`"
@@ -77,7 +77,7 @@
     },
     {
       "name": "actual native MVIEW Polygon supplies the exact concave clip, AABB and enabled clipping pointer with an explicit initial-view adapter",
-      "line": 2090,
+      "line": 2092,
       "missingPrivateEvidence": [
         "../evidence/study-1.7/native-viewport-values.json",
         "../evidence/study-1.7/native-polygon.dxf"
@@ -85,7 +85,7 @@
     },
     {
       "name": "actual LT UCS reference: local LINE, analytic CIRCLE and RECTANG reproduce exact measured WCS geometry",
-      "line": 1994,
+      "line": 1996,
       "missingPrivateEvidence": [
         "../evidence/study-1.6/native-layout-observed.json",
         "its bound native DXF"
@@ -93,7 +93,7 @@
     },
     {
       "name": "actual LT layout reference: authored paper line and two viewport frames/scales/lock/freeze match independently parsed native values",
-      "line": 2008,
+      "line": 2010,
       "missingPrivateEvidence": [
         "../evidence/study-1.6/native-layout-observed.json",
         "its bound native DXF"

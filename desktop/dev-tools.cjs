@@ -7,9 +7,36 @@ const root=path.resolve(__dirname,'..'),pins={electron:'44.9.3','electron-builde
 const suites=[
  'ordinary-grip-input.test.mjs','perpendicular-independent.test.mjs','command-completion.test.mjs','trim-comprehensive.test.mjs',
  'units-independent.test.mjs','advanced-independent.test.mjs','layouts-independent.test.mjs','viewport-object-independent.test.mjs',
- 'viewport-scales-independent.test.mjs','roof-hip.test.mjs','clearance-independent.test.mjs'
+ 'viewport-scales-independent.test.mjs','roof-hip.test.mjs','clearance-independent.test.mjs',
+ 'arc-quadrant-snaps.test.mjs',
+ 'command-aliases.test.mjs',
+ 'dimcontinue-dimbaseline.test.mjs',
+ 'dwg-import.test.mjs',
+ 'dxf-layer-color-index.test.mjs',
+ 'dxf-layer-name-matching.test.mjs',
+ 'dxf-mtext-block-ownership.test.mjs',
+ 'dxf-mtext-multiple-block-members.test.mjs',
+ 'dxf-paper-placement.test.mjs',
+ 'dxf-planar-line-block-member.test.mjs',
+ 'ellipse-arc-command.test.mjs',
+ 'ellipse-arc-properties.test.mjs',
+ 'hatch-circle-reference.test.mjs',
+ 'intersection-nearest-snap.test.mjs',
+ 'matchprop-properties.test.mjs',
+ 'mesh-v14.test.mjs',
+ 'offset-arc-pline-through.test.mjs',
+ 'paper-circular-hatch.test.mjs',
+ 'paper-geometry-clipboard.test.mjs',
+ 'pickadd-selection.test.mjs',
+ 'pline-arc-width.test.mjs',
+ 'plot-document.test.mjs',
+ 'rotate-scale-reference.test.mjs',
+ 'transform-displacement.test.mjs'
 ].map(n=>'tests/'+n);
-const auxiliaries=['tests/core.test.mjs','tests/public-core-exclusions.json','tests/export-advanced-sample.mjs','tests/historical-native-fixture.mjs','tests/historical-trim-defaults.cjs','tests/viewport-fixtures-v17.mjs','tests/viewport-scales-fixtures-v18.mjs','tests/ordinary-grip-desktop.cjs','tests/ordinary-grip-confirm.cjs','tests/electron-test-options.cjs','tests/audit-drafting-pdf.py','tests/requirements-dev.txt','desktop/dev-tools.cjs','package.json','package-lock.json','PUBLIC-SOURCE.json','tools/verify-public-source.cjs'];
+const auxiliaries=[
+ 'tests/hatch-circle-reference-fixture.mjs','tests/paper-circular-hatch-fixture.mjs','tests/viewport-only-fixture.mjs',
+ 'tests/mesh-reference.mjs','tests/reference-annotations.mjs','samples/roof-space-H-v19.linecraft','samples/ceiling-space-v110.linecraft','samples/tray-ceiling-v111.linecraft',
+ 'tests/core.test.mjs','tests/public-core-exclusions.json','tests/export-advanced-sample.mjs','tests/historical-native-fixture.mjs','tests/historical-trim-defaults.cjs','tests/viewport-fixtures-v17.mjs','tests/viewport-scales-fixtures-v18.mjs','tests/ordinary-grip-desktop.cjs','tests/ordinary-grip-confirm.cjs','tests/electron-test-options.cjs','tests/audit-drafting-pdf.py','tests/requirements-dev.txt','desktop/dev-tools.cjs','package.json','package-lock.json','PUBLIC-SOURCE.json','tools/verify-public-source.cjs'];
 const manifest=JSON.parse(fs.readFileSync(path.join(root,'PUBLIC-SOURCE.json'),'utf8'));
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const hashFiles=names=>Object.fromEntries(names.map(n=>[n,sha(fs.readFileSync(path.join(root,n)))]));
@@ -30,12 +57,18 @@ function run(executable,args,log){return new Promise((resolve,reject)=>{
  const stop=()=>child.kill();process.once('SIGINT',stop);process.once('SIGTERM',stop);child.once('close',()=>{process.removeListener('SIGINT',stop);process.removeListener('SIGTERM',stop);});
 });}
 function counts(tap){const result={};for(const key of ['tests','pass','fail','cancelled','skipped']){const matches=[...tap.matchAll(new RegExp('^# '+key+' (\\d+)\\s*$','gm'))];assert.ok(matches.length,`Missing TAP ${key} summary`);result[key]=Number(matches.at(-1)[1]);}assert.equal(result.fail,0);assert.equal(result.cancelled,0);return result;}
-function verifySource(){assert.equal(manifest.desktopRuntimePin,pins.electron);assert.equal(manifest.version,require('../package.json').version);assert.equal(manifest.runtimeFiles.length,59);assert.equal(manifest.extraResources.length,12);for(const item of [...manifest.runtimeFiles,...manifest.extraResources]){assert.ok(!path.isAbsolute(item.file)&&!item.file.split(/[\\/]/).includes('..'));const bytes=fs.readFileSync(path.join(root,item.file));assert.equal(bytes.length,item.bytes,item.file);assert.equal(sha(bytes),item.sha256,item.file);}return{runtimeFiles:59,extraResources:12};}
+function verifySource(){assert.equal(manifest.desktopRuntimePin,pins.electron);assert.equal(manifest.version,require('../package.json').version);assert.equal(manifest.runtimeFiles.length,113);assert.equal(manifest.extraResources.length,12);
+ const names=[...manifest.runtimeFiles,...manifest.extraResources].map(item=>item.file);
+ assert.equal(new Set(names).size,names.length,'Duplicate manifest path');
+ const architecture=fs.readdirSync(path.join(root,'architecture')).filter(name=>name.endsWith('.mjs')).map(name=>'architecture/'+name);
+ const included=require('../package.json').build.files.flatMap(name=>name==='architecture/*.mjs'?architecture:[name]);
+ assert.deepEqual(manifest.runtimeFiles.map(item=>item.file).sort(),included.sort(),'Package inputs must match the runtime manifest');
+ for(const item of [...manifest.runtimeFiles,...manifest.extraResources]){assert.ok(!path.isAbsolute(item.file)&&!item.file.split(/[\\/]/).includes('..'));const bytes=fs.readFileSync(path.join(root,item.file));assert.equal(bytes.length,item.bytes,item.file);assert.equal(sha(bytes),item.sha256,item.file);}return{runtimeFiles:113,extraResources:12};}
 function verifyPackaged(executable){
  verifySource();const asar=require('@electron/asar'),resources=path.join(path.dirname(path.resolve(executable)),'resources'),archive=path.join(resources,'app.asar');
  for(const item of manifest.runtimeFiles)assert.equal(sha(asar.extractFile(archive,item.file)),item.sha256,item.file);
  for(const item of manifest.extraResources){const target=item.file.startsWith('third-party/')?item.file:'structural/linecraft-structural-adapter.py';assert.equal(sha(fs.readFileSync(path.join(resources,target))),item.sha256,target);}
- const metadata=JSON.parse(asar.extractFile(archive,'package.json'));assert.equal(metadata.version,manifest.version);assert.equal(metadata.main,'desktop/main.cjs');return{runtimeFiles:59,extraResources:12,archiveSHA256:sha(fs.readFileSync(archive))};
+ const metadata=JSON.parse(asar.extractFile(archive,'package.json'));assert.equal(metadata.version,manifest.version);assert.equal(metadata.main,'desktop/main.cjs');return{runtimeFiles:113,extraResources:12,archiveSHA256:sha(fs.readFileSync(archive))};
 }
 function stable(report){const after=hashFiles(fingerprintNames),changed=Object.keys(after).filter(n=>after[n]!==report.sourceSHA256[n]);report.changedSource=changed;assert.deepEqual(changed,[],'Bound public inputs changed during qualification.');}
 async function stage(report,name,executable,args,validate){
@@ -49,7 +82,7 @@ async function pure(report){
  const core=fs.readFileSync(path.join(root,'tests/core.test.mjs'),'utf8');for(const item of exclusions.exactExcludedCases)assert.ok(core.includes(item.name),`Exclusion disappeared: ${item.name}`);
  const escape=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),pattern='^(?:'+exclusions.exactExcludedCases.map(item=>escape(item.name)).join('|')+')$';
  await stage(report,'generated core; twelve explicitly unavailable private reference cases',process.execPath,['--test','--test-reporter=tap','--test-skip-pattern',pattern,'tests/core.test.mjs'],text=>{const c=counts(text);assert.equal(c.tests,306);assert.equal(c.pass,306);assert.equal(c.skipped,0);return{...c,declaredOriginalCases:318,excludedCount:12,excluded:exclusions.exactExcludedCases.map(item=>item.name),accounting:'Node24 omits excluded selections from TAP totals.306 executed plus12 explicitly unavailable references accounts for318 original declarations.'};});
- for(const file of suites)await stage(report,file,process.execPath,['--test','--test-reporter=tap',file],text=>{const c=counts(text);assert.equal(c.skipped,0);return c;});
+ for(const file of suites)await stage(report,file,process.execPath,['--test','--test-reporter=tap',file],text=>{const c=counts(text);assert.equal(c.skipped,0);assert.ok(c.tests>0);assert.equal(c.pass,c.tests);return c;});
  const summary={format:'LinecraftPublicPureSummary/1',scope:'Generated public cases; private native-recording cases explicitly excluded, not passed.',version:report.version,node:report.node,status:'passed',core:report.stages.find(row=>row.name.startsWith('generated core;')).evidence,suites:report.stages.filter(row=>suites.includes(row.name)).map(row=>({file:row.name,...row.evidence})),sourceSHA256:report.sourceSHA256,completedAt:new Date().toISOString()};
  fs.writeFileSync(path.join(root,'work/public-pure-results.json'),JSON.stringify(summary,null,2)+'\n');
 }

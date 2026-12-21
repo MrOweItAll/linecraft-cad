@@ -1,10 +1,10 @@
 /* Linecraft geometry and command engine. Original implementation; no external dependencies. */
-import {validateEllipse,ellipsePoint,ellipseBoundsPoints,validateSpline,makeClampedKnots,splinePoint,splineBezierSegments,splineBoundsPoints,sampleCurve,boundaryPolygon,boundaryContains,hatchGeometry,filletLines,chamferLines} from './advanced-geometry.mjs';
+import {validateEllipse,ellipsePoint,ellipseBoundsPoints,ellipseContainsParameter,wrapEllipseParameter,validateSpline,makeClampedKnots,splinePoint,splineBezierSegments,splineBoundsPoints,sampleCurve,boundaryPolygon,boundaryContains,hatchGeometry,filletLines,chamferLines} from './advanced-geometry.mjs';
 import {parseLength,parseAngle,formatLength,formatAngle,formatArea,UNIT_PRESETS,UNIT_SETTINGS_DEFAULTS,normalizeUnitSettings,dxfUnitFormat} from './units.mjs';
-import {PAPER_SIZES,LINETYPES,modelUnitMillimeters,normalizePaper,normalizeLayouts,normalizePaperViewport,normalizePaperView,normalizeFrame,viewportModelToPaper,viewportPaperToModel,pointInViewport,isEntityVisible,viewportBoundaryPoints,viewportFrameFromPoints,normalizeViewportBoundary,viewportAsObject,compensateViewportResize} from './paper-space.mjs';
-import {presetUCS,normalizeUCS,ucsFromThreePoints,constructionPlane,planeToWorld,worldToPlane,intersectPlaneRay,planeCamera,spatialCurvePoint,spatialAngleOnArc,spatialCurveBounds,validateSpatialCurve,sampleSpatialCurve,spatialCurveOCS} from './drawing-plane.mjs';
+import {PAPER_SIZES,LINETYPES,modelUnitMillimeters,normalizePaper,normalizeLayouts,normalizePaperViewport,normalizePaperView,normalizeFrame,viewportModelToPaper,viewportPaperToModel,pointInViewport,isEntityVisible,viewportBoundaryPoints,viewportFrameFromPoints,normalizeViewportBoundary,viewportAsObject,compensateViewportResize,worldToScreen,screenToWorld,zoomAt,pan} from './paper-space.mjs';
+import {presetUCS,normalizeUCS,ucsFromThreePoints,constructionPlane,planeToWorld,worldToPlane,intersectPlaneRay,planeCamera,spatialCurvePoint,spatialAngleOnArc,spatialCurveBounds,validateSpatialCurve,sampleSpatialCurve,spatialCurveOCS,polylineInObjectPlane} from './drawing-plane.mjs';
 import {parseViewportZoomFactor} from './viewport-scales.mjs';
-import {FONT_FAMILIES,canonicalFontFamily,measureFontText} from './font-metrics.mjs';
+import {FONT_FAMILIES,canonicalFontFamily,measureFontText,registeredFontMetrics} from './font-metrics.mjs';
 import {parseRichText,normalizeRichText,layoutRichText,scaleRichTextSource} from './rich-text.mjs';
 export {FONT_FAMILIES,canonicalFontFamily,registerFontMetrics,measureFontText,clearFontMetrics} from './font-metrics.mjs';
 export {parseRichText} from './rich-text.mjs';
@@ -13,16 +13,17 @@ import {applyArchitectureEdit,generateArchitecture} from './architecture/editor-
 import {buildRoomSection} from './architecture/sections.mjs';
 import {physicalScale} from './architecture/units-adapter.mjs';
 import {TRIM_TARGET_TYPES,trimEntityGeometry,trimFenceHits,trimProjection,trimTargetDistance} from './trim-geometry.mjs';
-import {perpendicularSnapCandidates} from './object-snaps.mjs';
+import {perpendicularSnapCandidates,intersectionSnapCandidates,nearestSnapCandidate,arcContains} from './object-snaps.mjs';
+import {aciColor,validateDXFSourceCapture} from './dxf-source.mjs';
 export {roofBoundaryFromWalls} from './architecture/plan-topology.mjs';
 export {fromWorld as architectureWorldToLocal,toWorld as architectureLocalToWorld} from './architecture/units-adapter.mjs';
 const ARCHITECTURE_PREFIX='@architecture/';
 const architecturalEntity=entity=>typeof entity?.id==='string'&&entity.id.startsWith(ARCHITECTURE_PREFIX);
-export {PAPER_SIZES,LINETYPES,modelUnitMillimeters,viewportModelToPaper,viewportPaperToModel,pointInViewport,isEntityVisible,viewportBoundaryPoints,viewportFrameFromPoints,normalizeViewportBoundary,viewportAsObject,compensateViewportResize,presetUCS,normalizeUCS,ucsFromThreePoints,constructionPlane,planeToWorld,worldToPlane,intersectPlaneRay,planeCamera};
+export {PAPER_SIZES,LINETYPES,modelUnitMillimeters,viewportModelToPaper,viewportPaperToModel,pointInViewport,isEntityVisible,viewportBoundaryPoints,viewportFrameFromPoints,normalizeViewportBoundary,viewportAsObject,compensateViewportResize,worldToScreen,screenToWorld,zoomAt,pan,presetUCS,normalizeUCS,ucsFromThreePoints,constructionPlane,planeToWorld,worldToPlane,intersectPlaneRay,planeCamera};
 export {spatialCurvePoint,spatialCurveBounds,validateSpatialCurve,sampleSpatialCurve};
 export {parseLength,parseAngle,formatLength,formatAngle,formatArea,UNIT_PRESETS,dxfUnitFormat};
 export {VIEWPORT_SCALE_GROUPS,VIEWPORT_SCALES,MIN_VIEWPORT_SCALE_DENOMINATOR,MAX_VIEWPORT_SCALE_DENOMINATOR,getViewportScale,parseViewportScale,matchViewportScale,formatViewportScale,parseViewportZoomFactor} from './viewport-scales.mjs';
-export {ellipsePoint,splinePoint,splineBezierSegments,sampleCurve,hatchGeometry,filletLines,chamferLines};
+export {ellipsePoint,ellipseBoundsPoints,splinePoint,splineBezierSegments,sampleCurve,hatchGeometry,filletLines,chamferLines};
 export const ADVANCED_COMMANDS=Object.freeze(['HATCH','DIMANGULAR','BLOCK','INSERT','ARRAYRECT','FILLET','CHAMFER','ELLIPSE','SPLINE','STRETCH','PEDIT']);
 const NUMBER = '[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?';
 const CARTESIAN = new RegExp(`^(${NUMBER})\\s*,\\s*(${NUMBER})(?:\\s*,\\s*(${NUMBER}))?$`);
@@ -32,15 +33,48 @@ const clone = value => JSON.parse(JSON.stringify(value));
 const finite = value => typeof value === 'number' && Number.isFinite(value);
 const samePoint = (a, b) => a.x === b.x && a.y === b.y;
 const TRANSFORMS = new Set(['MOVE', 'COPY', 'ROTATE', 'SCALE', 'MIRROR','ROTATE3D']);
+export const MAX_BLOCK_DEFINITIONS=64,MAX_BLOCK_MEMBERS=10000,MAX_TOTAL_BLOCK_MEMBERS=50000;
+export const DXF_LINEWEIGHTS_HUNDREDTHS = Object.freeze([0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211]);
 const SELECT_COMMANDS = new Set([...TRANSFORMS, 'ERASE', 'COPYCLIP', 'COPYBASE', 'CUTCLIP', 'TRIM', 'EXTEND', 'BREAK', 'JOIN', 'EXPLODE','TEXTEDIT','EXTRUDE','ARRAYRECT','PEDIT','BLOCK']);
 const TYPES3D=new Set(['MESH','POLY3D','CIRCLE3D','ARC3D']),SPATIAL_CURVES=new Set(['CIRCLE3D','ARC3D']),DRAW3D=new Set(['BOX','CYLINDER','SPHERE','3DPOLY']);
+const DXF_LINETYPE_SCALE_TYPES=new Set(['LINE','PLINE','CIRCLE','ARC']);
 const MAX_MESH_VERTICES=100000,MAX_MESH_FACES=200000,MAX_EXTRUSION_VERTICES=4096;
 const REPEATED_EDITS = new Set(['TRIM', 'EXTEND', 'OFFSET']);
 // Command aliases apply only at idle. Active prompt letters retain their own
 // meanings (for example COPY Mode and LINE Close/Undo).
-const IDLE_COMMAND_ALIASES=Object.freeze({BH:'HATCH',CYL:'CYLINDER',EXT:'EXTRUDE',LO:'LAYOUT'});
+// The one command alias table, in acad.pgp shape: alias -> command. The core
+// dispatcher, the app's command lookup, the command reference and completion
+// all read it. Order within a command is the order the reference shows.
+export const COMMAND_ALIASES=Object.freeze({
+  L:'LINE',PL:'PLINE',POLYLINE:'PLINE',A:'ARC',REC:'RECTANG',RECTANGLE:'RECTANG',C:'CIRCLE',EL:'ELLIPSE',SPL:'SPLINE',H:'HATCH',BH:'HATCH',
+  DAN:'DIMANGULAR',DLI:'DIMLINEAR',DAL:'DIMALIGNED',DRA:'DIMRADIUS',DDI:'DIMDIAMETER',
+  B:'BLOCK',I:'INSERT',AR:'ARRAYRECT',F:'FILLET',CHA:'CHAMFER',S:'STRETCH',PE:'PEDIT',
+  CYL:'CYLINDER',EXT:'EXTRUDE',ORBIT:'3DORBIT',LO:'LAYOUT',LA:'LAYER',P:'PAN',MV:'MVIEW',MS:'MSPACE',PS:'PSPACE',
+  DT:'TEXT',DTEXT:'TEXT',T:'MTEXT',MT:'MTEXT','-MTEXT':'MTEXT',LE:'LEADER',ED:'TEXTEDIT',DDEDIT:'TEXTEDIT',
+  ST:'STYLE',D:'DIMSTYLE',UN:'UNITS',DI:'DIST',AA:'AREA',
+  M:'MOVE',CO:'COPY',CP:'COPY',RO:'ROTATE',SC:'SCALE',MI:'MIRROR',O:'OFFSET',TR:'TRIM',EX:'EXTEND',BR:'BREAK',J:'JOIN',X:'EXPLODE',E:'ERASE',DELETE:'ERASE',
+  DCO:'DIMCONTINUE',DIMCONT:'DIMCONTINUE',DBA:'DIMBASELINE',DIMBASE:'DIMBASELINE',MA:'MATCHPROP',PAINTER:'MATCHPROP',PR:'PROPERTIES',CH:'PROPERTIES',MO:'PROPERTIES',PROPS:'PROPERTIES',
+  PRINT:'PLOT',U:'UNDO',MREDO:'REDO',Z:'ZOOM','?':'HELP'
+});
+const ALIASES_BY_COMMAND=Object.entries(COMMAND_ALIASES).reduce((map,[alias,command])=>{(map[command]??=[]).push(alias);return map;},{});
+// PICKADD is a user-profile preference, not drawing content: one value for every
+// open drawing. 0 replaces on pick (Shift toggles); 1 and 2 add, and Shift removes.
+let userPickAdd=2;
+export function getPickAdd(){return userPickAdd;}
+export function setPickAdd(value){const n=Number(value);if(!Number.isInteger(n)||n<0||n>2)throw Error('PICKADD requires 0, 1 or 2.');userPickAdd=n;return n;}
+/** Selection options for a pick or window at Command: or a Select objects prompt. */
+export function pickSelectionOptions({pickAdd=userPickAdd,shift=false,selecting=false,window=false}={}){
+  if(pickAdd===0)return selecting?(window?{add:true}:shift?{toggle:true}:{add:true}):window?(shift?{add:true}:{}):shift?{toggle:true}:{};
+  return shift?{remove:true}:{add:true};
+}
+/** Whether an empty pick clears the selection. AutoCAD keeps it under PICKADD 1 and 2; Esc clears. */
+export function emptyPickClears({pickAdd=userPickAdd,shift=false,selecting=false}={}){return pickAdd===0&&!shift&&!selecting;}
+export function commandAliasesFor(name){return[...(ALIASES_BY_COMMAND[String(name).toUpperCase()]??[])];}
+export function resolveCommandAlias(raw){const token=String(raw??'').trim().toUpperCase().replace(/^[_.]+/,'');return Object.hasOwn(COMMAND_ALIASES,token)?COMMAND_ALIASES[token]:token;}
 const TEXT_TYPES=new Set(['TEXT','MTEXT']);
 const DIM_COMMANDS=new Set(['DIMLINEAR','DIMALIGNED','DIMRADIUS','DIMDIAMETER','DIMANGULAR']);
+const DIM_CHAIN_COMMANDS=new Set(['DIMCONTINUE','DIMBASELINE']);
+const insertedDimensionScale=Symbol('inserted dimension scale');
 const MIN_SCALE = 1e-6, MAX_SCALE = 1e6;
 const DEFAULT_SETTINGS={units:'unitless',precision:4,...UNIT_SETTINGS_DEFAULTS,gridEnabled:true,snapEnabled:true,orthoEnabled:false,snapModes:['endpoint','midpoint','center','quadrant'],gridAdaptive:true,gridSpacing:10,constructionElevation:0,constructionPlane:'XY',trimExtendMode:'quick',trimProject:'ucs',trimEdgeExtend:false};
 const DEFAULT_CAMERA3D={target:{x:0,y:0,z:0},orbitCenter:null,scale:10,yaw:45,pitch:35.264389682754654,roll:0,mode:'iso',renderMode:'shaded',projection:'orthographic',distance:200,fov:45,autoTarget:true};
@@ -55,7 +89,12 @@ function normalizeTextStyle(raw){
   positive(style.defaultHeight,'Default text height');if(!finite(style.defaultRotation))throw new Error('Default text rotation must be finite.');style.defaultRotation%=360;
   if(!finite(style.widthFactor)||style.widthFactor<.01||style.widthFactor>100)throw new Error('Text width factor must be between 0.01 and 100.');
   if(raw?.metrics!==undefined&&raw.metrics!=='registered')throw Error('Text metric mode must be registered.');
-  return {name:style.name,fontFamily:style.fontFamily,defaultHeight:style.defaultHeight,defaultRotation:style.defaultRotation,widthFactor:style.widthFactor,...(raw?.metrics!==undefined?{metrics:raw.metrics}:{})};
+  if(raw?.dxfFixedHeight!==undefined&&raw.dxfFixedHeight!==true)throw Error('DXF fixed text height must be marked true when present.');
+  if(raw?.dxfLastHeight!==undefined&&(!finite(raw.dxfLastHeight)||raw.dxfLastHeight<0))throw Error('DXF last-used text height must be nonnegative and finite.');
+  return {name:style.name,fontFamily:style.fontFamily,defaultHeight:style.defaultHeight,defaultRotation:style.defaultRotation,widthFactor:style.widthFactor,
+    ...(raw?.metrics!==undefined?{metrics:raw.metrics}:{}),
+    ...(raw?.dxfFixedHeight?{dxfFixedHeight:true}:{}),
+    ...(raw?.dxfLastHeight!==undefined?{dxfLastHeight:raw.dxfLastHeight}:{})};
 }
 function normalizeDimStyle(raw,textStyles){
   const style={...DEFAULT_DIM_STYLE,...raw};
@@ -67,7 +106,9 @@ function normalizeDimStyle(raw,textStyles){
   if(new TextEncoder().encode(`${escapeDXFMText(style.prefix)}<>${escapeDXFMText(style.suffix)}`).length>2048)throw new Error('Dimension prefix/suffix exceed the encoded exchange limit.');
   for(const key of ['fractionPrecision','angularPrecision'])if(raw?.[key]!==undefined&&(!Number.isInteger(raw[key])||raw[key]<0||raw[key]>8))throw new Error(`${key} must be an integer from zero through eight.`);
   if(raw?.arrowType!==undefined&&!['closed-filled','architectural-tick'].includes(raw.arrowType))throw Error('Unsupported dimension arrow type.');
-  return {...Object.fromEntries(Object.keys(DEFAULT_DIM_STYLE).map(key=>[key,style[key]])),...Object.fromEntries(['fractionPrecision','angularPrecision','arrowType'].filter(key=>raw?.[key]!==undefined).map(key=>[key,raw[key]]))};
+  if(raw?.tickWidth!=null)positive(raw.tickWidth,'Tick width');
+  if(raw?.textMovement!==undefined&&![0,1,2].includes(raw.textMovement))throw Error('Dimension text movement must be 0, 1 or 2.');
+  return {...Object.fromEntries(Object.keys(DEFAULT_DIM_STYLE).map(key=>[key,style[key]])),...Object.fromEntries(['fractionPrecision','angularPrecision','arrowType','textMovement'].filter(key=>raw?.[key]!==undefined).map(key=>[key,raw[key]])),...(raw?.tickWidth!=null?{tickWidth:raw.tickWidth}:{})};
 }
 function normalizeSettings(raw={}){
   if(!raw||typeof raw!=='object'||Array.isArray(raw))throw new Error('Drawing settings must be an object.');
@@ -79,8 +120,18 @@ function normalizeSettings(raw={}){
   positive(settings.gridSpacing,'Grid spacing');
   if(!finite(settings.constructionElevation)||!['XY','XZ','YZ','custom'].includes(settings.constructionPlane))throw new Error('Construction plane must be XY, XZ, YZ or custom with a finite elevation.');
   if(!['quick','standard'].includes(settings.trimExtendMode)||!['none','ucs','view'].includes(settings.trimProject)||typeof settings.trimEdgeExtend!=='boolean')throw new Error('Trim settings require Quick/Standard, None/UCS/View and a boolean implied-edge choice.');
-  if(!Array.isArray(settings.snapModes)||settings.snapModes.some(mode=>!['endpoint','midpoint','center','quadrant','perpendicular'].includes(mode)))throw new Error('Snap modes must be a supported subset.');
-  settings.snapModes=[...new Set(settings.snapModes)];return Object.fromEntries(Object.keys(DEFAULT_SETTINGS).map(key=>[key,settings[key]]));
+  if(!Array.isArray(settings.snapModes)||settings.snapModes.some(mode=>!['endpoint','midpoint','center','quadrant','perpendicular','intersection','nearest'].includes(mode)))throw new Error('Snap modes must be a supported subset.');
+  settings.snapModes=[...new Set(settings.snapModes)];
+  const normalized=Object.fromEntries(Object.keys(DEFAULT_SETTINGS).map(key=>[key,settings[key]]));
+  const scale=settings.dxfGlobalLinetypeScale;
+  if(scale!==undefined&&positive(scale,'Drawing linetype scale')!==1)normalized.dxfGlobalLinetypeScale=scale;
+  const paperScale=settings.dxfPaperLinetypeScale;
+  if(paperScale!==undefined){
+    if(paperScale!==0&&paperScale!==1)throw new Error('Paper-space linetype scale must be 0 or 1.');
+    normalized.dxfPaperLinetypeScale=paperScale===1?1:0;
+  }
+  if(settings.textSize!==undefined)normalized.textSize=positive(settings.textSize,'Drawing text size');
+  return normalized;
 }
 function validateText(entity,document){
   point(entity.position);positive(entity.height,'Text height');if(!finite(entity.rotation))throw new Error('Text rotation must be finite.');
@@ -88,9 +139,12 @@ function validateText(entity,document){
   if(entity.type==='TEXT'&&/[\r\n\t]/.test(entity.text))throw new Error('TEXT is single-line; use MTEXT for multiline content.');
   if(entity.type==='TEXT'&&new TextEncoder().encode(escapeDXFText(entity.text)).length>2048)throw new Error('TEXT exceeds the 2048-byte encoded exchange limit; use MTEXT for longer content.');
   if(entity.type==='MTEXT')positive(entity.width,'MTEXT width');
+  if(entity.unboundedWidth!==undefined&&(entity.type!=='MTEXT'||entity.unboundedWidth!==true))throw new Error('Only MTEXT can have unbounded width.');
   if(!document.textStyles.some(style=>style.name===entity.style))throw new Error('Entity text style does not exist.');
   if(entity.richText!==undefined){if(entity.type!=='MTEXT')throw Error('Rich formatting is supported only by MTEXT.');entity.richText=normalizeRichText(entity.richText,entity,document.textStyles.find(s=>s.name===entity.style));}
-  textLayout(entity,document).corners.forEach(point);
+  const layout=textLayout(entity,document);
+  if(entity.unboundedWidth)entity.width=positive(layout.width,'MTEXT width');
+  layout.corners.forEach(point);
 }
 function styleContext(document={}){return{...document,textStyles:document.textStyles??[DEFAULT_TEXT_STYLE],dimStyles:document.dimStyles??[DEFAULT_DIM_STYLE],settings:document.settings??DEFAULT_SETTINGS};}
 function glyphAdvance(character,font){
@@ -107,9 +161,12 @@ function textWorld(entity,x,y){const[c,s]=angleBasis(entity.rotation??0);return 
 export function textLayout(entity,rawDocument={}){
   const document=styleContext(rawDocument),style=document.textStyles.find(item=>item.name===entity.style)??DEFAULT_TEXT_STYLE;
   if(entity.richText)return layoutRichText(entity,style,fallbackTextWidth);
-  const content=entity.text.replace(/\r\n?/g,'\n').replace(/\t/g,'    '),lines=[];
+  // In receiving CAD, Arial TEXT gives C1 controls no glyph or advance.
+  // Keep their Unicode values in the drawing while deriving visible text.
+  const visibleText=entity.type==='TEXT'&&style.fontFamily==='Arial'?entity.text.replace(/[\u0080-\u009f]/g,''):entity.text;
+  const content=visibleText.replace(/\r\n?/g,'\n').replace(/\t/g,'    '),lines=[];
   for(const paragraph of content.split('\n')){
-    if(entity.type!=='MTEXT'){lines.push(paragraph);continue;}
+    if(entity.type!=='MTEXT'||entity.unboundedWidth){lines.push(paragraph);continue;}
     let current='',currentWidth=0;
     const flush=()=>{lines.push(current);current='';currentWidth=0;};
     for(const token of paragraph.match(/\S+|\s+/gu)??[]){
@@ -123,19 +180,41 @@ export function textLayout(entity,rawDocument={}){
     }
     lines.push(current);
   }
-  const widths=lines.map(line=>textWidth(line,entity.height,style,entity.type==='MTEXT'?'mtext':'cap')),width=Math.max(entity.type==='MTEXT'?entity.width:0,...widths),height=entity.height*(entity.type==='MTEXT'?Math.max(1,lines.length)*1.35:1.35);
+  const widths=lines.map(line=>textWidth(line,entity.height,style,entity.type==='MTEXT'?'mtext':'cap')),width=Math.max(entity.type==='MTEXT'?(entity.unboundedWidth?entity.height:entity.width):0,...widths),height=entity.height*(entity.type==='MTEXT'?Math.max(1,lines.length)*1.35:1.35);
   const top=entity.type==='MTEXT'?0:entity.height,bottom=entity.type==='MTEXT'?-height:-entity.height*.35;
-  return{lines:lines.map((text,index)=>{const m=usesFontMetrics(style)?measureFontText(text,entity.height,style.fontFamily,{widthFactor:style.widthFactor,heightMode:entity.type==='MTEXT'?'mtext':'cap'}):null;return{text,position:textWorld(entity,0,entity.type==='MTEXT'?-entity.height*(index*1.35+1):0),width:widths[index],height:entity.height,rotation:entity.rotation??0,fontFamily:style.fontFamily,widthFactor:style.widthFactor,align:'left',...(usesFontMetrics(style)?{metricStatus:m?'registered':'fallback',...(m?{fontCapRatio:m.capHeight/m.unitsPerEm,fontSHA256:m.fontSHA256,renderText:m.renderText}:{})}:{})};}),corners:[[0,bottom],[width,bottom],[width,top],[0,top]].map(([x,y])=>textWorld(entity,x,y)),width,height,origin:{...entity.position},rotation:entity.rotation??0,fontFamily:style.fontFamily,widthFactor:style.widthFactor};
+  const warnings=new Set();
+  return{lines:lines.map((text,index)=>{const m=usesFontMetrics(style)?measureFontText(text,entity.height,style.fontFamily,{widthFactor:style.widthFactor,heightMode:entity.type==='MTEXT'?'mtext':'cap'}):null;if(m?.missingGlyphs)warnings.add(`missing-glyph:${style.fontFamily}`);return{text,position:textWorld(entity,0,entity.type==='MTEXT'?-entity.height*(index*1.35+1):0),width:widths[index],height:entity.height,rotation:entity.rotation??0,fontFamily:style.fontFamily,widthFactor:style.widthFactor,align:'left',...(usesFontMetrics(style)?{metricStatus:m?'registered':'fallback',...(m?{fontCapRatio:m.capHeight/m.unitsPerEm,fontSHA256:m.fontSHA256,renderText:m.renderText}:{})}:{})};}),corners:[[0,bottom],[width,bottom],[width,top],[0,top]].map(([x,y])=>textWorld(entity,x,y)),width,height,origin:{...entity.position},rotation:entity.rotation??0,fontFamily:style.fontFamily,widthFactor:style.widthFactor,...(warnings.size?{warnings:[...warnings]}:{})};
+}
+function linearDimensionAngle(entity){
+  return entity.kind==='linear'?entity.axisAngle:Math.atan2(entity.p2.y-entity.p1.y,entity.p2.x-entity.p1.x)*180/Math.PI;
+}
+function projectAlongDimensionNormal(entity,value,reference){
+  const [c,s]=angleBasis(linearDimensionAngle(entity));
+  const normal=(value.y-reference.y)*c-(value.x-reference.x)*s;
+  return point({x:value.x+normal*s,y:value.y-normal*c});
+}
+export function dimensionTextGuideOnLine(entity){
+  const guide=entity.textMidpoint,projected=projectAlongDimensionNormal(entity,guide,entity.placement);
+  const scale=Math.max(Math.abs(guide.x),Math.abs(guide.y),Math.abs(entity.placement.x),Math.abs(entity.placement.y),1);
+  return Math.hypot(projected.x-guide.x,projected.y-guide.y)<=1e-9+8*Number.EPSILON*scale;
 }
 function validateDimension(entity,document){
   if(!['linear','aligned','radius','diameter','angular'].includes(entity.kind))throw new Error('Unsupported dimension kind.');
+  if(entity.obliqueAngle!==undefined&&(!['linear','aligned'].includes(entity.kind)||!finite(entity.obliqueAngle)))throw new Error('Oblique angle must be finite and belong to a linear or aligned dimension.');
   point(entity.placement);positive(entity.scale,'Dimension scale');
-  if(!document.dimStyles.some(style=>style.name===entity.style))throw new Error('Dimension style does not exist.');
+  const style=document.dimStyles.find(style=>style.name===entity.style);
+  if(!style)throw new Error('Dimension style does not exist.');
   if(['linear','aligned'].includes(entity.kind)){
     point(entity.p1);point(entity.p2);if(samePoint(entity.p1,entity.p2))throw new Error('Dimension origins must differ.');
     if(entity.kind==='linear'&&!finite(entity.axisAngle))throw new Error('Linear dimension angle must be finite.');
   }else if(entity.kind==='angular'){point(entity.vertex);point(entity.p1);point(entity.p2);angularDefinition(entity);}
   else validateCircle(entity.center,entity.radius);
+  if(entity.textMidpoint!==undefined){
+    const movement=style.textMovement??0;
+    if(!['linear','aligned'].includes(entity.kind))throw new Error('Manual dimension text requires a linear or aligned dimension.');
+    point(entity.textMidpoint);
+    if(movement===0&&!dimensionTextGuideOnLine(entity))throw new Error('Dimension text guide must lie on the dimension line when DIMTMOVE is 0.');
+  }
   if(entity.textOverride!==undefined&&(typeof entity.textOverride!=='string'||entity.textOverride.length>2048||/[\r\n\x00-\x1f]/.test(entity.textOverride)))throw new Error('Dimension override must be single-line text of at most 2048 characters.');
   const geometry=annotationPrimitives(entity,document);positive(geometry.measurement,'Dimension measurement');geometry.boundsPoints.forEach(point);
   if(new TextEncoder().encode(escapeDXFText(geometry.label)).length>2048||entity.textOverride!=null&&new TextEncoder().encode(escapeDXFMText(entity.textOverride)).length>2048)throw new Error('Dimension label exceeds the encoded exchange limit.');
@@ -160,33 +239,103 @@ function angularDefinition(entity){
 }
 export function annotationPrimitives(entity,rawDocument={}){
   const document=styleContext(rawDocument);
-  if(TEXT_TYPES.has(entity.type)){const layout=textLayout(entity,document);return{segments:layout.corners.map((p,index)=>[p,layout.corners[(index+1)%4]]),arrows:[],texts:layout.lines,boundsPoints:layout.corners,...(layout.segments?{decorationSegments:layout.segments}:{}),...(layout.warnings?{warnings:layout.warnings}:{})};}
+  if(TEXT_TYPES.has(entity.type)){const layout=textLayout(entity,document);return{segments:layout.corners.map((p,index)=>[p,layout.corners[(index+1)%4]]),arrows:[],texts:layout.lines,boundsPoints:layout.corners,...(layout.segments?{decorationSegments:layout.segments}:{}),...(layout.decorationColors?{decorationColors:layout.decorationColors}:{}),...(layout.decorationColorSources?{decorationColorSources:layout.decorationColorSources}:{}),...(layout.warnings?{warnings:layout.warnings}:{})};}
   if(entity.type==='LEADER'){
     const segments=entity.points.slice(0,-1).map((p,i)=>[p,entity.points[i+1]]),arrows=[],a=entity.points[0],b=entity.points[1],length=Math.hypot(b.x-a.x,b.y-a.y),u={x:(b.x-a.x)/length,y:(b.y-a.y)/length},v={x:-u.y,y:u.x},size=entity.arrowSize;
     if(entity.arrowType==='architectural-tick'){const k=size;segments.push([{x:a.x-k*(u.x+v.x),y:a.y-k*(u.y+v.y)},{x:a.x+k*(u.x+v.x),y:a.y+k*(u.y+v.y)}]);}
     else arrows.push([a,{x:a.x+u.x*size+v.x*size*.35,y:a.y+u.y*size+v.y*size*.35},{x:a.x+u.x*size-v.x*size*.35,y:a.y+u.y*size-v.y*size*.35}]);
-    const layout=textLayout({type:'TEXT',position:entity.points.at(-1),text:entity.text,height:entity.height,rotation:0,style:entity.style},document);
-    return{segments,arrows,texts:layout.lines,boundsPoints:[...segments.flat(),...arrows.flat(),...layout.corners],definitionPoints:entity.points};
+    const layout=textLayout({type:entity.type,position:entity.points.at(-1),text:entity.text,height:entity.height,rotation:0,style:entity.style},document);
+    return{segments,arrows,texts:layout.lines,boundsPoints:[...segments.flat(),...arrows.flat(),...layout.corners],definitionPoints:entity.points,...(layout.warnings?.length?{warnings:layout.warnings}:{})};
   }
   if(entity.type!=='DIMENSION')return{segments:[],arrows:[],texts:[],boundsPoints:[]};
-  const style=document.dimStyles.find(item=>item.name===entity.style)??DEFAULT_DIM_STYLE,factor=style.scale*entity.scale,h=style.textHeight*factor,arrow=style.arrowSize*factor,gap=style.gap*factor;
-  const{measurement,label}=formatDimension(entity,document),segments=[],arrows=[],definition=[];let q1,q2,u,v,labelPosition,rotation;
+  const style=document.dimStyles.find(item=>item.name===entity.style)??DEFAULT_DIM_STYLE;
+  const textStyle=document.textStyles.find(item=>item.name===style.textStyle)??DEFAULT_TEXT_STYLE;
+  const factor=style.scale*entity.scale,arrow=style.arrowSize*factor,gap=style.gap*factor;
+  // Fixed heights ignore DIMSCALE. A block instance still scales its whole picture.
+  const h=textStyle.dxfFixedHeight?textStyle.defaultHeight*(entity[insertedDimensionScale]??1):style.textHeight*factor;
+  const{measurement,label}=formatDimension(entity,document),segments=[],arrows=[],definition=[],tickSegmentIndices=[];
+  const width=textWidth(label,h,textStyle),linearOrAligned=['linear','aligned'].includes(entity.kind);
+  const moveLine=entity.textMidpoint!==undefined&&(style.textMovement??0)===0;
+  const leaderStyle=entity.textMidpoint!==undefined&&style.textMovement===1;
+  let q1,q2,u,v,labelPosition,textMidpoint,rotation,outsideLabel,leader,projectedGuide;
+  let useNominalLabelAnchor=false;
   const shifted=(p,direction,amount)=>point({x:p.x+direction.x*amount,y:p.y+direction.y*amount});
   if(entity.kind==='angular'){
     const{start,sweep,radius}=angularDefinition(entity),count=Math.max(16,Math.ceil(Math.abs(sweep)/3)),arc=Array.from({length:count+1},(_,i)=>{const[c,s]=angleBasis(start+sweep*i/count);return shifted(entity.vertex,{x:c,y:s},radius);});q1=arc[0];q2=arc.at(-1);segments.push(...arc.slice(0,-1).map((p,i)=>[p,arc[i+1]]));
     for(const[p,angle]of[[entity.p1,start],[entity.p2,start+sweep]]){const[c,s]=angleBasis(angle),ray={x:c,y:s},length=Math.hypot(p.x-entity.vertex.x,p.y-entity.vertex.y),side=Math.sign(radius-length)||1;segments.push([shifted(entity.vertex,ray,length+side*style.extensionOffset*factor),shifted(entity.vertex,ray,radius+side*style.extensionOvershoot*factor)]);}
     for(const[p,angle,direction]of[[q1,start,Math.sign(sweep)],[q2,start+sweep,-Math.sign(sweep)]]){const[c,s]=angleBasis(angle),tangent={x:-s*direction,y:c*direction},normal={x:c,y:s};arrows.push([p,shifted(shifted(p,tangent,arrow),normal,arrow*.35),shifted(shifted(p,tangent,arrow),normal,-arrow*.35)]);}
     const middle=start+sweep/2,[c,s]=angleBasis(middle);labelPosition=shifted(entity.vertex,{x:c,y:s},radius+gap+h*.6);rotation=middle+90;definition.push(entity.vertex,entity.p1,entity.p2,entity.placement);
-  }else if(['linear','aligned'].includes(entity.kind)){
-    const angle=entity.kind==='linear'?entity.axisAngle:Math.atan2(entity.p2.y-entity.p1.y,entity.p2.x-entity.p1.x)*180/Math.PI,[c,s]=angleBasis(angle);u={x:c,y:s};v={x:-s,y:c};rotation=angle;
-    q1=shifted(entity.p1,v,(entity.placement.x-entity.p1.x)*v.x+(entity.placement.y-entity.p1.y)*v.y);q2=shifted(entity.p2,v,(entity.placement.x-entity.p2.x)*v.x+(entity.placement.y-entity.p2.y)*v.y);
-    if((q2.x-q1.x)*u.x+(q2.y-q1.y)*u.y<0){u={x:-u.x,y:-u.y};[q1,q2]=[q2,q1];}
-    for(const[p,q]of [[entity.p1,shifted(entity.p1,v,(entity.placement.x-entity.p1.x)*v.x+(entity.placement.y-entity.p1.y)*v.y)],[entity.p2,shifted(entity.p2,v,(entity.placement.x-entity.p2.x)*v.x+(entity.placement.y-entity.p2.y)*v.y)]]){
-      const side=Math.sign((q.x-p.x)*v.x+(q.y-p.y)*v.y)||1;segments.push([shifted(p,v,side*style.extensionOffset*factor),shifted(q,v,side*style.extensionOvershoot*factor)]);
+  }else if(linearOrAligned){
+    const angle=linearDimensionAngle(entity),[c,s]=angleBasis(angle);u={x:c,y:s};v={x:-s,y:c};rotation=angle;
+    // The extension step is per unit measured normal to the dimension line.
+    // An explicit zero is AutoCAD's default perpendicular direction.
+    const [obliqueCos,obliqueSin]=angleBasis(entity.obliqueAngle===0?90:entity.obliqueAngle??90);
+    if(!obliqueSin)throw new Error('Dimension extension lines cannot be parallel to the dimension line.');
+    const slope=obliqueCos/obliqueSin;
+    const extension=slope===0?v:{x:v.x+u.x*slope,y:v.y+u.y*slope};
+    const tip=p=>shifted(p,extension,(entity.placement.x-p.x)*v.x+(entity.placement.y-p.y)*v.y);
+    q1=tip(entity.p1);q2=tip(entity.p2);
+    const span=(q2.x-q1.x)*u.x+(q2.y-q1.y)*u.y;
+    if(slope!==0&&span===0)throw new Error('Oblique dimension extension lines must meet the dimension line at distinct points.');
+    for(const[p,q]of [[entity.p1,q1],[entity.p2,q2]]){
+      const side=Math.sign((q.x-p.x)*v.x+(q.y-p.y)*v.y)||1;
+      segments.push([shifted(p,extension,side*style.extensionOffset*factor),shifted(q,extension,side*style.extensionOvershoot*factor)]);
     }
-    labelPosition=shifted({x:midpoint(q1.x,q2.x),y:midpoint(q1.y,q2.y)},v,gap+h*.6);definition.push(entity.p1,entity.p2,entity.placement);
-    arrows.push([q1,shifted(shifted(q1,u,arrow),v,arrow*.35),shifted(shifted(q1,u,arrow),v,-arrow*.35)],[q2,shifted(shifted(q2,u,-arrow),v,arrow*.35),shifted(shifted(q2,u,-arrow),v,-arrow*.35)]);
-    segments.push([q1,q2]);
+    if(span<0)[q1,q2]=[q2,q1];
+    definition.push(entity.p1,entity.p2,entity.placement);
+    const modelFit=!entity.layoutId&&style.arrowType!=='architectural-tick'&&span!==0;
+    const measured=usesFontMetrics(textStyle)&&registeredFontMetrics(textStyle.fontFamily);
+    const glyphWidth=measured?width:width*1.1875,textFootprint=glyphWidth+2*gap;
+    const manual=entity.textMidpoint;
+    const distanceAlong=(from,to)=>(to.x-from.x)*u.x+(to.y-from.y)*u.y;
+    const guideDistance=manual?(manual.x-q1.x)*v.x+(manual.y-q1.y)*v.y:0;
+    // The above-line text center clears the extension-line tips before a leader is drawn.
+    if(leaderStyle&&Math.abs(guideDistance)>h/2+gap+style.extensionOvershoot*factor){
+      leader={origin:{x:midpoint(q1.x,q2.x),y:midpoint(q1.y,q2.y)},glyphWidth};
+    }
+    const crossesLine=manual&&!moveLine&&!leaderStyle&&Math.abs(guideDistance)<=h/2+gap;
+    const addDimensionSegment=(start,end)=>{
+      if(!crossesLine){segments.push([start,end]);return;}
+      const length=distanceAlong(start,end),middle=distanceAlong(start,manual);
+      const cutStart=middle-textFootprint/2,cutEnd=middle+textFootprint/2;
+      if(cutStart>=length||cutEnd<=0){segments.push([start,end]);return;}
+      if(cutStart>0)segments.push([start,shifted(start,u,cutStart)]);
+      if(cutEnd<length)segments.push([shifted(start,u,cutEnd),end]);
+    };
+    const manualTail=(tip,side)=>{
+      const outward=moveLine||leaderStyle&&!leader?side*distanceAlong(tip,manual):0;
+      return outward>0?outward+textFootprint/2:0;
+    };
+    const leftGuide=manualTail(q1,-1),rightGuide=manualTail(q2,1);
+    if(leaderStyle&&(leftGuide||rightGuide))projectedGuide=shifted(manual,v,-guideDistance);
+    // Fit uses the distance between the arrow tips. The label still measures
+    // the original definition points projected onto the dimension axis.
+    const available=(slope===0?measurement:Math.abs(span))*(1+4*Number.EPSILON);
+    const arrowsInside=!modelFit||available>=2*(arrow+gap);
+    const along=arrowsInside?arrow:-arrow;
+    const base1=shifted(q1,u,along),base2=shifted(q2,u,-along);
+    useNominalLabelAnchor=modelFit;
+    const halfArrowWidth=useNominalLabelAnchor?arrow/6:arrow*.35;
+    arrows.push([q1,shifted(base1,v,halfArrowWidth),shifted(base1,v,-halfArrowWidth)],[q2,shifted(base2,v,halfArrowWidth),shifted(base2,v,-halfArrowWidth)]);
+    if(modelFit){
+      // Above-line text and arrows can fit independently. Reserve room for both
+      // gaps and account for the simplified font advance when no metrics are used.
+      const outsideSide=!manual&&available<textFootprint?Math.sign(span):0;
+      if(arrowsInside&&!samePoint(base1,base2))addDimensionSegment(base1,base2);
+      for(const [side,tip,base,guideTail] of [[-1,q1,base1,leftGuide],[1,q2,base2,rightGuide]]){
+        const carriesText=side===outsideSide;
+        if(arrowsInside&&!carriesText&&!guideTail)continue;
+        const tail=arrowsInside?arrow:2*arrow;
+        const end=shifted(tip,u,side*Math.max(guideTail,tail+(carriesText?textFootprint:0)));
+        const start=arrowsInside?tip:base;
+        if(!samePoint(start,end)){if(side>0)addDimensionSegment(start,end);else addDimensionSegment(end,start);}
+        if(carriesText)outsideLabel=shifted(tip,u,side*(tail+textFootprint/2));
+      }
+    }else{
+      addDimensionSegment(q1,q2);
+      if(leftGuide)addDimensionSegment(shifted(q1,u,-leftGuide),q1);
+      if(rightGuide)addDimensionSegment(q2,shifted(q2,u,rightGuide));
+    }
   }else{
     const dx=entity.placement.x-entity.center.x,dy=entity.placement.y-entity.center.y,length=Math.hypot(dx,dy);if(!finite(length)||!length)throw new Error('Radial dimension placement must differ from the center.');
     u={x:dx/length,y:dy/length};v={x:-u.y,y:u.x};q2=shifted(entity.center,u,entity.radius);q1=entity.kind==='diameter'?shifted(entity.center,u,-entity.radius):entity.center;
@@ -195,15 +344,45 @@ export function annotationPrimitives(entity,rawDocument={}){
     labelPosition=entity.placement;rotation=0;definition.push(entity.center,entity.placement);
   }
   rotation=readableAngle(rotation);
+  if(useNominalLabelAnchor&&rotation===-90)rotation=90;
   if(style.arrowType==='architectural-tick'&&entity.kind!=='angular'){
-    for(const triangle of arrows){const p=triangle[0],bx=midpoint(triangle[1].x,triangle[2].x)-p.x,by=midpoint(triangle[1].y,triangle[2].y)-p.y,length=Math.hypot(bx,by),dx=arrow*(bx-by)/length,dy=arrow*(by+bx)/length;segments.push([point({x:p.x-dx,y:p.y-dy}),point({x:p.x+dx,y:p.y+dy})]);}arrows.length=0;
+    const triangles=[...arrows];arrows.length=0;
+    const halfWidth=style.tickWidth===undefined?null:positive(positive(style.tickWidth*factor,'Effective tick width')/2,'Half tick width');
+    for(const triangle of triangles){const p=triangle[0],bx=midpoint(triangle[1].x,triangle[2].x)-p.x,by=midpoint(triangle[1].y,triangle[2].y)-p.y,length=Math.hypot(bx,by),dx=arrow*(bx-by)/length,dy=arrow*(by+bx)/length;
+      const a=point({x:p.x-dx,y:p.y-dy}),b=point({x:p.x+dx,y:p.y+dy});segments.push([a,b]);
+      if(halfWidth!==null){
+        const length=positive(Math.hypot(b.x-a.x,b.y-a.y),'Tick direction length'),ox=-(b.y-a.y)/length*halfWidth,oy=(b.x-a.x)/length*halfWidth;
+        const corners=[point({x:a.x+ox,y:a.y+oy}),point({x:b.x+ox,y:b.y+oy}),point({x:b.x-ox,y:b.y-oy}),point({x:a.x-ox,y:a.y-oy})];
+        tickSegmentIndices.push(segments.length-1);arrows.push([corners[0],corners[1],corners[2]],[corners[0],corners[2],corners[3]]);
+      }
+    }
   }
-  if(['linear','aligned'].includes(entity.kind)){const[c,s]=angleBasis(rotation);labelPosition=shifted({x:midpoint(q1.x,q2.x),y:midpoint(q1.y,q2.y)},{x:-s,y:c},gap+h*.6);}
-  const textStyle=document.textStyles.find(item=>item.name===style.textStyle)??DEFAULT_TEXT_STYLE;
-  const width=textWidth(label,h,textStyle),[c,s]=angleBasis(rotation),textOrigin=point({x:labelPosition.x-width/2*c,y:labelPosition.y-width/2*s});
-  const layout=textLayout({type:'TEXT',position:textOrigin,text:label,height:h,rotation,style:style.textStyle},document);
+  const[c,s]=angleBasis(rotation);
+  if(linearOrAligned){
+    const center=outsideLabel??{x:midpoint(q1.x,q2.x),y:midpoint(q1.y,q2.y)},normal={x:-s,y:c};
+    // A moved label uses a guide in modes 0 and 1, and a midpoint in free movement.
+    if(entity.textMidpoint){
+      textMidpoint=entity.textMidpoint;
+      labelPosition=shifted(projectedGuide??textMidpoint,normal,moveLine||leaderStyle?gap:-h/2);
+      if(leader){
+        const axis={x:c,y:s},origin=leader.origin;
+        const projection=(textMidpoint.x-origin.x)*c+(textMidpoint.y-origin.y)*s;
+        const rounding=8*Number.EPSILON*Math.max(1,Math.abs(textMidpoint.x),Math.abs(textMidpoint.y),Math.abs(origin.x),Math.abs(origin.y));
+        const side=projection< -rounding?-1:1;
+        const elbow=shifted(textMidpoint,axis,-side*gap);
+        const landing=shifted(textMidpoint,axis,side*(leader.glyphWidth+gap));
+        segments.push([origin,elbow],[elbow,landing]);
+        labelPosition=shifted(labelPosition,axis,side*leader.glyphWidth/2);
+      }
+    }else{
+      labelPosition=shifted(center,normal,useNominalLabelAnchor?gap:gap+h*.6);
+      if(useNominalLabelAnchor)textMidpoint=shifted(labelPosition,normal,h/2);
+    }
+  }
+  const textOrigin=point({x:labelPosition.x-width/2*c,y:labelPosition.y-width/2*s});
+  const layout=textLayout({type:entity.type,position:textOrigin,text:label,height:h,rotation,style:style.textStyle},document);
   const fontFields=layout.lines[0].metricStatus?Object.fromEntries(['metricStatus','fontCapRatio','fontSHA256','renderText'].filter(k=>layout.lines[0][k]!==undefined).map(k=>[k,layout.lines[0][k]])):{};
-  return{segments,arrows,texts:[{text:label,position:labelPosition,width,height:h,rotation,fontFamily:textStyle.fontFamily,widthFactor:textStyle.widthFactor,align:'center',...fontFields}],boundsPoints:[...segments.flat(),...arrows.flat(),...layout.corners],definitionPoints:definition,measurement,label,dimensionLine:[q1,q2]};
+  return{segments,arrows,texts:[{text:label,position:labelPosition,width,height:h,rotation,fontFamily:textStyle.fontFamily,widthFactor:textStyle.widthFactor,align:'center',...fontFields}],boundsPoints:[...segments.flat(),...arrows.flat(),...layout.corners],definitionPoints:definition,measurement,label,dimensionLine:[q1,q2],...(textMidpoint?{textMidpoint}:{}),...(tickSegmentIndices.length?{tickSegmentIndices}:{}),...(layout.warnings?.length?{warnings:layout.warnings}:{})};
 }
 export const dimensionGeometry=annotationPrimitives;
 function validateLeader(entity,document){
@@ -309,7 +488,7 @@ export function parseCoordinate3D(text,base={x:0,y:0,z:0},settings={}){
   const components=source.split(',');if(![2,3].includes(components.length)||source.includes('<'))throw new Error('3D points use Cartesian X,Y,Z or @dX,dY,dZ; 3D polar input is not supported.');
   const origin=relative?point3(base):{x:0,y:0,z:0};return point3({x:origin.x+parseLength(components[0],settings),y:origin.y+parseLength(components[1],settings),z:origin.z+(components[2]===undefined?0:parseLength(components[2],settings))});
 }
-function normalizeCamera3D(raw=DEFAULT_CAMERA3D){
+export function normalizeCamera3D(raw=DEFAULT_CAMERA3D){
   if(!raw||typeof raw!=='object'||Array.isArray(raw))throw new Error('3D camera must be an object.');
   const camera={...DEFAULT_CAMERA3D,...raw,target:point3(raw.target===undefined?DEFAULT_CAMERA3D.target:raw.target),orbitCenter:raw.orbitCenter==null?null:point3(raw.orbitCenter)};
   if(!finite(camera.scale)||camera.scale<MIN_SCALE||camera.scale>MAX_SCALE||!finite(camera.yaw)||!finite(camera.pitch)||!finite(camera.roll)||camera.pitch<-90||camera.pitch>90)throw new Error('3D camera needs finite angles, pitch -90..90, and scale 0.000001..1000000.');
@@ -371,24 +550,24 @@ export function makeSphereMesh(rawCenter,radius,latitudeSegments=16,longitudeSeg
   return meshResult(vertices,faces,'SPHERE');
 }
 /** Normalize locally, reject self intersections, and ear-clip a simple concave XY polygon. */
-export function triangulatePolygon(rawPoints){
+export function triangulatePolygon(rawPoints,{preserveVertices=false}={}){
   if(!Array.isArray(rawPoints)||rawPoints.length<3||rawPoints.length>MAX_EXTRUSION_VERTICES)throw new Error('EXTRUDE profiles require 3..4096 vertices.');
   const original=rawPoints.map(point),origin=original[0],scale=Math.max(...original.flatMap(p=>[Math.abs(p.x-origin.x),Math.abs(p.y-origin.y)]));
   if(!finite(scale)||scale===0)throw new Error('EXTRUDE profile span is degenerate or exceeds the numeric range.');
   let vertices=original.map((p,index)=>({x:(p.x-origin.x)/scale,y:(p.y-origin.y)/scale,index}));const tolerance=Number.EPSILON*64;
   const cross=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x),on=(a,b,p)=>Math.abs(cross(a,b,p))<=tolerance&&p.x>=Math.min(a.x,b.x)-tolerance&&p.x<=Math.max(a.x,b.x)+tolerance&&p.y>=Math.min(a.y,b.y)-tolerance&&p.y<=Math.max(a.y,b.y)+tolerance;
   for(let i=0;i<vertices.length;i++)for(let j=i+1;j<vertices.length;j++){if(j===i+1||i===0&&j===vertices.length-1)continue;const a=vertices[i],b=vertices[(i+1)%vertices.length],c=vertices[j],d=vertices[(j+1)%vertices.length],abC=cross(a,b,c),abD=cross(a,b,d),cdA=cross(c,d,a),cdB=cross(c,d,b);if(on(a,b,c)||on(a,b,d)||on(c,d,a)||on(c,d,b)||abC*abD<0&&cdA*cdB<0)throw new Error('EXTRUDE profile must be simple, without self-intersections or touching edges.');}
-  let changed=true;while(changed&&vertices.length>3){changed=false;for(let i=0;i<vertices.length;i++)if(on(vertices[(i-1+vertices.length)%vertices.length],vertices[(i+1)%vertices.length],vertices[i])){vertices.splice(i,1);changed=true;break;}}
+  let changed=!preserveVertices;while(changed&&vertices.length>3){changed=false;for(let i=0;i<vertices.length;i++)if(on(vertices[(i-1+vertices.length)%vertices.length],vertices[(i+1)%vertices.length],vertices[i])){vertices.splice(i,1);changed=true;break;}}
   let twiceArea=0;vertices.forEach((p,i)=>{const q=vertices[(i+1)%vertices.length];twiceArea+=p.x*q.y-q.x*p.y;});if(Math.abs(twiceArea)<=tolerance)throw new Error('EXTRUDE profile has zero or numerically unresolved area.');if(twiceArea<0)vertices.reverse();
   const remaining=vertices.map((_,i)=>i),triangles=[];
   while(remaining.length>3){let clipped=false;for(let i=0;i<remaining.length;i++){const ia=remaining[(i-1+remaining.length)%remaining.length],ib=remaining[i],ic=remaining[(i+1)%remaining.length],a=vertices[ia],b=vertices[ib],c=vertices[ic];if(cross(a,b,c)<=tolerance)continue;
     if(remaining.some(index=>![ia,ib,ic].includes(index)&&cross(a,b,vertices[index])>=-tolerance&&cross(b,c,vertices[index])>=-tolerance&&cross(c,a,vertices[index])>=-tolerance))continue;
     triangles.push([ia,ib,ic]);remaining.splice(i,1);clipped=true;break;}
     if(!clipped)throw new Error('EXTRUDE triangulation could not resolve this polygon.');
-  }triangles.push([...remaining]);return{points:vertices.map(vertex=>({...original[vertex.index]})),triangles};
+  }triangles.push([...remaining]);return{points:vertices.map(vertex=>({...original[vertex.index]})),triangles,...(preserveVertices?{indices:vertices.map(vertex=>vertex.index)}:{})};
 }
 export function extrudeProfile(entity,height){
-  signedHeight(height);if(!['RECTANG','PLINE'].includes(entity.type)||entity.type==='PLINE'&&!entity.closed)throw new Error('EXTRUDE requires a closed planar RECTANG or PLINE.');
+  signedHeight(height);if(!['RECTANG','PLINE'].includes(entity.type)||entity.type==='PLINE'&&!entity.closed)throw new Error('EXTRUDE requires a closed planar RECTANG or PLINE.');straightOnly(entity,'EXTRUDE');
   const{points,triangles}=triangulatePolygon(entity.points),n=points.length,vertices=[...points.map(p=>({...p,z:0})),...points.map(p=>({...p,z:height}))],faces=[];
   for(const t of triangles)faces.push([...t].reverse(),t.map(index=>index+n));
   for(let i=0;i<n;i++)faces.push([i,(i+1)%n,(i+1)%n+n,i+n]);if(height<0)faces.forEach(face=>face.reverse());
@@ -404,6 +583,77 @@ export function spatialProfilePlane(entity){
   triangulatePolygon(entity.points.map(p=>{const q=worldToPlane(p,ucs);return{x:q.x,y:q.y};}));return ucs;
 }
 export function extrudeSpatialProfile(entity,height){const ucs=spatialProfilePlane(entity),local={...entity,type:'PLINE',points:entity.points.map(p=>{const q=worldToPlane(p,ucs);return{x:q.x,y:q.y};}),closed:true},mesh=extrudeProfile(local,height);mesh.vertices=mesh.vertices.map(p=>planeToWorld(p,ucs));validateMesh(mesh);return mesh;}
+
+/** Project for connectivity decisions only; stored surface coordinates are exact copies. */
+export function makePlanarSurface(points){
+  validatePolyline3D(points,true);
+  if(points.length>MAX_EXTRUSION_VERTICES)throw Error('Surface creation is limited to 4096 boundary vertices.');
+  const plane=spatialProfilePlane({type:'POLY3D',points,closed:true});
+  const local=points.map(p=>{const q=worldToPlane(p,plane);return{x:q.x,y:q.y};});
+  const {triangles,indices}=triangulatePolygon(local,{preserveVertices:true});
+  return validateMesh({type:'MESH',vertices:points.map(point3),faces:triangles.map(face=>face.map(i=>indices[i]))});
+}
+
+/** A bounded, planar disk with one simple boundary; no holes or overlapping faces. */
+export function planarMeshSurface(entity){
+  if(entity.type!=='MESH')throw Error('Choose a planar mesh surface.');
+  if(entity.vertices?.length>MAX_EXTRUSION_VERTICES||entity.faces?.length>MAX_EXTRUSION_VERTICES*2)throw Error('Surface extrusion is limited to 4096 vertices and 8192 faces.');
+  validateMesh(entity);
+  const triangles=entity.faces.flatMap(f=>f.length===3?[[...f]]:[[f[0],f[1],f[2]],[f[0],f[2],f[3]]]);
+  if(triangles.length>MAX_EXTRUSION_VERTICES*2)throw Error('Surface extrusion is limited to 8192 triangles.');
+  const plane=ucsFromThreePoints(...triangles[0].map(i=>entity.vertices[i])),origin=entity.vertices[0];
+  // Use the direct face cross product for the offset, avoiding a second basis cross.
+  const normal=faceNormal(entity.vertices,triangles[0]),normalLength=Math.hypot(normal.x,normal.y,normal.z);
+  plane.zAxis={x:normal.x/normalLength,y:normal.y/normalLength,z:normal.z/normalLength};
+  const local=entity.vertices.map(p=>worldToPlane(p,plane));
+  let span=0;for(const p of entity.vertices)span=Math.max(span,Math.hypot(p.x-origin.x,p.y-origin.y,p.z-origin.z));
+  if(!finite(span)||local.some(p=>Math.abs(p.z)>Math.max(1,span)*1e-9))throw Error('EXTRUDE requires a planar surface.');
+  const scale=Math.max(...local.flatMap(p=>[Math.abs(p.x),Math.abs(p.y)]));
+  if(!finite(scale)||!scale)throw Error('Surface span is numerically unresolved.');
+  const points=local.map(p=>({x:p.x/scale,y:p.y/scale})),tolerance=Number.EPSILON*64;
+  const cross=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+  const on=(a,b,p)=>Math.abs(cross(a,b,p))<=tolerance&&p.x>=Math.min(a.x,b.x)-tolerance&&p.x<=Math.max(a.x,b.x)+tolerance&&p.y>=Math.min(a.y,b.y)-tolerance&&p.y<=Math.max(a.y,b.y)+tolerance;
+  const edges=new Map();
+  for(const face of triangles){
+    if(cross(...face.map(i=>points[i]))<=tolerance)throw Error('Surface faces must have consistent nondegenerate orientation.');
+    for(let i=0;i<3;i++){const a=face[i],b=face[(i+1)%3],key=a<b?`${a}:${b}`:`${b}:${a}`,uses=edges.get(key)||[];uses.push([a,b]);edges.set(key,uses);}
+  }
+  const boundaryEdges=[];
+  for(const uses of edges.values()){
+    if(uses.length===1)boundaryEdges.push(uses[0]);
+    else if(uses.length!==2||uses[0][0]!==uses[1][1]||uses[0][1]!==uses[1][0])throw Error('Surface must be manifold without overlapping or reversed faces.');
+  }
+  if(boundaryEdges.length<3)throw Error('Surface needs one open boundary, not a closed solid.');
+  const next=new Map(),incoming=new Set();
+  for(const [a,b]of boundaryEdges){if(next.has(a)||incoming.has(b))throw Error('Surface boundary cannot branch or touch itself.');next.set(a,b);incoming.add(b);}
+  const boundary=[],seen=new Set();let vertex=boundaryEdges[0][0];
+  while(!seen.has(vertex)){if(!next.has(vertex))throw Error('Surface boundary must close.');seen.add(vertex);boundary.push(vertex);vertex=next.get(vertex);}
+  if(vertex!==boundary[0]||boundary.length!==boundaryEdges.length||entity.vertices.length-edges.size+triangles.length!==1)throw Error('Surface must be connected with one boundary and no holes.');
+  // Validate the boundary independently from its stored triangulation.
+  triangulatePolygon(boundary.map(i=>points[i]),{preserveVertices:true});
+  const unique=[...edges.values()].map(uses=>uses[0]);
+  for(let i=0;i<unique.length;i++)for(let j=i+1;j<unique.length;j++){
+    const [ai,bi]=unique[i],[ci,di]=unique[j],a=points[ai],b=points[bi],c=points[ci],d=points[di];
+    if(Math.max(a.x,b.x)<Math.min(c.x,d.x)-tolerance||Math.max(c.x,d.x)<Math.min(a.x,b.x)-tolerance||Math.max(a.y,b.y)<Math.min(c.y,d.y)-tolerance||Math.max(c.y,d.y)<Math.min(a.y,b.y)-tolerance)continue;
+    const shared=[ai,bi].filter(v=>v===ci||v===di);
+    if(shared.length){const v=points[shared[0]],p=points[ai===shared[0]?bi:ai],q=points[ci===shared[0]?di:ci];if(on(v,p,q)||on(v,q,p))throw Error('Surface edges overlap.');continue;}
+    if(on(a,b,c)||on(a,b,d)||on(c,d,a)||on(c,d,b)||cross(a,b,c)*cross(a,b,d)<0&&cross(c,d,a)*cross(c,d,b)<0)throw Error('Surface edges intersect or overlap.');
+  }
+  return{plane,triangles,boundary};
+}
+
+export function extrudeMeshSurface(entity,height){
+  return extrudePreparedMeshSurface(entity,height,planarMeshSurface(entity));
+}
+function extrudePreparedMeshSurface(entity,height,{plane,triangles,boundary}){
+  signedHeight(height);const n=entity.vertices.length,normal=plane.zAxis;
+  const vertices=[...entity.vertices.map(point3),...entity.vertices.map(p=>point3({x:p.x+height*normal.x,y:p.y+height*normal.y,z:p.z+height*normal.z}))],faces=[];
+  for(const f of triangles)faces.push([...f].reverse(),f.map(i=>i+n));
+  for(let i=0;i<boundary.length;i++){const a=boundary[i],b=boundary[(i+1)%boundary.length];faces.push([a,b,b+n,a+n]);}
+  if(height<0)faces.forEach(f=>f.reverse());
+  const {id,vertices:discardVertices,faces:discardFaces,primitive:discardPrimitive,...properties}=entity;
+  return validateMesh({...properties,type:'MESH',vertices,faces,primitive:'EXTRUDE'});
+}
 export function extrudeCircleProfile(entity,height){const spatial=entity.type==='CIRCLE3D',plane=spatial?{origin:entity.center,xAxis:entity.xAxis,yAxis:entity.yAxis,normal:normalizeUCS({origin:entity.center,xAxis:entity.xAxis,yAxis:entity.yAxis}).zAxis}:constructionPlane(presetUCS('XY',{...entity.center,z:0})),mesh=makeCylinderMesh({x:0,y:0,z:0},entity.radius,height,32);mesh.vertices=mesh.vertices.map(p=>planeToWorld(p,plane));mesh.primitive='EXTRUDE';mesh.layer=entity.layer;if(entity.color)mesh.color=entity.color;if(entity.lineweight!==undefined)mesh.lineweight=entity.lineweight;validateMesh(mesh);return mesh;}
 export function entityEdges(entity,document={}){
   if(SPATIAL_CURVES.has(entity.type)){const points=sampleSpatialCurve(entity);return points.slice(0,-1).map((p,i)=>[p,points[i+1]]);}
@@ -415,29 +665,32 @@ export function bounds3D(entities,document={}){
   let result=null;for(const entity of entities)for(const p of entityPoints(entity,document)){const z=p.z??0;if(!result)result={minX:p.x,maxX:p.x,minY:p.y,maxY:p.y,minZ:z,maxZ:z};else{result.minX=Math.min(result.minX,p.x);result.maxX=Math.max(result.maxX,p.x);result.minY=Math.min(result.minY,p.y);result.maxY=Math.max(result.maxY,p.y);result.minZ=Math.min(result.minZ,z);result.maxZ=Math.max(result.maxZ,z);}}return result;
 }
 export function rotateEntity3D(entity,rawBase,axis,degrees){
-  if(!TYPES3D.has(entity.type))throw new Error('ROTATE3D supports MESH and POLY3D only.');const base=point3(rawBase);if(!['X','Y','Z'].includes(axis)||!finite(degrees))throw new Error('ROTATE3D requires world axis X/Y/Z and a finite angle.');
-  const[c,s]=angleBasis(degrees),mapping=p=>{const x=p.x-base.x,y=p.y-base.y,z=p.z-base.z;return axis==='X'?{x:p.x,y:base.y+y*c-z*s,z:base.z+y*s+z*c}:axis==='Y'?{x:base.x+x*c+z*s,y:p.y,z:base.z-x*s+z*c}:{x:base.x+x*c-y*s,y:base.y+x*s+y*c,z:p.z};};const source=clone(entity);if(SPATIAL_CURVES.has(entity.type)){const direction=p=>axis==='X'?{x:p.x,y:p.y*c-p.z*s,z:p.y*s+p.z*c}:axis==='Y'?{x:p.x*c+p.z*s,y:p.y,z:-p.x*s+p.z*c}:{x:p.x*c-p.y*s,y:p.x*s+p.y*c,z:p.z};source.xAxis=direction(entity.xAxis);source.yAxis=direction(entity.yAxis);}return mapEntity(source,mapping);
-}
-
-export function worldToScreen(p, viewport, width, height) {
-  return { x: width / 2 + (p.x - viewport.center.x) * viewport.scale, y: height / 2 - (p.y - viewport.center.y) * viewport.scale };
-}
-
-export function screenToWorld(p, viewport, width, height) {
-  return { x: viewport.center.x + (p.x - width / 2) / viewport.scale, y: viewport.center.y - (p.y - height / 2) / viewport.scale };
-}
-
-/** Return a new viewport with the same world point beneath the supplied screen point. */
-export function zoomAt(viewport, factor, screen, width, height) {
-  if (!finite(factor) || factor <= 0) throw new Error('Zoom factor must be positive and finite.');
-  const anchor = screenToWorld(screen, viewport, width, height);
-  const scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, viewport.scale * factor));
-  return { center: { x: anchor.x - (screen.x - width / 2) / scale, y: anchor.y + (screen.y - height / 2) / scale }, scale };
-}
-
-/** Positive screen deltas drag drawing content right/down. */
-export function pan(viewport, dx, dy) {
-  return { center: { x: viewport.center.x - dx / viewport.scale, y: viewport.center.y + dy / viewport.scale }, scale: viewport.scale };
+  if(!TYPES3D.has(entity.type))throw new Error('ROTATE3D supports MESH and POLY3D only.');
+  const base=point3(rawBase);
+  if(!['X','Y','Z'].includes(axis)||!finite(degrees))throw new Error('ROTATE3D requires world axis X/Y/Z and a finite angle.');
+  const [c,s]=angleBasis(degrees);
+  const mapping=p=>{
+    const x=p.x-base.x,y=p.y-base.y,z=p.z-base.z;
+    if(axis==='X')return {x:p.x,y:base.y+y*c-z*s,z:base.z+y*s+z*c};
+    if(axis==='Y')return {x:base.x+x*c+z*s,y:p.y,z:base.z-x*s+z*c};
+    return {x:base.x+x*c-y*s,y:base.y+x*s+y*c,z:p.z};
+  };
+  const rotateDirection=({x,y,z})=>{
+    if(axis==='X')return {x,y:y*c-z*s,z:y*s+z*c};
+    if(axis==='Y')return {x:x*c+z*s,y,z:-x*s+z*c};
+    return {x:x*c-y*s,y:x*s+y*c,z};
+  };
+  const source=clone(entity);
+  if(SPATIAL_CURVES.has(entity.type)){
+    source.xAxis=rotateDirection(entity.xAxis);
+    source.yAxis=rotateDirection(entity.yAxis);
+  }else if(source.type==='POLY3D'&&source.dxfPolyline2D){
+    const plane=source.dxfPolyline2D;
+    const normal=rotateDirection(plane.normal??{x:0,y:0,z:1});
+    if(normal.x===0&&normal.y===0&&normal.z===1)delete plane.normal;
+    else plane.normal=normal;
+  }
+  return mapEntity(source,mapping);
 }
 
 export function entityPoints(entity,document={}) {
@@ -451,15 +704,12 @@ export function entityPoints(entity,document={}) {
   if(entity.type==='POLY3D')return entity.points;
   if(entity.type==='IMAGE')return imageCorners(entity);
   if(TEXT_TYPES.has(entity.type)||entity.type==='DIMENSION'||entity.type==='LEADER')return annotationPrimitives(entity,document).boundsPoints;
-  if (entity.type === 'ARC') {
-    const extrema = [arcPoint(entity, 0), arcPoint(entity, 1)];
-    for (const angle of [0,90,180,270]) if (angleOnArc(entity,angle)) { const [x,y]=angleBasis(angle); extrema.push({x:entity.center.x+entity.radius*x,y:entity.center.y+entity.radius*y}); }
-    return extrema;
-  }
+  if (entity.type === 'ARC') return [arcPoint(entity,0), arcPoint(entity,1), ...arcQuadrantPoints(entity)];
   if (entity.type === 'CIRCLE') {
     const { center: c, radius: r } = entity;
     return [{ x: c.x + r, y: c.y }, { x: c.x, y: c.y + r }, { x: c.x - r, y: c.y }, { x: c.x, y: c.y - r }];
   }
+  if(hasPolylineArcs(entity))return[...entity.points,...polylinePieces(entity).flatMap(({arc})=>arc?[0,90,180,270].filter(angle=>angleOnArc(arc,angle)).map(angle=>{const[x,y]=angleBasis(angle);return{x:arc.center.x+arc.radius*x,y:arc.center.y+arc.radius*y};}):[])];
   return entity.type === 'LINE' ? [entity.start, entity.end] : ['RECTANG', 'PLINE'].includes(entity.type) ? entity.points : [];
 }
 
@@ -472,7 +722,7 @@ export function entityGripPoints(entity,document={}) {
   if(entity.type==='HATCH')return entityGripPoints(entity.boundary,document);
   if(entity.type==='INSERT')return[entity.position];
   if(entity.type==='IMAGE')return imageCorners(entity);
-  if(entity.type==='LEADER')return entity.points;
+  if(entity.type==='LEADER'||entity.type==='PLINE')return entity.points;
   if(TEXT_TYPES.has(entity.type))return entity.type==='MTEXT'?[entity.position,textWorld(entity,entity.width,0)]:[entity.position];
   if(entity.type==='DIMENSION')return entity.kind==='angular'?[entity.vertex,entity.p1,entity.p2,entity.placement]:['linear','aligned'].includes(entity.kind)?[entity.p1,entity.p2,entity.placement]:[entity.center,entity.placement];
   return entity.type === 'ARC' ? [arcPoint(entity,0),arcPoint(entity,0.5),arcPoint(entity,1),{...entity.center}] : entity.type === 'CIRCLE' ? [{ ...entity.center }, ...entityPoints(entity,document)] : entityPoints(entity,document);
@@ -493,6 +743,17 @@ function validateArc(entity) {
 export function arcPoint(entity, fraction) {
   const [cosine,sine]=angleBasis(entity.startAngle%360+entity.sweepAngle*fraction);
   return {x:entity.center.x+entity.radius*cosine,y:entity.center.y+entity.radius*sine};
+}
+
+// Share the swept cardinal points between bounds and quadrant snaps.
+function arcQuadrantPoints(entity, forSnap=false) {
+  const points = [];
+  for (const angle of [0,90,180,270]) {
+    if (!(forSnap ? arcContains(entity,angle) : angleOnArc(entity,angle))) continue;
+    const [x,y] = angleBasis(angle);
+    points.push({x:entity.center.x+entity.radius*x, y:entity.center.y+entity.radius*y});
+  }
+  return points;
 }
 
 function angleOnArc(entity, angle) {
@@ -524,6 +785,77 @@ function validatePolyline(points, closed) {
   if (closed && samePoint(points[0], points.at(-1))) throw new Error('Closed PLINE stores distinct end vertices.');
 }
 
+
+// PLINE arc segments use DXF bulges: bulges[i] belongs to the segment from
+// vertex i to the next, and is tan(sweep/4), positive counterclockwise. A
+// PLINE without arcs stores no bulges; width is one constant global width.
+export const hasPolylineArcs=entity=>entity?.type==='PLINE'&&Array.isArray(entity.bulges)&&entity.bulges.some(bulge=>bulge!==0);
+export function bulgeArc(a,b,bulge){
+  const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy),offset=d*(1-bulge*bulge)/(4*bulge),center={x:(a.x+b.x)/2-dy/d*offset,y:(a.y+b.y)/2+dx/d*offset};
+  return{center,radius:d*(1+bulge*bulge)/(4*Math.abs(bulge)),startAngle:Math.atan2(a.y-center.y,a.x-center.x)*180/Math.PI,sweepAngle:4*Math.atan(bulge)*180/Math.PI};
+}
+export function polylinePieces(entity){
+  const points=entity.points,n=points.length;return Array.from({length:entity.closed?n:n-1},(_,index)=>{const start=points[index],end=points[(index+1)%n],bulge=entity.bulges?.[index]??0;return{index,start,end,bulge,arc:bulge?bulgeArc(start,end,bulge):null};});
+}
+export function polylineDisplayPoints(entity,stepDegrees=4){
+  if(!hasPolylineArcs(entity))return entity.points;const out=[];
+  for(const piece of polylinePieces(entity)){out.push(piece.start);if(piece.arc){const steps=Math.max(2,Math.ceil(Math.abs(piece.arc.sweepAngle)/stepDegrees));for(let k=1;k<steps;k++)out.push(arcPoint(piece.arc,k/steps));}}
+  if(!entity.closed)out.push(entity.points.at(-1));return out;
+}
+export function polylineMeasure(entity){
+  let length=0,area=0;const origin=entity.points[0];
+  for(const {start:a,end:b,arc} of polylinePieces(entity)){
+    area+=(a.x-origin.x)*(b.y-origin.y)-(b.x-origin.x)*(a.y-origin.y);
+    if(arc){const theta=arc.sweepAngle*Math.PI/180;length+=arc.radius*Math.abs(theta);area+=arc.radius*arc.radius*(theta-Math.sin(theta));}else length+=Math.hypot(b.x-a.x,b.y-a.y);
+  }
+  return{length,area:entity.closed?Math.abs(area)/2:undefined};
+}
+function validatePolylineExtras(entity){
+  if(entity.bulges!==undefined){
+    if(!Array.isArray(entity.bulges)||entity.bulges.length!==entity.points.length||entity.bulges.some(bulge=>!finite(bulge)))throw new Error('PLINE bulges must hold one finite number per vertex.');
+    for(const {arc} of polylinePieces(entity))if(arc){validateCircle(arc.center,arc.radius);if(!finite(arc.startAngle))throw new Error('PLINE arc segment is out of range.');}
+  }
+  if(entity.width!==undefined&&(!finite(entity.width)||entity.width<0))throw new Error('PLINE width must be zero or positive and finite.');
+}
+const straightOnly=(entity,action)=>{if(hasPolylineArcs(entity))throw new Error(`${action} does not yet accept polylines with arc segments; EXPLODE the polyline first.`);};
+
+export function horizontalPolylineElevation(points){
+  const first=points[0]?.z;
+  return finite(first)&&points.every(point=>point.z===first)?first:undefined;
+}
+
+export function vertexAlignedPolylinePaths(points,closed,pattern){
+  const period=pattern.reduce((total,length)=>total+length,0);
+  const segments=points.slice(0,closed?undefined:-1).map((start,index)=>{
+    const end=points[(index+1)%points.length];
+    const dx=end.x-start.x,dy=end.y-start.y,length=Math.hypot(dx,dy);
+    if(length<period)return {end};
+    // Split the excess equally between the two half-dashes at the ends.
+    const inset=(pattern[0]+length%period)/(2*length);
+    const interior=[{x:start.x+dx*inset,y:start.y+dy*inset},{x:end.x-dx*inset,y:end.y-dy*inset}];
+    return {end,interior};
+  });
+  const interiors=segments.flatMap(segment=>segment.interior?[segment.interior]:[]);
+  // Use a gap as the seam of a closed path to leave its vertices joined.
+  const seamIndex=closed?segments.findIndex(segment=>segment.interior):-1;
+  const seam=segments[seamIndex];
+  const ordered=seam?segments.slice(seamIndex+1).concat(segments.slice(0,seamIndex)):
+    closed?segments.slice(0,-1):segments;
+  let run=[seam?.interior[1]??points[0]];
+  const vertexPaths=[run];
+  if(seam)run.push(seam.end);
+  for(const {end,interior} of ordered){
+    if(interior){
+      run.push(interior[0]);
+      run=[interior[1]];
+      vertexPaths.push(run);
+    }
+    run.push(end);
+  }
+  if(seam)run.push(seam.interior[0]);
+  return {vertexPaths,interiors,closeVertexPath:closed&&!seam};
+}
+
 function mapEntity(entity, mapping, radiusFactor = 1,rawDocument={}) {
   const transformed = clone(entity);
   if(entity.type==='VIEWPORT'){const points=normalizeViewportBoundary(viewportBoundaryPoints(entity).map(p=>point(mapping(p))));transformed.frame=viewportFrameFromPoints(points);transformed.points=points;const f=transformed.frame,corners=viewportBoundaryPoints({frame:f});if(entity.boundary||points.some((p,i)=>p.x!==corners[i]?.x||p.y!==corners[i]?.y))transformed.boundary=points;else delete transformed.boundary;}
@@ -550,6 +882,7 @@ function mapEntity(entity, mapping, radiusFactor = 1,rawDocument={}) {
     validateText(transformed,styleContext(rawDocument));
   }else if(entity.type==='DIMENSION'){
     transformed.placement=point(mapping(entity.placement));transformed.scale*=radiusFactor;
+    if(entity.textMidpoint)transformed.textMidpoint=point(mapping(entity.textMidpoint));
     if(['linear','aligned','angular'].includes(entity.kind)){transformed.p1=point(mapping(entity.p1));transformed.p2=point(mapping(entity.p2));if(entity.kind==='angular')transformed.vertex=point(mapping(entity.vertex));}
     else{transformed.center=point(mapping(entity.center));transformed.radius*=radiusFactor;}
     validateDimension(transformed,styleContext(rawDocument));
@@ -558,7 +891,7 @@ function mapEntity(entity, mapping, radiusFactor = 1,rawDocument={}) {
     if (samePoint(transformed.start, transformed.end)) throw new Error('Transformation collapses LINE endpoints.');
   } else if (['RECTANG', 'PLINE'].includes(entity.type)) {
     transformed.points = entity.points.map(p => point(mapping(p)));
-    if (entity.type === 'RECTANG') validateRectangle(transformed.points); else validatePolyline(transformed.points, transformed.closed);
+    if (entity.type === 'RECTANG') validateRectangle(transformed.points); else {validatePolyline(transformed.points, transformed.closed);if(entity.width!==undefined)transformed.width=entity.width*radiusFactor;validatePolylineExtras(transformed);}
   } else if (['CIRCLE','ARC'].includes(entity.type)) {
     transformed.center = point(mapping(entity.center)); transformed.radius *= radiusFactor; validateCircle(transformed.center, transformed.radius);
   } else throw new Error('Unsupported entity type.');
@@ -600,9 +933,18 @@ export function mirrorEntity(entity, rawFirst, rawSecond,document={}) {
   const cosine=ux*ux-uy*uy,sine=2*ux*uy;
   const source=clone(entity),reflectAngle=angle=>{const[x,y]=angleBasis(angle);return Math.atan2(x*sine-y*cosine,x*cosine+y*sine)*180/Math.PI;};
   if(entity.type==='INSERT')throw new Error('MIRROR of INSERT requires a reflected block scale and is outside the supported positive-scale block workflow.');
-  const reflectMetadata=shape=>{if(shape.type==='ELLIPSE')shape.major=point({x:shape.major.x*cosine+shape.major.y*sine,y:shape.major.x*sine-shape.major.y*cosine});if(shape.type==='HATCH'){shape.angle=reflectAngle(shape.angle);reflectMetadata(shape.boundary);}};reflectMetadata(source);
+  const reflectMetadata=shape=>{
+    if(shape.type==='ELLIPSE'){
+      shape.major=point({x:shape.major.x*cosine+shape.major.y*sine,y:shape.major.x*sine-shape.major.y*cosine});
+      if(shape.sweepParam!==undefined)shape.startParam=wrapEllipseParameter(-shape.startParam-shape.sweepParam);
+    }
+    if(shape.type==='HATCH'){shape.angle=reflectAngle(shape.angle);reflectMetadata(shape.boundary);}
+  };
+  reflectMetadata(source);
+  if(hasPolylineArcs(entity))source.bulges=entity.bulges.map(bulge=>-bulge||0);
   if(TEXT_TYPES.has(entity.type))source.rotation=reflectAngle(entity.rotation);
   if(entity.type==='DIMENSION'&&entity.kind==='linear')source.axisAngle=reflectAngle(entity.axisAngle);
+  if(entity.type==='DIMENSION'&&entity.obliqueAngle!==undefined)source.obliqueAngle=-entity.obliqueAngle;
   const reflectedPoint=p=>{
     const x = p.x - a.x, y = p.y - a.y;
     return point({ x: a.x + (x*cosine+y*sine), y: a.y + (x*sine-y*cosine) });
@@ -620,7 +962,7 @@ export function mirrorEntity(entity, rawFirst, rawSecond,document={}) {
   return transformed;
 }
 
-/** Offset supports individual lines, circles and oriented rectangles. */
+/** Offset supports lines, arcs, circles, oriented rectangles and straight polylines. */
 export function offsetEntity(entity, distance, rawSide) {
   const side = point(rawSide);
   if (!finite(distance) || distance <= 0) throw new Error('Offset distance must be positive and finite.');
@@ -655,7 +997,65 @@ export function offsetEntity(entity, distance, rawSide) {
     changed.points = [origin, { x: origin.x + w * ux, y: origin.y + w * uy }, { x: origin.x + w * ux + h * vx, y: origin.y + w * uy + h * vy }, { x: origin.x + h * vx, y: origin.y + h * vy }].map(point);
     validateRectangle(changed.points); return changedGeometry(changed);
   }
-  throw new Error('OFFSET currently supports LINE, CIRCLE and RECTANG.');
+  if (entity.type === 'ARC') {
+    const separation = Math.hypot(side.x - entity.center.x, side.y - entity.center.y);
+    if (!finite(separation) || separation === entity.radius) throw new Error('Pick inside or outside the ARC.');
+    const changed = clone(entity); changed.radius += separation < entity.radius ? -distance : distance;
+    if (!(changed.radius > 0)) throw new Error('Offset would collapse the ARC.');
+    validateArc(changed); return changedGeometry(changed);
+  }
+  if (entity.type === 'PLINE' && Array.isArray(entity.points) && entity.points.every(p => p.z === undefined || p.z === 0)) {
+    straightOnly(entity,'OFFSET');
+    const changed = clone(entity); changed.points = offsetPolylinePoints(entity.points, entity.closed === true, distance, side);
+    validatePolyline(changed.points, changed.closed === true); return changedGeometry(changed);
+  }
+  throw new Error('OFFSET supports LINE, ARC, CIRCLE, RECTANG and straight PLINE.');
+}
+export const OFFSET_TYPES = Object.freeze(['LINE', 'ARC', 'CIRCLE', 'RECTANG', 'PLINE']);
+/** Mitred straight-polyline offset: each segment moves by the distance toward the
+ * picked side (judged against the nearest segment) and neighbours meet at their
+ * extended intersection. A segment that would reverse is refused. */
+function offsetPolylinePoints(points, closed, distance, side) {
+  const count = points.length, segmentCount = closed ? count : count - 1, segments = [];
+  for (let index = 0; index < segmentCount; index++) {
+    const a = points[index], b = points[(index + 1) % count], dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy);
+    if (!finite(length) || !length) throw new Error('PLINE has a zero-length segment.');
+    segments.push({ a, b, ux: dx / length, uy: dy / length, length });
+  }
+  let nearest = null;
+  for (const s of segments) {
+    const t = Math.max(0, Math.min(s.length, (side.x - s.a.x) * s.ux + (side.y - s.a.y) * s.uy)), foot = { x: s.a.x + s.ux * t, y: s.a.y + s.uy * t }, gap = Math.hypot(side.x - foot.x, side.y - foot.y);
+    if (!nearest || gap < nearest.gap) nearest = { s, gap, foot };
+  }
+  // The picked side is judged against the nearest segment.
+  const cross = nearest.s.ux * (side.y - nearest.foot.y) - nearest.s.uy * (side.x - nearest.foot.x);
+  const sign = Math.sign(cross);
+  if (!finite(cross) || !sign) throw new Error('Pick a point to one side of the PLINE.');
+  const shifted = segments.map(s => { const nx = -s.uy * distance * sign, ny = s.ux * distance * sign; return { a: { x: s.a.x + nx, y: s.a.y + ny }, b: { x: s.b.x + nx, y: s.b.y + ny }, ux: s.ux, uy: s.uy }; });
+  const meet = (p, q) => {
+    const denominator = p.ux * q.uy - p.uy * q.ux;
+    if (Math.abs(denominator) < 1e-12) return { ...p.b };
+    const t = ((q.a.x - p.a.x) * q.uy - (q.a.y - p.a.y) * q.ux) / denominator;
+    return { x: p.a.x + p.ux * t, y: p.a.y + p.uy * t };
+  };
+  const result = [];
+  for (let index = 0; index < count; index++) {
+    const before = index > 0 ? shifted[index - 1] : closed ? shifted.at(-1) : null, after = index < segmentCount ? shifted[index] : null;
+    result.push(before && after ? meet(before, after) : after ? { ...after.a } : { ...before.b });
+  }
+  for (let index = 0; index < segmentCount; index++) {
+    const a = result[index], b = result[(index + 1) % count], s = segments[index];
+    if ((b.x - a.x) * s.ux + (b.y - a.y) * s.uy <= 0) throw new Error('Offset would fold the PLINE back on itself at this distance.');
+  }
+  return result.map(point);
+}
+/** The distance from p to the nearest point of an offsettable entity (OFFSET Through). */
+export function offsetThroughDistance(entity, rawPoint) {
+  const p = point(rawPoint);
+  if (['CIRCLE', 'ARC'].includes(entity.type)) return Math.abs(Math.hypot(p.x - entity.center.x, p.y - entity.center.y) - entity.radius);
+  if (entity.type === 'LINE') { const dx = entity.end.x - entity.start.x, dy = entity.end.y - entity.start.y, length = Math.hypot(dx, dy); return Math.abs(((p.x - entity.start.x) * dy - (p.y - entity.start.y) * dx) / length); }
+  const foot = nearestSnapCandidate(entity, p); if (!foot) throw new Error('OFFSET Through cannot measure this object.');
+  return Math.hypot(p.x - foot.point.x, p.y - foot.point.y);
 }
 
 /** Preview and commit share the same constrained grip geometry. */
@@ -687,12 +1087,17 @@ export function previewGrip(entity, index, rawPoint,document={}) {
     if(entity.type==='MESH'){delete edited.primitive;edited.faces=edited.faces.flatMap(face=>face.length===4?[[face[0],face[1],face[2]],[face[0],face[2],face[3]]]:[face]);validateMesh(edited);}else validatePolyline3D(edited.points,edited.closed);
   }else if(TEXT_TYPES.has(entity.type)){
     if(index===0)edited.position=p;
-    else if(entity.type==='MTEXT'&&index===1){const[c,s]=angleBasis(entity.rotation);edited.width=(p.x-entity.position.x)*c+(p.y-entity.position.y)*s;}
+    else if(entity.type==='MTEXT'&&index===1){const[c,s]=angleBasis(entity.rotation);edited.width=(p.x-entity.position.x)*c+(p.y-entity.position.y)*s;delete edited.unboundedWidth;}
     else throw new Error('Text grip index is invalid.');
     validateText(edited,styleContext(document));
   }else if(entity.type==='DIMENSION'){
     const keys=entity.kind==='angular'?['vertex','p1','p2','placement']:['linear','aligned'].includes(entity.kind)?['p1','p2','placement']:['center','placement'];
-    if(!keys[index])throw new Error('Dimension grip index is invalid.');edited[keys[index]]=p;validateDimension(edited,styleContext(document));
+    if(!keys[index])throw new Error('Dimension grip index is invalid.');
+    edited[keys[index]]=p;
+    const context=styleContext(document);
+    const style=context.dimStyles.find(style=>style.name===edited.style);
+    if(edited.textMidpoint&&(style?.textMovement??0)===0)edited.textMidpoint=projectAlongDimensionNormal(edited,edited.textMidpoint,edited.placement);
+    validateDimension(edited,context);
   }else if (entity.type === 'LINE') {
     if (![0, 1].includes(index)) throw new Error('LINE grip index must be 0 or 1.');
     if (samePoint(p, index === 0 ? entity.end : entity.start)) throw new Error('LINE endpoints must differ.');
@@ -741,6 +1146,7 @@ function segments(entity,document={}) {
   if(TEXT_TYPES.has(entity.type)||entity.type==='DIMENSION'||entity.type==='LEADER'){const picture=annotationPrimitives(entity,document);return[...picture.segments,...picture.arrows.flatMap(triangle=>triangle.map((p,index)=>[p,triangle[(index+1)%3]]))];}
   if (entity.type === 'LINE') return [[entity.start, entity.end]];
   if (entity.type === 'RECTANG') return entity.points.map((p, index) => [p, entity.points[(index + 1) % 4]]);
+  if(hasPolylineArcs(entity)){const points=polylineDisplayPoints(entity);return points.slice(0,entity.closed?undefined:-1).map((p,index)=>[p,points[(index+1)%points.length]]);}
   if (entity.type === 'PLINE') return entity.points.slice(0, entity.closed ? undefined : -1).map((p, index) => [p, entity.points[(index + 1) % entity.points.length]]);
   return [];
 }
@@ -750,7 +1156,36 @@ export function expandedInsertEntities(entity,document={}){
   return block.entities.map((child,index)=>{
     const source=entity.layoutId?{...child,layoutId:entity.layoutId}:child;
     let expanded=translateEntity(rotateEntity(scaleEntity(source,{x:0,y:0},entity.scale,document),{x:0,y:0},entity.rotation,document),entity.position,document);
-    expanded.id=`${entity.id??'insert'}/${index}`;if(child.layer==='0'){expanded.layer=entity.layer;if(child.color===undefined&&entity.color!==undefined){expanded.color=entity.color;if(entity.colorSource)expanded.colorSource=entity.colorSource;}if(child.lineweight===undefined&&entity.lineweight!==undefined)expanded.lineweight=entity.lineweight;}return expanded;
+    if(expanded.type==='DIMENSION')expanded[insertedDimensionScale]=entity.scale;
+    expanded.id=`${entity.id??'insert'}/${index}`;
+    if(child.layer==='0'){
+      expanded.layer=entity.layer;
+      if(child.color===undefined&&child.colorSource!=='bylayer'&&entity.color!==undefined){
+        expanded.color=entity.color;
+        if(entity.colorSource)expanded.colorSource=entity.colorSource;
+      }
+      if(['LINE','CIRCLE','ARC','PLINE'].includes(child.type)&&child.colorSource==='bylayer')delete expanded.colorSource;
+      if(child.lineweightSource==='bylayer')delete expanded.lineweightSource;
+      else if(child.lineweight===undefined&&entity.lineweight!==undefined)expanded.lineweight=entity.lineweight;
+    }
+    if(child.colorSource==='byblock'){
+      const layer=entity.color===undefined?document.layers?.find(row=>row.name===entity.layer):undefined;
+      const color=entity.color??layer?.color,colorSource=entity.colorSource??layer?.colorSource;
+      delete expanded.colorSource;
+      if(color!==undefined)expanded.color=color;
+      if(colorSource!==undefined)expanded.colorSource=colorSource;
+    }
+    if (child.linetypeSource === 'byblock') {
+      const style=entity.linetype===undefined?document.layers?.find(layer=>layer.name===entity.layer):entity;
+      expanded.linetype=style?.linetype??'continuous';
+      if(style?.dxfLinetype!==undefined)expanded.dxfLinetype=style.dxfLinetype;
+      delete expanded.linetypeSource;
+    }
+    if (child.lineweightSource === 'byblock') {
+      expanded.lineweight = entity.lineweight ?? document.layers?.find(layer => layer.name === entity.layer)?.lineweight ?? 0.25;
+      delete expanded.lineweightSource;
+    }
+    return expanded;
   });
 }
 export function expandedEntities(entities,document={}){return entities.flatMap(entity=>entity.type==='INSERT'?expandedInsertEntities(entity,document):[entity]);}
@@ -760,11 +1195,12 @@ export function entityDisplayPrimitives(entity,document={}){
   if(entity.type==='VIEWPORT')return{...empty,paths:[{points:viewportBoundaryPoints(entity),closed:true}]};
   if(entity.type==='INSERT'){const all=visibleInsertEntities(entity,document).map(child=>entityDisplayPrimitives(child,document));return Object.fromEntries(Object.keys(empty).map(key=>[key,all.flatMap(item=>item[key])]));}
   if(entity.type==='HATCH')return hatchGeometry(entity);
-  if(['ELLIPSE','SPLINE'].includes(entity.type))return{...empty,paths:[{points:sampleCurve(entity,128),closed:entity.type==='ELLIPSE'}],...(entity.type==='SPLINE'?{beziers:splineBezierSegments(entity)}:{})};
+  if(['ELLIPSE','SPLINE'].includes(entity.type))return{...empty,paths:[{points:sampleCurve(entity,128),closed:entity.type==='ELLIPSE'&&entity.sweepParam===undefined}],...(entity.type==='SPLINE'?{beziers:splineBezierSegments(entity)}:{})};
   if(TEXT_TYPES.has(entity.type))return{...empty,texts:textLayout(entity,document).lines};
-  if(entity.type==='DIMENSION'){const p=annotationPrimitives(entity,document);return{...empty,segments:p.segments,texts:p.texts,fills:p.arrows.map(points=>({points,closed:true}))};}
+  if(entity.type==='DIMENSION'){const p=annotationPrimitives(entity,document);return{...empty,segments:p.segments.filter((_,index)=>!p.tickSegmentIndices?.includes(index)),texts:p.texts,fills:p.arrows.map(points=>({points,closed:true}))};}
   if(entity.type==='MESH')return{...empty,segments:entityEdges(entity,document),fills:entity.faces.map(face=>({points:face.map(index=>entity.vertices[index]),closed:true}))};
-  if(['PLINE','RECTANG','POLY3D'].includes(entity.type))return{...empty,paths:[{points:entity.points,closed:entity.type==='RECTANG'||entity.closed}]};
+  if(entity.type==='PLINE')return{...empty,paths:[{points:polylineDisplayPoints(entity),closed:entity.closed,...(entity.width?{width:entity.width}:{})}]};
+  if(['RECTANG','POLY3D'].includes(entity.type))return{...empty,paths:[{points:entity.points,closed:entity.type==='RECTANG'||entity.closed}]};
   if(entity.type==='CIRCLE'){const points=boundaryPolygon(entity,128);return{...empty,paths:[{points,closed:true}]};}
   if(entity.type==='ARC')return{...empty,paths:[{points:Array.from({length:65},(_,i)=>arcPoint(entity,i/64)),closed:false}]};
   if(entity.type==='LINE')return{...empty,segments:[[entity.start,entity.end]]};throw new Error(`No display geometry for ${entity.type}.`);
@@ -893,7 +1329,7 @@ export function breakLine(line, rawFirst, rawSecond) {
 }
 
 function entityAttributes(entity) {
-  const {start,end,points,closed,center,radius,startAngle,sweepAngle,...attributes}=clone(entity);return attributes;
+  const {start,end,points,closed,center,radius,startAngle,sweepAngle,bulges,width,...attributes}=clone(entity);return attributes;
 }
 
 /** JOIN requires exact shared endpoints and rejects disconnected or branching selections atomically. */
@@ -901,7 +1337,7 @@ export function joinEntities(entities) {
   if(!entities.length)throw new Error('Select connected LINE or open PLINE objects to JOIN.');
   const paths=entities.map(entity=>{
     if(entity.type==='LINE'){lineBasis(entity);return [clone(entity.start),clone(entity.end)];}
-    if(entity.type==='PLINE'&&!entity.closed)return clone(entity.points);
+    if(entity.type==='PLINE'&&!entity.closed){straightOnly(entity,'JOIN');return clone(entity.points);}
     throw new Error('JOIN currently accepts LINE and open straight PLINE objects.');
   });
   const key=p=>JSON.stringify([p.x,p.y]),connections=new Map();
@@ -931,8 +1367,17 @@ export function joinEntities(entities) {
 }
 
 export function explodeEntity(entity) {
-  if(!['RECTANG','PLINE'].includes(entity.type))throw new Error('EXPLODE currently accepts RECTANG and straight PLINE objects.');
-  return segments(entity).map(([start,end])=>({...entityAttributes(entity),type:'LINE',start:clone(start),end:clone(end)}));
+  if(!['RECTANG','PLINE'].includes(entity.type))throw new Error('EXPLODE currently accepts RECTANG and PLINE objects.');
+  if(hasPolylineArcs(entity))return polylinePieces(entity).map(({start,end,arc})=>{
+    const attributes=entityAttributes(entity);delete attributes.continuousLinetype;delete attributes.dxfReversedExtrusion;
+    return arc?{...attributes,type:'ARC',center:arc.center,radius:arc.radius,startAngle:positiveAngle(arc.startAngle),sweepAngle:arc.sweepAngle}:{...attributes,type:'LINE',start:clone(start),end:clone(end)};
+  });
+  return segments(entity).map(([start,end])=>{
+    const attributes=entityAttributes(entity);
+    delete attributes.continuousLinetype;
+    delete attributes.dxfReversedExtrusion;
+    return {...attributes,type:'LINE',start:clone(start),end:clone(end)};
+  });
 }
 
 export function hitTest(entities, p, tolerance,document={}) {
@@ -1016,7 +1461,7 @@ export function entitiesInBox(entities, start, end, crossing = end.x < start.x,d
   }).map(entity => entity.id);
 }
 
-/** Endpoint/midpoint and circle center/quadrant snaps use a world tolerance. */
+/** Snap candidates use drawing coordinates. Mode and proximity filtering happen at the pick. */
 export function snapCandidates(entity,document={},options={}){
     const anchor=options.anchor??document.snapAnchor,perpendicular=anchor?perpendicularSnapCandidates(entity,anchor):[];
     if(entity.type==='INSERT'){const children=visibleInsertEntities(entity,document);return children.length?[{point:entity.position,type:'endpoint'},...children.flatMap(child=>snapCandidates(child,document,{anchor}))]:[];}
@@ -1026,18 +1471,43 @@ export function snapCandidates(entity,document={},options={}){
 function staticSnapCandidates(entity,document={}){
     if(entity.type==='CIRCLE3D')return[{point:entity.center,type:'center'},...[0,.25,.5,.75].map(t=>({point:spatialCurvePoint(entity,t),type:'quadrant'}))];
     if(entity.type==='ARC3D')return[{point:entity.center,type:'center'},{point:spatialCurvePoint(entity,0),type:'endpoint'},{point:spatialCurvePoint(entity,.5),type:'midpoint'},{point:spatialCurvePoint(entity,1),type:'endpoint'}];
-    if(entity.type==='ELLIPSE')return[{point:entity.center,type:'center'},...[0,.25,.5,.75].map(f=>({point:ellipsePoint(entity,f),type:'quadrant'}))];
+    if(entity.type==='ELLIPSE'){
+      const quadrants=[0,.25,.5,.75].filter(f=>ellipseContainsParameter(entity,f*Math.PI*2))
+        .map(f=>({point:ellipsePoint(entity,f),type:'quadrant'}));
+      const endpoints=entity.sweepParam===undefined?[]:[entity.startParam,entity.startParam+entity.sweepParam]
+        .map(parameter=>({point:ellipsePoint(entity,parameter/(Math.PI*2)),type:'endpoint'}));
+      return [{point:entity.center,type:'center'},...endpoints,...quadrants];
+    }
     if(entity.type==='SPLINE')return[{point:splinePoint(entity,0),type:'endpoint'},{point:splinePoint(entity,1),type:'endpoint'}];
     const candidates = TEXT_TYPES.has(entity.type)?[{point:entity.position,type:'endpoint'}]:entity.type==='DIMENSION'?entityGripPoints(entity,document).map(point=>({point,type:'endpoint'})):entity.type === 'ARC'
-      ? [{point:arcPoint(entity,0),type:'endpoint'},{point:arcPoint(entity,1),type:'endpoint'},{point:arcPoint(entity,0.5),type:'midpoint'},{point:entity.center,type:'center'}]
+      ? [{point:arcPoint(entity,0),type:'endpoint'},{point:arcPoint(entity,1),type:'endpoint'},
+        {point:arcPoint(entity,0.5),type:'midpoint'},{point:entity.center,type:'center'},
+        // Bounding boxes allow a small angular margin. Snaps must lie on the arc.
+        ...arcQuadrantPoints(entity,true).map(point=>({point,type:'quadrant'}))]
       : entity.type === 'CIRCLE'
       ? [{ point: entity.center, type: 'center' }, ...entityPoints(entity).map(p => ({ point: p, type: 'quadrant' }))]
       : entityPoints(entity).map(p => ({ point: p, type: 'endpoint' }));
+    if(hasPolylineArcs(entity))return[...entity.points.map(p=>({point:p,type:'endpoint'})),...polylinePieces(entity).map(({start:a,end:b,arc})=>({point:arc?arcPoint(arc,.5):{x:midpoint(a.x,b.x),y:midpoint(a.y,b.y)},type:'midpoint'}))];
     if(!TEXT_TYPES.has(entity.type)&&entity.type!=='DIMENSION')for (const [a, b] of segments(entity)) candidates.push({ point: { x: midpoint(a.x, b.x), y: midpoint(a.y, b.y),...(TYPES3D.has(entity.type)?{z:midpoint(a.z,b.z)}:{}) }, type: 'midpoint' });
     return candidates;
 }
+function snapCurveEntities(entities,document){return entities.flatMap(entity=>entity.type==='INSERT'?snapCurveEntities(visibleInsertEntities(entity,document),document):[entity]);}
+function curveSampler(entity){
+  if(entity.type==='ELLIPSE')return entity.sweepParam===undefined?t=>ellipsePoint(entity,t):t=>ellipsePoint(entity,(entity.startParam+t*entity.sweepParam)/(Math.PI*2));
+  if(entity.type==='SPLINE')return t=>splinePoint(entity,t);
+  return undefined;
+}
+/** Intersection and Nearest are opt-in modes; Nearest wins only when nothing more specific is in the aperture. */
+export function curveSnap(entities,p,tolerance,modes,document={}){
+  const curves=snapCurveEntities(entities,document);let winner=null;
+  if(modes.includes('intersection'))for(const candidate of intersectionSnapCandidates(curves,p,tolerance)){const distance=Math.hypot(p.x-candidate.point.x,p.y-candidate.point.y);if(!winner||distance<winner.distance)winner={...candidate,distance};}
+  if(winner)return winner;
+  if(modes.includes('nearest'))for(const entity of curves){const candidate=nearestSnapCandidate(entity,p,{sample:curveSampler(entity)});if(!candidate)continue;const distance=Math.hypot(p.x-candidate.point.x,p.y-candidate.point.y);if(distance<=tolerance&&(!winner||distance<winner.distance))winner={...candidate,distance};}
+  return winner;
+}
 export function findSnap(entities, p, tolerance,document={}) {
-  let best = tolerance, winner = null;
+  const explicit=document.settings?.snapModes??[],curve=explicit.includes('intersection')?curveSnap(entities,p,tolerance,['intersection'],document):null;
+  let best = curve?curve.distance:tolerance, winner = curve?{point:{...curve.point},type:curve.type,entityId:curve.entityId}:null;
   for (const entity of entities) {
     const candidates=snapCandidates(entity,document);
     for (const candidate of candidates) {
@@ -1048,13 +1518,51 @@ export function findSnap(entities, p, tolerance,document={}) {
       }
     }
   }
+  if(!winner&&explicit.includes('nearest')){const near=curveSnap(entities,p,tolerance,['nearest'],document);if(near)winner={point:{...near.point},type:'nearest',entityId:near.entityId};}
   return winner;
 }
 
-function validLayerName(name) {
+export function validLayerName(name) {
   return typeof name === 'string' && name.trim().length > 0 && name.length <= 255 && !/[<>/\\";:?*|,=\x00-\x1f]/.test(name);
 }
 
+export const DXF_STOCK_LINETYPE_PATTERNS=Object.freeze({
+  DASHED:Object.freeze([6,-3]),HIDDEN:Object.freeze([3,-1.5]),CENTER:Object.freeze([8,-2,1,-2]),
+});
+const reservedDxfLinetypeNames=new Set(['BYLAYER','BYBLOCK','CONTINUOUS']);
+export function normalizeDXFLinetypeDefinition(raw){
+  if(!raw||!validLayerName(raw.name))throw Error('Invalid DXF linetype name.');
+  const name=raw.name.trim();
+  if(reservedDxfLinetypeNames.has(name.toUpperCase()))throw Error('Invalid DXF linetype name.');
+  const {length,elements,description=''}=raw;
+  if(typeof description!=='string'||/[\x00-\x1f\x7f]/.test(description))throw Error('Invalid DXF linetype description.');
+  if(!finite(length)||length<=0||!Array.isArray(elements)||!elements.length||!Array.from(elements).every(finite)){
+    throw Error('DXF linetype requires finite signed elements and a positive length.');
+  }
+  const total=elements.reduce((sum,element)=>sum+Math.abs(element),0);
+  if(!finite(total)||Math.abs(total-length)>Math.max(total,length)*1e-10)throw Error('DXF linetype length must match its elements.');
+  return {name,description,length,elements:[...elements]};
+}
+function normalizeDXFLinetypes(input=[]){
+  if(!Array.isArray(input))throw Error('DXF linetypes must be a list.');
+  const definitions=new Map();
+  for(const raw of input){
+    const definition=normalizeDXFLinetypeDefinition(raw),key=definition.name.toUpperCase();
+    if(definitions.has(key))throw Error('Duplicate DXF linetype name.');
+    definitions.set(key,definition);
+  }
+  return definitions;
+}
+function validateDXFLinetypeReference(name,display){
+  if(!validLayerName(name)||display!=='continuous'||reservedDxfLinetypeNames.has(name.trim().toUpperCase())||
+      Object.hasOwn(DXF_STOCK_LINETYPE_PATTERNS,name.trim().toUpperCase()))throw Error('Invalid DXF linetype reference.');
+}
+function resolveDXFLinetypeReference(name,display,definitions){
+  validateDXFLinetypeReference(name,display);
+  const definition=definitions.get(name.trim().toUpperCase());
+  if(!definition)throw Error('DXF linetype reference has no definition.');
+  return definition.name;
+}
 function normalizeLayer(layer) {
   if (!layer || !validLayerName(layer.name)) throw new Error('Layer name is invalid.');
   const color = layer.color ?? '#e5e7eb';
@@ -1064,7 +1572,17 @@ function normalizeLayer(layer) {
   for(const key of ['visible','locked','modelVisible','paperVisible','plot'])if(layer[key]!==undefined&&typeof layer[key]!=='boolean')throw new Error(`${key} must be boolean.`);
   const linetype=layer.linetype===undefined?'continuous':layer.linetype;if(!LINETYPES.includes(linetype))throw new Error('Unsupported layer linetype.');
   if(layer.colorSource!==undefined&&!['aci-7','true-color'].includes(layer.colorSource))throw Error('Unsupported color-source metadata.');if(layer.colorSource==='aci-7'&&color.toLowerCase()!=='#ffffff')throw Error('Adaptive ACI7 requires its white RGB fallback.');
-  return { name: layer.name, color, visible: layer.visible !== false, locked: layer.locked === true, lineweight,modelVisible:layer.modelVisible??true,paperVisible:layer.paperVisible??true,plot:layer.plot??true,linetype,...(layer.colorSource!==undefined?{colorSource:layer.colorSource}:{}) };
+  const {dxfColorIndex}=layer;
+  if(dxfColorIndex!==undefined&&(!Number.isInteger(dxfColorIndex)||dxfColorIndex<1||dxfColorIndex>255||
+    dxfColorIndex===7||layer.colorSource!==undefined||aciColor(dxfColorIndex)!==color.toLowerCase())){
+    throw Error('Invalid DXF layer color index or mismatched RGB value.');
+  }
+  if(layer.dxfLinetype!==undefined)validateDXFLinetypeReference(layer.dxfLinetype,linetype);
+  return {name:layer.name, color, visible:layer.visible!==false, locked:layer.locked===true, lineweight,
+    modelVisible:layer.modelVisible??true, paperVisible:layer.paperVisible??true, plot:layer.plot??true, linetype,
+    ...(dxfColorIndex!==undefined?{dxfColorIndex}:{}),
+    ...(layer.colorSource!==undefined?{colorSource:layer.colorSource}:{}),
+    ...(layer.dxfLinetype!==undefined?{dxfLinetype:layer.dxfLinetype}:{})};
 }
 const SCRIPT_LAYER_PROPERTIES=Object.freeze(['color','visible','locked','lineweight','modelVisible','paperVisible','linetype','plot']);
 const SCRIPT_LAYER_BOOLEANS=Object.freeze(['visible','locked','modelVisible','paperVisible','plot']);
@@ -1140,6 +1658,57 @@ const scriptDataArray=(value,label,maximum)=>{
   if(Reflect.ownKeys(value).some(key=>typeof key!=='string'||key!=='length'&&(!/^(0|[1-9]\d*)$/.test(key)||Number(key)>=value.length)))throw Error(`${label} must contain only indexed plain data.`);
   for(let i=0;i<value.length;i++){const descriptor=Object.getOwnPropertyDescriptor(value,String(i));if(!descriptor?.enumerable||!Object.hasOwn(descriptor,'value'))throw Error(`${label} must contain dense plain data, without accessors.`);}
 };
+const SCRIPT_ELLIPSE_FIELDS=Object.freeze(['center','major','ratio','startParam','sweepParam']);
+function validateEllipsePropertyPatch(patch,nonempty=false){
+  scriptRecordFields(patch,SCRIPT_ELLIPSE_FIELDS,[],'Ellipse property patch');
+  if(nonempty&&!Object.keys(patch).length)throw Error('An ellipse property patch must not be empty.');
+  for(const [key,value] of Object.entries(patch)){
+    if(['center','major'].includes(key)){
+      scriptRecordFields(value,['x','y','z'],['x','y'],'Ellipse planar point');
+      if(!finite(value.x)||!finite(value.y)||Object.hasOwn(value,'z')&&value.z!==0)throw Error('Ellipse points require finite XY and optional zero Z.');
+    }else if(!finite(value)||key==='ratio'&&(value<=0||value>1)||key==='startParam'&&(value<0||value>=2*Math.PI)||key==='sweepParam'&&(value<=0||value>=2*Math.PI))throw Error('Ellipse ratio and radian parameters are outside their supported range.');
+  }
+}
+/** Validate the explicit ELLIPSE-only operation without invoking supplied accessors. */
+export function validateScriptAdvancedPropertiesStep(step){
+  scriptRecordFields(step,['op','id','patch'],['op','id','patch'],'Advanced geometry operation');
+  if(step.op!=='advancedProperties'||typeof step.id!=='string'||!step.id.length)throw Error('An exact existing object ID is required.');
+  validateEllipsePropertyPatch(step.patch,true);
+}
+// The entire participating batch must be own plain data before JSON measurement or
+// structuredClone. Otherwise an earlier legacy step could run a nested getter.
+function validateAdvancedRevisionData(input){
+  const stack=[{value:input,depth:0}],ancestors=new WeakSet();let examined=0;
+  while(stack.length){
+    const {value,depth,exit}=stack.pop();
+    if(exit){ancestors.delete(value);continue;}
+    if(++examined>100000||depth>64)throw Error('Advanced geometry revision exceeds plain-data limits.');
+    if(value===null||typeof value==='string'||typeof value==='boolean'||finite(value))continue;
+    if(!value||typeof value!=='object'||ancestors.has(value))throw Error('Advanced geometry revisions require finite, noncyclic plain data.');
+    if(Array.isArray(value))scriptDataArray(value,'Revision data array',100000);
+    else if(!plainScriptRecord(value))throw Error('Advanced geometry revisions require own plain data without accessors.');
+    ancestors.add(value);stack.push({value,exit:true});
+    const keys=Array.isArray(value)?Array.from({length:value.length},(_,i)=>String(i)):Object.keys(value);
+    for(let i=keys.length-1;i>=0;i--)stack.push({value:Object.getOwnPropertyDescriptor(value,keys[i]).value,depth:depth+1});
+  }
+}
+/** Detect the new operation by descriptors before any legacy step validator reads data. */
+export function validateScriptAdvancedPropertiesBatch(steps,envelope){
+  if(!Array.isArray(steps))return false;
+  if(steps.length>500)throw Error('A revision supports at most 500 steps.');
+  let advanced=false;
+  for(let i=0;i<steps.length;i++){
+    const entry=Object.getOwnPropertyDescriptor(steps,String(i));
+    if(entry&&!Object.hasOwn(entry,'value'))throw Error('Revision steps must not contain accessors.');
+    const step=entry?.value;if(!step||typeof step!=='object')continue;
+    let op=Object.getOwnPropertyDescriptor(step,'op');
+    for(let owner=Object.getPrototypeOf(step);owner&&!op;owner=Object.getPrototypeOf(owner))op=Object.getOwnPropertyDescriptor(owner,'op');
+    if(op&&!Object.hasOwn(op,'value'))throw Error('Revision operations must not contain accessors.');
+    if(op?.value==='advancedProperties')advanced=true;
+  }
+  if(advanced){validateScriptStepList(steps);validateAdvancedRevisionData(envelope);}
+  return advanced;
+}
 const validSheetSetId=value=>typeof value==='string'&&value.length>0&&value.length<=255&&!/[\x00-\x1f\x7f]/.test(value);
 const validSheetSetName=value=>validLayerName(value)&&!/[\x7f]/.test(value);
 /** Native definitions retain missing references; only explicit user repair replaces them. */
@@ -1184,13 +1753,195 @@ export function validateScriptSheetSetStep(step){
 }
 export function validateScriptStepList(steps){scriptDataArray(steps,'Revision steps',500);}
 const TEXT_STYLE_FIELDS=Object.freeze(['fontFamily','defaultHeight','defaultRotation','widthFactor','metrics']);
-const DIM_STYLE_FIELDS=Object.freeze([...Object.keys(DEFAULT_DIM_STYLE).filter(k=>k!=='name'),'fractionPrecision','angularPrecision','arrowType']);
+const DIM_STYLE_FIELDS=Object.freeze([...Object.keys(DEFAULT_DIM_STYLE).filter(k=>k!=='name'),'fractionPrecision','angularPrecision','arrowType','tickWidth','textMovement']);
 export function validateScriptAnnotationStyleStep(step){
   scriptRecordFields(step,['op','action','name','patch'],['op','action','name'],'Annotation style operation');
   if(!['textStyle','dimStyle'].includes(step.op)||!['create','update','current'].includes(step.action)||!validLayerName(step.name))throw Error('Annotation style requires textStyle/dimStyle, create/update/current and an exact valid name.');
   if(step.action==='current'){scriptRecordFields(step,['op','action','name'],['op','action','name'],'Current style operation');return;}
   scriptRecordFields(step.patch,step.op==='textStyle'?TEXT_STYLE_FIELDS:DIM_STYLE_FIELDS,[],'Annotation style patch');
   if(step.op==='textStyle')normalizeTextStyle({name:step.name,...step.patch});else normalizeDimStyle({name:step.name,...step.patch},[{name:step.patch.textStyle??'Standard'}]);
+}
+// Replacement identity is private and separate from ordinary edit revisions.
+const editorDocumentGenerations=new WeakMap();
+export function getEditorDocumentGeneration(editor) {
+  const generation=editorDocumentGenerations.get(editor);
+  if(!generation){
+    const error=new Error('Editor document generation is unavailable.');
+    error.name='DXFCustodyError';error.code='DXF_CUSTODY_INVALID';throw error;
+  }
+  return generation.value;
+}
+const exhaustedDocumentGeneration=()=>({ok:false,changed:false,code:'DOCUMENT_GENERATION_EXHAUSTED',message:'Document generation is exhausted.'});
+// Explicit preflight: private identity, release-only slots and staged commit authority.
+const editorDocumentPreparations=new WeakMap();
+const custodyCeilings=Object.freeze({maxNativeBytes:26214400,maxHistoryBytes:67108864,maxHistoryEntries:300});
+const custodyNativeFields=new Set(['format','entities','layers','currentLayer','viewport','textStyles','dimStyles','imageResources','dxfLinetypes','rasterSettings','currentTextStyle','currentDimStyle','settings','blocks','workspace','camera3d','layouts','sheetSets','activeSpace','activeLayoutId','activeViewportId','paperViewport','ucs','architecture','dxfMetadata']);
+const custodyMessages={DXF_CUSTODY_INVALID:'Document preparation is invalid.',DXF_CUSTODY_BUSY:'Editor document preparation is busy.',DXF_CUSTODY_NATIVE_LIMIT:'Prepared native document exceeds its fixed limit.',DXF_CUSTODY_HISTORY_LIMIT:'Prepared document exceeds retained history limits.'};
+const custodyRefusal=code=>({ok:false,changed:false,code,message:custodyMessages[code]});
+const invalidCustodyData=()=>{throw Error('Invalid preparation data.');};
+// Iterative own-data copy. Ancestor tracking permits detached noncyclic aliases.
+function copyCustodyData(input,allowUndefined=false){
+  let examined=0;const ancestors=new WeakSet(),frames=[];
+  const copy=(value,depth)=>{
+    if(value===null||typeof value==='string'||typeof value==='boolean'||typeof value==='number'&&Number.isFinite(value)||allowUndefined&&value===undefined)return value;
+    if(typeof value!=='object'||depth>128||ancestors.has(value))return invalidCustodyData();
+    const array=Array.isArray(value),proto=Object.getPrototypeOf(value);
+    if(array?proto!==Array.prototype:proto!==Object.prototype&&proto!==null)return invalidCustodyData();
+    let length=0;
+    if(array){const d=Object.getOwnPropertyDescriptor(value,'length');if(!d||!Object.hasOwn(d,'value')||d.enumerable||!Number.isSafeInteger(d.value)||d.value<0||d.value>2000000-examined)return invalidCustodyData();length=d.value;}
+    const keys=Reflect.ownKeys(value);
+    if(keys.length>(array?2000001:2000000)-examined||array&&keys.length!==length+1)return invalidCustodyData();
+    const output=array?new Array(length):{};
+    ancestors.add(value);frames.push({value,output,keys,index:0,depth,array,length});return output;
+  };
+  const output=copy(input,0);
+  while(frames.length){
+    const frame=frames.at(-1);
+    if(frame.index===frame.keys.length){ancestors.delete(frame.value);frames.pop();continue;}
+    const key=frame.keys[frame.index++];if(frame.array&&key==='length')continue;
+    if(typeof key!=='string'||key==='toJSON'||frame.array&&(!/^(0|[1-9][0-9]*)$/.test(key)||Number(key)>=frame.length)||++examined>2000000)return invalidCustodyData();
+    const d=Object.getOwnPropertyDescriptor(frame.value,key);
+    if(!d||!d.enumerable||!Object.hasOwn(d,'value'))return invalidCustodyData();
+    Object.defineProperty(frame.output,key,{value:copy(d.value,frame.depth+1),enumerable:true,writable:true,configurable:true});
+  }
+  return output;
+}
+function captureCustodyLimits(options){
+  try{
+    if(options===undefined)return {...custodyCeilings};
+    const data=copyCustodyData(options);
+    if(!data||typeof data!=='object'||Array.isArray(data)||Object.keys(data).some(key=>key!=='custodyLimits'))return invalidCustodyData();
+    if(!Object.hasOwn(data,'custodyLimits'))return {...custodyCeilings};
+    const limits=data.custodyLimits;
+    if(!limits||typeof limits!=='object'||Array.isArray(limits))return invalidCustodyData();
+    for(const key of Object.keys(limits))if(!Object.hasOwn(custodyCeilings,key)||!Number.isSafeInteger(limits[key])||limits[key]<=0||limits[key]>custodyCeilings[key])return invalidCustodyData();
+    return {...custodyCeilings,...limits};
+  }catch{
+    const error=new Error('Invalid fixed document preparation limits.');error.name='DXFCustodyError';error.code='DXF_CUSTODY_LIMITS';throw error;
+  }
+}
+/** Pure full-envelope validation; no editor admission or custody attachment. */
+export function validateDXFNativeEnvelope(native,options){
+  const fail=code=>{
+    const messages={DXF_CUSTODY_INVALID:'Native DXF custody envelope is invalid.',DXF_CUSTODY_LIMITS:'Native DXF custody envelope limits are invalid.',DXF_CUSTODY_NATIVE_LIMIT:'Native DXF custody envelope exceeds its byte limit.'};
+    const error=new Error(messages[code]);error.name='DXFCustodyError';error.code=code;throw error;
+  };
+  let maxNativeBytes=custodyCeilings.maxNativeBytes,captureLimits;
+  try{
+    if(options!==undefined){
+      const data=copyCustodyData(options);
+      if(!data||typeof data!=='object'||Array.isArray(data)||Object.keys(data).some(key=>!['captureLimits','maxNativeBytes'].includes(key)))invalidCustodyData();
+      if(Object.hasOwn(data,'maxNativeBytes')){
+        if(!Number.isSafeInteger(data.maxNativeBytes)||data.maxNativeBytes<1||data.maxNativeBytes>custodyCeilings.maxNativeBytes)invalidCustodyData();
+        maxNativeBytes=data.maxNativeBytes;
+      }
+      if(Object.hasOwn(data,'captureLimits')){
+        captureLimits=data.captureLimits;
+        const ceilings={maxBytes:4194304,maxPairs:65536,maxSections:4096};
+        if(!captureLimits||typeof captureLimits!=='object'||Array.isArray(captureLimits))invalidCustodyData();
+        for(const key of Object.keys(captureLimits))if(!Object.hasOwn(ceilings,key)||!Number.isSafeInteger(captureLimits[key])||captureLimits[key]<1||captureLimits[key]>ceilings[key])invalidCustodyData();
+      }
+    }
+  }catch{fail('DXF_CUSTODY_LIMITS');}
+  let document,text,inputVersion;
+  try{
+    // Preserve numeric identity (including -0) until fresh capture comparison.
+    const input=copyCustodyData(typeof native==='string'?JSON.parse(native):native);
+    if(!input||typeof input!=='object'||Array.isArray(input)||!['format','dxfMetadata','dxfCustody'].every(key=>Object.hasOwn(input,key))||input.format!=='Linecraft/3'||Object.keys(input).some(key=>key!=='dxfCustody'&&!custodyNativeFields.has(key)))invalidCustodyData();
+    const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
+    const metadata=input.dxfMetadata,custody=input.dxfCustody;
+    if(!exact(metadata,['schemaVersion','inputVersion'])||metadata.schemaVersion!==1||!exact(custody,['format','mode','inputVersion','capture'])||custody.format!=='LinecraftDXFNativeCustody/1'||custody.mode!=='preserved-only')invalidCustodyData();
+    const fresh=validateDXFSourceCapture(custody.capture,captureLimits);inputVersion=fresh.inputVersion;
+    if(metadata.inputVersion!==inputVersion||custody.inputVersion!==inputVersion)invalidCustodyData();
+    const projection={...input,format:input.architecture==null?'Linecraft/1':'Linecraft/2'};delete projection.dxfCustody;
+    const normalized=normalizeDocument(projection);
+    document=documentEnvelope(documentSnapshot(normalized),{viewport:normalized.viewport,workspace:normalized.workspace,camera3d:normalized.camera3d},normalized);
+    document={...document,format:'Linecraft/3',dxfCustody:{format:'LinecraftDXFNativeCustody/1',mode:'preserved-only',inputVersion,capture:fresh.capture}};
+    text=JSON.stringify(document,null,2);
+  }catch{fail('DXF_CUSTODY_INVALID');}
+  if(new TextEncoder().encode(text).length>maxNativeBytes)fail('DXF_CUSTODY_NATIVE_LIMIT');
+  return{native:document,text,status:{mode:'preserved-only',inputVersion,projectionEquivalence:'unverified',graphAdmission:'blocked'}};
+}
+export function prepareEditorDocumentReplacement(editor,native){
+  const owner=editorDocumentPreparations.get(editor);
+  return owner?owner.prepare(native):custodyRefusal('DXF_CUSTODY_INVALID');
+}
+export function releaseEditorDocumentReplacement(editor,reservation){
+  const owner=editorDocumentPreparations.get(editor);
+  return owner?owner.release(reservation):custodyRefusal('DXF_CUSTODY_INVALID');
+}
+// Only the explicit reserve route creates staged commit authority.
+export function reserveEditorDocumentReplacement(editor,native){
+  const owner=editorDocumentPreparations.get(editor);
+  return owner?owner.reserve(native):custodyRefusal('DXF_CUSTODY_INVALID');
+}
+export function commitEditorDocumentReplacement(editor,reservation){
+  const owner=editorDocumentPreparations.get(editor);
+  return owner?owner.commit(reservation):custodyRefusal('DXF_CUSTODY_INVALID');
+}
+const staleDocumentReservation=()=>({ok:false,changed:false,code:'DOCUMENT_GENERATION_STALE',message:'Prepared document replacement is stale.'});
+const documentMutationMethods=new Set(["setTrimProjectionView","trimPick","trimFence","applyRevision","applyArchitecture","addRoomSection","detachArchitectureSelection","execute","submitPoint","setStretchWindow","submitObject","submitText","updateDrawingSettings","updateDraftingSettings","updateTextStyle","updateDimensionStyle","setTextProperties","setDimensionProperties","setLeaderProperties","setImageProperties","updateRasterSettings","updateImageResource","setAdvancedProperties","setClipboard","copySelection","cutSelection","finishClipboardCut","deleteSelected","moveGrip","setCircleRadius","setSelectionProperties","addLayer","updateLayer","renameLayer","deleteLayer","setCurrentLayer","createSheetSet","updateSheetSet","deleteSheetSet","addLayout","updateLayout","deleteLayout","addViewport","updateViewport","deleteViewport","freezeViewportLayer","submitFace","setUCS","setUCSFromFace","moveMeshVertices","select","clearSelection","setViewSize","cancel","setPaperView","setSpace","setWorkspace","set3DView","fitView","importJSON","undo","redo"]);
+// Descriptor identity, not serialization equality. Functions are identity leaves.
+function captureDocumentGuard(roots){
+  const pending=[...roots],seen=new WeakSet(),nodes=[];let properties=0;
+  for(let i=0;i<pending.length;i++){
+    const object=pending[i];if(!object||typeof object!=='object'||seen.has(object))continue;seen.add(object);
+    const keys=Reflect.ownKeys(object);properties+=keys.length;if(properties>6000100)throw Error('Guard exceeds admitted graph bounds.');
+    const descriptors=keys.map(key=>{
+      const d=Object.getOwnPropertyDescriptor(object,key);if(!d)throw Error('Unstable document descriptor.');
+      if(Object.hasOwn(d,'value')&&d.value&&typeof d.value==='object')pending.push(d.value);
+      return d;
+    });
+    nodes.push({object,prototype:Object.getPrototypeOf(object),extensible:Object.isExtensible(object),keys,descriptors});
+  }
+  return nodes;
+}
+function matchesDocumentGuard(nodes){
+  for(const n of nodes){
+    if(Object.getPrototypeOf(n.object)!==n.prototype||Object.isExtensible(n.object)!==n.extensible)return false;
+    const keys=Reflect.ownKeys(n.object);if(keys.length!==n.keys.length||keys.some((key,i)=>key!==n.keys[i]))return false;
+    for(let i=0;i<keys.length;i++){
+      const a=n.descriptors[i],b=Object.getOwnPropertyDescriptor(n.object,keys[i]);
+      if(!b||a.enumerable!==b.enumerable||a.configurable!==b.configurable||Object.hasOwn(a,'value')!==Object.hasOwn(b,'value'))return false;
+      if(Object.hasOwn(a,'value')?a.writable!==b.writable||!Object.is(a.value,b.value):a.get!==b.get||a.set!==b.set)return false;
+    }
+  }
+  return true;
+}
+// Ignore harmless object key order, but never erase fields or coerce values.
+function sameNativeData(a,b){
+  const pending=[[a,b]];
+  while(pending.length){
+    const [left,right]=pending.pop();if(left===right)continue;
+    if(!left||!right||typeof left!=='object'||typeof right!=='object'||Array.isArray(left)!==Array.isArray(right))return false;
+    const keys=Object.keys(left);if(keys.length!==Object.keys(right).length)return false;
+    for(const key of keys){if(!Object.hasOwn(right,key))return false;pending.push([left[key],right[key]]);}
+  }
+  return true;
+}
+function restorableNativeDocument(native){
+  if(native.format==='Linecraft/3'){
+    const validated=validateDXFNativeEnvelope(native).native;
+    const projection={...validated,format:validated.architecture==null?'Linecraft/1':'Linecraft/2'};delete projection.dxfCustody;
+    return restorableNativeDocument(projection);
+  }
+  const data=normalizeDocument(native);
+  const projected=documentEnvelope(documentSnapshot(data),{viewport:data.viewport,workspace:data.workspace,camera3d:data.camera3d},data);
+  if(!sameNativeData(projected,native))throw Error('Current native endpoint cannot be restored without loss.');
+  // The validated original ordering is retained; derived geometry stays generated.
+  for(const key of Object.keys(data))if(!['entities','layouts','architectureDerived'].includes(key)&&Object.hasOwn(native,key))data[key]=clone(native[key]);
+  data.layouts=native.layouts.map(layout=>({...clone(layout),entities:[]}));
+  data.entities=[...clone(native.entities),...native.layouts.flatMap(layout=>layout.entities.map(entity=>({...clone(entity),layoutId:layout.id}))),...data.architectureDerived.entities];
+  return data;
+}
+function documentSnapshot(state){
+  const saved=clone({entities:state.entities.filter(entity=>!architecturalEntity(entity)),layers:state.layers,currentLayer:state.currentLayer,textStyles:state.textStyles,dimStyles:state.dimStyles,imageResources:state.imageResources,...(state.dxfLinetypes.length?{dxfLinetypes:state.dxfLinetypes}:{}),rasterSettings:state.rasterSettings,currentTextStyle:state.currentTextStyle,currentDimStyle:state.currentDimStyle,settings:state.settings,blocks:state.blocks,layouts:state.layouts,sheetSets:state.sheetSets,ucs:state.ucs,architecture:state.architecture,dxfMetadata:state.dxfMetadata});
+  saved.rasterSettings=state.rasterSettings===undefined?undefined:clone(state.rasterSettings);return saved;
+}
+function documentEnvelope(data,view,state){
+  if(data.dxfMetadata===null)delete data.dxfMetadata;if(!data.sheetSets.length)delete data.sheetSets;if(!data.imageResources.length)delete data.imageResources;if(!data.dxfLinetypes?.length)delete data.dxfLinetypes;if(data.rasterSettings===undefined)delete data.rasterSettings;
+  data.layouts=data.layouts.map(layout=>({...layout,entities:data.entities.filter(entity=>entity.layoutId===layout.id).map(({layoutId,...entity})=>entity)}));data.entities=data.entities.filter(entity=>!entity.layoutId);
+  return {format:state.architecture?'Linecraft/2':'Linecraft/1',...data,...view,activeSpace:state.activeSpace,activeLayoutId:state.activeLayoutId,activeViewportId:state.activeViewportId,paperViewport:clone(state.paperViewport)};
 }
 const editorLayoutReservations=new WeakMap();
 const editorSheetSetReservations=new WeakMap();
@@ -1221,13 +1972,21 @@ export function validateScriptViewportStep(step){
   if(Object.hasOwn(patch,'linetype')&&!LINETYPES.includes(patch.linetype))throw Error('Unsupported viewport linetype.');
 }
 function normalizeHatchBoundary(raw){
-  if(!raw||!['RECTANG','PLINE','CIRCLE','ELLIPSE'].includes(raw.type))throw new Error('HATCH supports one closed RECTANG/PLINE, CIRCLE or ELLIPSE boundary.');
+  if(!raw||!['RECTANG','PLINE','CIRCLE','ELLIPSE'].includes(raw.type)||
+    (raw.type==='ELLIPSE'&&(raw.startParam!==undefined||raw.sweepParam!==undefined))){
+    throw new Error('HATCH supports one closed RECTANG/PLINE, CIRCLE or ELLIPSE boundary.');
+  }
   if(['RECTANG','PLINE'].includes(raw.type)&&(!Array.isArray(raw.points)||raw.points.length>4096))throw new Error('HATCH boundary exceeds the 4096-vertex limit or has malformed vertices.');
   const boundary={type:raw.type};if(['RECTANG','PLINE'].includes(raw.type)){boundary.points=Array.isArray(raw.points)?raw.points.map(point):null;if(raw.type==='RECTANG'){if(boundary.points?.length!==4)throw new Error('RECTANG boundary needs four vertices.');validateRectangle(boundary.points);}else{if(raw.closed!==true)throw new Error('HATCH PLINE boundary must be closed.');boundary.closed=true;validatePolyline(boundary.points,true);}triangulatePolygon(boundary.points);}
   else{boundary.center=point(raw.center);if(raw.type==='CIRCLE'){boundary.radius=raw.radius;validateCircle(boundary.center,boundary.radius);}else{boundary.major=point(raw.major);boundary.ratio=raw.ratio;validateEllipse(boundary);}}return boundary;
 }
 function validateHatch(entity){
-  normalizeHatchBoundary(entity.boundary);point(entity.origin);if(!['solid','parallel'].includes(entity.pattern)||!finite(entity.angle))throw new Error('HATCH needs solid/parallel pattern and a finite angle.');positive(entity.spacing,'Hatch spacing');hatchGeometry(entity);return entity;
+  normalizeHatchBoundary(entity.boundary);point(entity.origin);if(!['solid','parallel'].includes(entity.pattern)||!finite(entity.angle))throw new Error('HATCH needs solid/parallel pattern and a finite angle.');positive(entity.spacing,'Hatch spacing');
+  if(entity.ansi31Pitch!==undefined){
+    positive(entity.ansi31Pitch,'ANSI31 base pitch');
+    positive(entity.spacing/entity.ansi31Pitch,'ANSI31 pattern scale');
+  }
+  hatchGeometry(entity);return entity;
 }
 // Bound actual display work, including definitions and each referenced instance.
 function validateHatchResources(document){
@@ -1256,14 +2015,29 @@ function validateInsert(entity,document){
   point(entity.position);positive(entity.scale,'Block scale');if(!finite(entity.rotation)||!document.blocks?.some(block=>block.name===entity.blockName))throw new Error('INSERT needs an existing block definition and a finite rotation.');expandedInsertEntities(entity,document).flatMap(child=>entityPoints(child,document)).forEach(point);return entity;
 }
 
-function normalizeDocument(input = {}) {
+function normalizeDXFMetadata(input){
+  const field=Object.getOwnPropertyDescriptor(input,'dxfMetadata');
+  if(!field){if('dxfMetadata' in input)throw Error('DXF metadata must be an own enumerable plain-data field.');return null;}
+  if(!field.enumerable||!Object.hasOwn(field,'value'))throw Error('DXF metadata must be an own enumerable plain-data field.');
+  const value=field.value;if(value===null)return null;
+  scriptRecordFields(value,['schemaVersion','inputVersion'],['schemaVersion','inputVersion'],'DXF metadata');
+  if(value.schemaVersion!==1||value.inputVersion!==null&&(typeof value.inputVersion!=='string'||!/^AC[0-9]{4}$/.test(value.inputVersion)))throw Error('DXF metadata requires schemaVersion 1 and a null or AC-plus-four-digits inputVersion.');
+  return{schemaVersion:1,inputVersion:value.inputVersion};
+}
+
+function normalizeDocument(input = {}, {blockMembers=false}={}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid drawing document.');
   const sheetSetsField=Object.getOwnPropertyDescriptor(input,'sheetSets');
   if(sheetSetsField&&(!sheetSetsField.enumerable||!Object.hasOwn(sheetSetsField,'value'))||!sheetSetsField&&'sheetSets' in input)throw Error('Sheet sets must be an own enumerable plain-data field.');
-  const sheetSets=normalizeSheetSets(sheetSetsField?sheetSetsField.value:[]);
+  const sheetSets=normalizeSheetSets(sheetSetsField?sheetSetsField.value:[]),dxfMetadata=normalizeDXFMetadata(input);
   if (input.format != null && !['Linecraft/1','Linecraft/2'].includes(input.format)) throw new Error('Unsupported drawing format.');
   if(input.format==='Linecraft/2'&&input.architecture==null)throw new Error('Linecraft/2 requires a versioned architectural source section.');
+  const linetypeDefinitions=normalizeDXFLinetypes(input.dxfLinetypes);
+  const dxfLinetypes=[...linetypeDefinitions.values()];
   const layers = (input.layers ?? [{ name: '0' }]).map(normalizeLayer);
+  for(const layer of layers)if(layer.dxfLinetype!==undefined){
+    layer.dxfLinetype=resolveDXFLinetypeReference(layer.dxfLinetype,layer.linetype,linetypeDefinitions);
+  }
   if (!layers.some(layer => layer.name === '0')) layers.unshift(normalizeLayer({ name: '0' }));
   if (new Set(layers.map(layer => layer.name)).size !== layers.length) throw new Error('Duplicate layer names.');
   const currentLayer = input.currentLayer ?? '0';
@@ -1286,15 +2060,15 @@ function normalizeDocument(input = {}) {
   if(rawEntities.length>100000)throw new Error('Drawing and architectural derivatives exceed the 100000 entity limit.');
   if(!textStyles.some(style=>style.name===currentTextStyle)||!dimStyles.some(style=>style.name===currentDimStyle))throw new Error('Current annotation style does not exist.');
   const imageResources=normalizeImageResources(input.imageResources),rasterSettings=input.rasterSettings===undefined?undefined:normalizeRasterSettings(input.rasterSettings);
-  const rawBlocks=input.blocks===undefined?[]:input.blocks;if(!Array.isArray(rawBlocks)||rawBlocks.length>64)throw new Error('Drawing supports up to 64 flat block definitions.');const names=new Set();
+  const rawBlocks=input.blocks===undefined?[]:input.blocks;if(!Array.isArray(rawBlocks)||rawBlocks.length>MAX_BLOCK_DEFINITIONS)throw new Error('Drawing supports up to 64 flat block definitions.');const names=new Set();
   if(!Array.isArray(input.entities??[]))throw new Error('Entities must be an array.');
-  for(const block of rawBlocks)if(!block||!Array.isArray(block.entities)||!block.entities.length||block.entities.length>10000||block.entities.some(entity=>!entity||TYPES3D.has(entity.type)||entity.type==='INSERT'))throw new Error('Blocks require 1..10000 flat planar entities; nested INSERT and 3D content are unsupported.');
+  for(const block of rawBlocks)if(!block||!Array.isArray(block.entities)||!block.entities.length||block.entities.length>MAX_BLOCK_MEMBERS||block.entities.some(entity=>!entity||TYPES3D.has(entity.type)||entity.type==='INSERT'))throw new Error('Blocks require 1..10000 flat planar entities; nested INSERT and 3D content are unsupported.');
   validateExpandedResources({entities:rawEntities,blocks:rawBlocks,dimStyles});
   const blocks=rawBlocks.map(block=>{
     if(!block||!validLayerName(block.name)||names.has(block.name))throw new Error('Block names must be valid and unique.');names.add(block.name);const base=point(block.base);
-    if(!Array.isArray(block.entities)||!block.entities.length||block.entities.length>10000||block.entities.some(entity=>!entity||TYPES3D.has(entity.type)||entity.type==='INSERT'))throw new Error('Blocks require 1..10000 flat planar entities; nested INSERT and 3D content are unsupported.');
-    const normalized=normalizeDocument({layers,textStyles,dimStyles,settings,imageResources,entities:block.entities.map((entity,i)=>({...entity,id:`block${i}`}))});return{name:block.name,base,entities:normalized.entities.map(({id,...entity})=>entity)};
-  });if(blocks.reduce((sum,block)=>sum+block.entities.length,0)>50000)throw new Error('Total block geometry exceeds 50000 entities.');
+    if(!Array.isArray(block.entities)||!block.entities.length||block.entities.length>MAX_BLOCK_MEMBERS||block.entities.some(entity=>!entity||TYPES3D.has(entity.type)||entity.type==='INSERT'))throw new Error('Blocks require 1..10000 flat planar entities; nested INSERT and 3D content are unsupported.');
+    const normalized=normalizeDocument({layers,textStyles,dimStyles,settings,imageResources,dxfLinetypes,entities:block.entities.map((entity,i)=>({...entity,id:`block${i}`}))},{blockMembers:true});return{name:block.name,base,entities:normalized.entities.map(({id,...entity})=>entity)};
+  });if(blocks.reduce((sum,block)=>sum+block.entities.length,0)>MAX_TOTAL_BLOCK_MEMBERS)throw new Error('Total block geometry exceeds 50000 entities.');
   const annotationContext={textStyles,dimStyles,settings,blocks,imageResources};
   const ids = new Set();
   if (!Array.isArray(input.entities ?? [])) throw new Error('Entities must be an array.');
@@ -1308,9 +2082,16 @@ function normalizeDocument(input = {}) {
     const entity = { id, type: raw.type, layer };
     if(raw.layoutId!==undefined){if(typeof raw.layoutId!=='string'||!layouts.some(layout=>layout.id===raw.layoutId))throw new Error('Paper entity layout does not exist.');if(TYPES3D.has(raw.type))throw new Error('Paper entities must be planar 2D geometry.');entity.layoutId=raw.layoutId;}
     if(SPATIAL_CURVES.has(raw.type)){entity.center=point3(raw.center);entity.radius=raw.radius;entity.xAxis=point3(raw.xAxis);entity.yAxis=point3(raw.yAxis);if(raw.type==='ARC3D'){entity.startAngle=raw.startAngle;entity.sweepAngle=raw.sweepAngle;}validateSpatialCurve(entity);}
-    else if(raw.type==='ELLIPSE'){entity.center=point(raw.center);entity.major=point(raw.major);entity.ratio=raw.ratio;validateEllipse(entity);}
+    else if(raw.type==='ELLIPSE'){
+      entity.center=point(raw.center);entity.major=point(raw.major);entity.ratio=raw.ratio;
+      if(raw.startParam!==undefined||raw.sweepParam!==undefined){
+        if(blockMembers)throw Error('Elliptical arcs are supported only outside block definitions.');
+        entity.startParam=raw.startParam;entity.sweepParam=raw.sweepParam;
+      }
+      validateEllipse(entity);
+    }
     else if(raw.type==='SPLINE'){entity.controlPoints=Array.isArray(raw.controlPoints)&&raw.controlPoints.length<=1024?raw.controlPoints.map(point):null;entity.degree=raw.degree;entity.knots=Array.isArray(raw.knots)?[...raw.knots]:null;entity.closed=raw.closed;validateSpline(entity);splineBoundsPoints(entity).forEach(point);}
-    else if(raw.type==='HATCH'){entity.boundary=normalizeHatchBoundary(raw.boundary);entity.pattern=raw.pattern;entity.angle=raw.angle;entity.spacing=raw.spacing;entity.origin=point(raw.origin);validateHatch(entity);}
+    else if(raw.type==='HATCH'){entity.boundary=normalizeHatchBoundary(raw.boundary);entity.pattern=raw.pattern;entity.angle=raw.angle;entity.spacing=raw.spacing;entity.origin=point(raw.origin);if(raw.pattern==='parallel'&&raw.ansi31Pitch!==undefined)entity.ansi31Pitch=raw.ansi31Pitch;validateHatch(entity);}
     else if(raw.type==='INSERT'){entity.blockName=raw.blockName;entity.position=point(raw.position);entity.scale=raw.scale;entity.rotation=raw.rotation;validateInsert(entity,annotationContext);}
     else if(raw.type==='MESH'){
       if(!Array.isArray(raw.vertices)||raw.vertices.length>MAX_MESH_VERTICES||!Array.isArray(raw.faces)||raw.faces.length>MAX_MESH_FACES)throw new Error('MESH exceeds its vertex/face resource limits or has malformed arrays.');
@@ -1318,8 +2099,28 @@ function normalizeDocument(input = {}) {
     }else if(raw.type==='POLY3D'){
       if(!Array.isArray(raw.points)||raw.points.length>MAX_MESH_VERTICES)throw new Error('3DPOLY points exceed the resource limit or are malformed.');
       entity.points=Array.isArray(raw.points)?raw.points.map(point3):raw.points;entity.closed=raw.closed;validatePolyline3D(entity.points,entity.closed);
+      if(raw.dxf3DContinuousLinetype!==undefined){
+        if(raw.dxf3DContinuousLinetype!==true||raw.dxfPolyline2D!==undefined){
+          throw Error('Invalid DXF 3D polyline linetype generation metadata.');
+        }
+        entity.dxf3DContinuousLinetype=true;
+      }
+      if(raw.dxfPolyline2D!==undefined){
+        const source=raw.dxfPolyline2D;
+        if(!source||typeof source!=='object'||Array.isArray(source)||!Object.hasOwn(source,'continuousLinetype')||
+           typeof source.continuousLinetype!=='boolean')throw Error('Invalid DXF 2D polyline source metadata.');
+        entity.dxfPolyline2D={continuousLinetype:source.continuousLinetype};
+        if(source.normal!==undefined){
+          const normal=source.normal;
+          if(!normal||typeof normal!=='object'||Array.isArray(normal)||
+             ![normal.x,normal.y,normal.z].every(finite)||Math.abs(Math.hypot(normal.x,normal.y,normal.z)-1)>1e-12){
+            throw Error('Invalid DXF 2D polyline source normal.');
+          }
+          entity.dxfPolyline2D.normal=point3(normal);
+        }
+      }
     }else if(TEXT_TYPES.has(raw.type)){
-      entity.position=point(raw.position);entity.text=raw.text;entity.height=raw.height;entity.rotation=raw.rotation===undefined?0:raw.rotation;entity.style=raw.style===undefined?'Standard':raw.style;if(raw.type==='MTEXT'){entity.width=raw.width;if(raw.richText!==undefined)entity.richText=clone(raw.richText);}
+      entity.position=point(raw.position);entity.text=raw.text;entity.height=raw.height;entity.rotation=raw.rotation===undefined?0:raw.rotation;entity.style=raw.style===undefined?'Standard':raw.style;if(raw.unboundedWidth!==undefined)entity.unboundedWidth=raw.unboundedWidth;if(raw.type==='MTEXT'){entity.width=raw.width;if(raw.richText!==undefined)entity.richText=clone(raw.richText);}
       validateText(entity,annotationContext);entity.rotation%=360;
     }else if(raw.type==='LEADER'){entity.points=Array.isArray(raw.points)?raw.points.map(point):null;entity.text=raw.text;entity.style=raw.style===undefined?'Standard':raw.style;entity.height=raw.height;entity.arrowSize=raw.arrowSize;entity.arrowType=raw.arrowType===undefined?'closed-filled':raw.arrowType;validateLeader(entity,annotationContext);
     }else if(raw.type==='IMAGE'){entity.resourceId=raw.resourceId;entity.position=point(raw.position);entity.uVector=point(raw.uVector);entity.vVector=point(raw.vVector);validateImage(entity,annotationContext);
@@ -1327,6 +2128,8 @@ function normalizeDocument(input = {}) {
       entity.kind=raw.kind;entity.placement=point(raw.placement);entity.style=raw.style===undefined?'Standard':raw.style;entity.scale=raw.scale===undefined?1:raw.scale;
       if(['linear','aligned','angular'].includes(raw.kind)){entity.p1=point(raw.p1);entity.p2=point(raw.p2);if(raw.kind==='linear')entity.axisAngle=raw.axisAngle===undefined?0:raw.axisAngle;if(raw.kind==='angular')entity.vertex=point(raw.vertex);}
       else{entity.center=point(raw.center);entity.radius=raw.radius;}
+      if(raw.obliqueAngle!==undefined)entity.obliqueAngle=raw.obliqueAngle;
+      if(raw.textMidpoint!==undefined)entity.textMidpoint=point(raw.textMidpoint);
       if(raw.textOverride!==undefined)entity.textOverride=raw.textOverride;validateDimension(entity,annotationContext);if(entity.kind==='linear')entity.axisAngle%=360;
     }else if (raw.type === 'LINE') {
       entity.start = point(raw.start); entity.end = point(raw.end);
@@ -1339,6 +2142,20 @@ function normalizeDocument(input = {}) {
       if (typeof raw.closed !== 'boolean') throw new Error('PLINE closed flag must be boolean.');
       entity.points = Array.isArray(raw.points) ? raw.points.map(point) : null; entity.closed = raw.closed;
       validatePolyline(entity.points, entity.closed);
+      if (raw.continuousLinetype !== undefined) {
+        if (typeof raw.continuousLinetype !== 'boolean') throw new Error('PLINE linetype generation must be boolean.');
+        entity.continuousLinetype = raw.continuousLinetype;
+      }
+      if (raw.dxfReversedExtrusion !== undefined) {
+        if (raw.dxfReversedExtrusion !== true) throw new Error('PLINE reversed DXF extrusion must be true when present.');
+        entity.dxfReversedExtrusion = true;
+      }
+      if(raw.bulges!==undefined){
+        if(!Array.isArray(raw.bulges)||raw.bulges.length!==entity.points.length||raw.bulges.some(bulge=>!finite(bulge)))throw new Error('PLINE bulges must hold one finite number per vertex.');
+        const bulges=raw.bulges.map((bulge,index)=>entity.closed||index<entity.points.length-1?bulge:0);if(bulges.some(bulge=>bulge!==0))entity.bulges=bulges;
+      }
+      if(raw.width!==undefined){if(!finite(raw.width)||raw.width<0)throw new Error('PLINE width must be zero or positive and finite.');if(raw.width>0)entity.width=raw.width;}
+      validatePolylineExtras(entity);
     } else {
       if (!Array.isArray(raw.points) || raw.points.length !== 4) throw new Error('RECTANG requires four corners.');
       entity.points = raw.points.map(point);
@@ -1348,12 +2165,55 @@ function normalizeDocument(input = {}) {
       if (!/^#[0-9a-f]{6}$/i.test(raw.color)) throw new Error('Entity color is invalid.');
       entity.color = raw.color;
     }
-    if(raw.colorSource!==undefined){if(!['aci-7','true-color'].includes(raw.colorSource)||!entity.color||raw.colorSource==='aci-7'&&entity.color.toLowerCase()!=='#ffffff')throw Error('Invalid entity color-source metadata.');entity.colorSource=raw.colorSource;}
+    const blockPolyline = blockMembers && entity.type === 'PLINE';
+    const layerZeroBlockPolyline = blockPolyline && entity.layer === '0';
+    if(raw.colorSource!==undefined){
+      const uncoloredText=entity.type==='MTEXT'&&entity.color===undefined;
+      const inheritedText=uncoloredText&&(raw.colorSource==='bylayer'||blockMembers&&raw.colorSource==='byblock');
+      const inheritedBlockLine=blockMembers&&entity.type==='LINE'&&entity.color===undefined&&
+        (raw.colorSource==='byblock'||entity.layer==='0'&&raw.colorSource==='bylayer');
+      const inheritedBlockCurve=blockMembers&&['CIRCLE','ARC'].includes(entity.type)&&entity.color===undefined&&
+        (entity.layer==='0'
+          ? raw.colorSource==='bylayer'&&(raw.lineweight==null||
+            DXF_LINEWEIGHTS_HUNDREDTHS.some(weight=>weight/100===raw.lineweight))
+          : raw.colorSource==='byblock');
+      const inheritedBlockPolyline = blockPolyline && entity.color === undefined &&
+        (entity.layer === '0'
+          ? layerZeroBlockPolyline && raw.colorSource === 'bylayer' &&
+            (raw.lineweight == null || DXF_LINEWEIGHTS_HUNDREDTHS.some(weight => weight / 100 === raw.lineweight))
+          : raw.colorSource === 'byblock');
+      if(!inheritedText&&!inheritedBlockLine&&!inheritedBlockCurve&&!inheritedBlockPolyline&&(!['aci-7','true-color'].includes(raw.colorSource)||!entity.color||
+        raw.colorSource==='aci-7'&&entity.color.toLowerCase()!=='#ffffff'))throw Error('Invalid entity color-source metadata.');
+      entity.colorSource=raw.colorSource;
+    }
     if (raw.lineweight != null) {
       if (!finite(raw.lineweight) || raw.lineweight < 0 || raw.lineweight > 10) throw new Error('Entity lineweight is invalid.');
       entity.lineweight = raw.lineweight;
     }
+    const supportsBlockStrokeStyle = blockMembers && ['LINE', 'CIRCLE', 'ARC'].includes(entity.type);
+    if (raw.lineweightSource !== undefined) {
+      const inheritedWeight = entity.layer === '0' ? raw.lineweightSource === 'bylayer' : raw.lineweightSource === 'byblock';
+      const supportsPolylineWeight = blockPolyline && (entity.layer !== '0' ||
+        (layerZeroBlockPolyline && (entity.color === undefined || ['true-color', 'aci-7'].includes(entity.colorSource))));
+      if (!inheritedWeight || raw.lineweight != null || (!supportsBlockStrokeStyle && !supportsPolylineWeight)) {
+        throw new Error('Invalid entity lineweight-source metadata.');
+      }
+      entity.lineweightSource = raw.lineweightSource;
+    }
     if(raw.linetype!==undefined){if(!LINETYPES.includes(raw.linetype))throw new Error('Entity linetype is invalid.');entity.linetype=raw.linetype;}
+    if (raw.linetypeSource !== undefined) {
+      const supportsByBlockLinetype = supportsBlockStrokeStyle || blockPolyline;
+      if (raw.linetypeSource !== 'byblock' || raw.linetype !== undefined || !supportsByBlockLinetype) {
+        throw new Error('Invalid entity linetype-source metadata.');
+      }
+      entity.linetypeSource = raw.linetypeSource;
+    }
+    if(raw.dxfLinetype!==undefined)entity.dxfLinetype=resolveDXFLinetypeReference(raw.dxfLinetype,entity.linetype,linetypeDefinitions);
+    if(DXF_LINETYPE_SCALE_TYPES.has(raw.type)&&raw.dxfLinetypeScale!==undefined){
+      const scale=raw.dxfLinetypeScale;
+      if(!finite(scale)||scale<=0)throw new Error('DXF entity linetype scale must be positive and finite.');
+      if(scale!==1)entity.dxfLinetypeScale=scale;
+    }
     return entity;
   });
   if(entities.reduce((sum,entity)=>sum+(entity.type==='MESH'?entity.vertices.length:entity.type==='POLY3D'?entity.points.length:0),0)>MAX_MESH_VERTICES||entities.reduce((sum,entity)=>sum+(entity.type==='MESH'?entity.faces.length:0),0)>MAX_MESH_FACES)throw new Error('Drawing exceeds the 100000 3D-vertex or 200000 face resource limit.');
@@ -1369,7 +2229,25 @@ function normalizeDocument(input = {}) {
   const activeSpace=input.activeSpace===undefined?'model':input.activeSpace,activeLayoutId=input.activeLayoutId??null,activeViewportId=input.activeViewportId??null;
   if(!['model','paper'].includes(activeSpace)||activeLayoutId!==null&&!layouts.some(layout=>layout.id===activeLayoutId)||activeLayoutId===null&&(activeSpace==='paper'||activeViewportId!==null)||activeSpace==='paper'&&activeViewportId!==null||activeViewportId!==null&&!layouts.find(layout=>layout.id===activeLayoutId)?.viewports.some(view=>view.id===activeViewportId))throw new Error('Active paper/model space or viewport reference is invalid.');
   const paperViewport=normalizePaperView(input.paperViewport===undefined?{center:{x:210,y:148.5},scale:2}:input.paperViewport);
-  return { entities, layers, currentLayer, viewport,textStyles,dimStyles,imageResources,rasterSettings,currentTextStyle,currentDimStyle,settings,blocks,workspace,camera3d,layouts,sheetSets,activeSpace,activeLayoutId,activeViewportId,paperViewport,ucs,architecture,architectureDerived };
+  return { entities, layers, currentLayer, viewport,dxfMetadata,textStyles,dimStyles,imageResources,dxfLinetypes,rasterSettings,currentTextStyle,currentDimStyle,settings,blocks,workspace,camera3d,layouts,sheetSets,activeSpace,activeLayoutId,activeViewportId,paperViewport,ucs,architecture,architectureDerived };
+}
+
+const dxfLinetypeKey=style=>(style.dxfLinetype??style.linetype??'').toUpperCase();
+
+export function projectDXFLinetypePattern(entity,layer,document,outputUnitsPerModelUnit){
+  if(!DXF_LINETYPE_SCALE_TYPES.has(entity.type)||!document.dxfLinetypes?.length)return undefined;
+  const entityKey=dxfLinetypeKey(entity);
+  const key=entityKey&&entityKey!=='BYLAYER'?entityKey:layer?dxfLinetypeKey(layer):'';
+  const definition=document.dxfLinetypes.find(item=>item.name.toUpperCase()===key);
+  if(!definition)return undefined;
+  const {elements}=definition;
+  // Canvas and SVG dash arrays alternate a mark (including a zero-length dot) and a gap.
+  if(elements.length%2||elements.some((value,index)=>index%2?value>=0:value<0))return undefined;
+  const scale=(outputUnitsPerModelUnit*(document.settings.dxfGlobalLinetypeScale??1))*(entity.dxfLinetypeScale??1);
+  if(!finite(scale)||scale<=0)return undefined;
+  const pattern=elements.map(value=>Math.abs(value)*scale);
+  if(pattern.some((length,index)=>!finite(length)||length===0&&elements[index]!==0))return undefined;
+  return finite(pattern.reduce((sum,length)=>sum+length,0))?pattern:undefined;
 }
 
 function normalizeClipboard(input) {
@@ -1380,12 +2258,16 @@ function normalizeClipboard(input) {
   if (raw.entities.length > 100000) throw new Error('Clipboard entity count exceeds 100000.');
   const layerNames = [...new Set(raw.entities.map(entity => entity?.layer ?? '0'))];
   const layers = raw.layers == null ? layerNames.map(name => normalizeLayer({ name })) : raw.layers;
-  const normalized = normalizeDocument({ layers,textStyles:raw.textStyles,dimStyles:raw.dimStyles,imageResources:raw.imageResources,blocks:raw.blocks, entities: raw.entities.map((entity, index) => ({ ...entity, id: `clipboard${index}` })) });
+  const normalized = normalizeDocument({ layers,textStyles:raw.textStyles,dimStyles:raw.dimStyles,imageResources:raw.imageResources,dxfLinetypes:raw.dxfLinetypes,blocks:raw.blocks, entities: raw.entities.map((entity, index) => ({ ...entity, id: `clipboard${index}` })) });
   normalized.blocks.forEach(block=>block.entities.forEach(entity=>{if(entity.layer!=='0')layerNames.push(entity.layer);}));
-  return { format: 'LinecraftClipboard/1', base, entities: normalized.entities.map(({ id, ...entity }) => entity), layers: normalized.layers.filter(layer=>layerNames.includes(layer.name)),textStyles:normalized.textStyles,dimStyles:normalized.dimStyles,blocks:normalized.blocks,...(normalized.imageResources.length?{imageResources:normalized.imageResources}:{}) };
+  return { format: 'LinecraftClipboard/1', base, entities: normalized.entities.map(({ id, ...entity }) => entity), layers: normalized.layers.filter(layer=>layerNames.includes(layer.name)),textStyles:normalized.textStyles,dimStyles:normalized.dimStyles,blocks:normalized.blocks,...(normalized.dxfLinetypes.length?{dxfLinetypes:normalized.dxfLinetypes}:{}),...(normalized.imageResources.length?{imageResources:normalized.imageResources}:{}) };
 }
 
-function escapeDXFText(text){return text.replace(/[\\%^]/g,character=>`\\U+${character.charCodeAt(0).toString(16).toUpperCase().padStart(4,'0')}`);}
+function escapeDXFText(text){
+  // Adjacent Unicode-escaped percent signs can become a control prefix in
+  // receiving TEXT. Encode runs with the native literal-percent control.
+  return text.replace(/%+|[\\^]/g,token=>token.length>1?'%%%'.repeat(token.length):`\\U+${token.charCodeAt(0).toString(16).toUpperCase().padStart(4,'0')}`);
+}
 function escapeDXFMText(text){
   // Empty formatting groups keep literal control-token characters separated
   // through native DXF decoding and MTEXT's subsequent formatting pass.
@@ -1405,6 +2287,8 @@ function assertExportableSingleLineText(text,kind){
 
 /** Original DXF serializer using the published R2013 database record schema. */
 function writeDXF(document) {
+  // The existing DXF path has no independent geometric tick-width representation.
+  if(document.dimStyles.some(style=>style.tickWidth!==undefined))document={...document,dimStyles:document.dimStyles.map(({tickWidth,...style})=>style)};
   const unitFormat=dxfUnitFormat(document.settings);
   // Reject before serialization or a native file chooser can adopt a path.
   // Source/JSON annotation content is broader than plain native TEXT exchange.
@@ -1413,13 +2297,51 @@ function writeDXF(document) {
     if(entity.type==='DIMENSION')assertExportableSingleLineText(formatDimension(entity,document).label,'dimension label');
   }
   const rows = [], pair = (code, value) => rows.push(String(code), String(value));
-  const exportLayers=document.layers.map(layer=>({...layer}));let clippingNoPlotLayer=null;
-  if(document.layouts.some(layout=>layout.viewports.some(view=>view.boundary&&!view.plotBorder&&document.layers.find(layer=>layer.name===view.layer)?.plot!==false))){let n=1;do{clippingNoPlotLayer=`LinecraftViewportClipNoPlot${n++}`;}while(exportLayers.some(layer=>layer.name===clippingNoPlotLayer));exportLayers.push({...document.layers[0],name:clippingNoPlotLayer,visible:true,modelVisible:true,paperVisible:true,locked:false,plot:false});}
+  const exportLayers=document.layers.map(layer=>({...layer}));
+  let clippingNoPlotLayer=null;
+  const viewports=document.layouts.flatMap(layout=>layout.viewports);
+  if(viewports.some(view=>view.boundary&&!view.plotBorder&&document.layers.find(layer=>layer.name===view.layer)?.plot!==false)){
+    const prefix='LinecraftViewportClipNoPlot';
+    const template={...document.layers[0],visible:true,modelVisible:true,paperVisible:true,locked:false,plot:false};
+    const styleOf=({name,color,colorSource,...properties})=>({
+      ...properties,color:color.toLowerCase(),colorSource:colorSource??'true-color',
+    });
+    const expectedStyle=styleOf(template);
+    // The imported clip helper can leave its layer behind after becoming a viewport boundary.
+    // Keep any layer already used by ordinary drawing content or viewport properties independent.
+    const referenced=new Set([document.currentLayer,
+      ...document.entities.map(entity=>entity.layer),
+      ...document.blocks.flatMap(block=>block.entities.map(entity=>entity.layer)),
+      ...viewports.flatMap(view=>[view.layer,...view.frozenLayers])]);
+    const occupied=new Map();
+    for(const layer of exportLayers){
+      const key=layer.name.toUpperCase();
+      occupied.set(key,occupied.has(key)?null:layer);
+    }
+    const existing=exportLayers.find(layer=>
+      /^LinecraftViewportClipNoPlot[1-9]\d*$/.test(layer.name)&&!referenced.has(layer.name)&&
+      occupied.get(layer.name.toUpperCase())===layer&&sameScriptData(styleOf(layer),expectedStyle));
+    if(existing)clippingNoPlotLayer=existing.name;
+    else{
+      let number=1;
+      do{clippingNoPlotLayer=`${prefix}${number++}`;}while(occupied.has(clippingNoPlotLayer.toUpperCase()));
+      exportLayers.push({...template,name:clippingNoPlotLayer});
+    }
+  }
   let next = 1;
   const allocate = () => (next++).toString(16).toUpperCase();
   const tableNames = ['VPORT', 'LTYPE', 'LAYER', 'STYLE', 'VIEW', 'UCS', 'APPID', 'DIMSTYLE', 'BLOCK_RECORD'];
   const tableIds = Object.fromEntries(tableNames.map(name => [name, allocate()]));
-  const activeView = allocate(), lineTypes = ['BYBLOCK', 'BYLAYER', 'CONTINUOUS',...new Set([...document.layers.map(layer=>layer.linetype),...document.entities.map(entity=>entity.linetype),...document.layouts.flatMap(layout=>layout.viewports.map(view=>view.linetype))].filter(type=>type&&type!=='continuous').map(type=>type.toUpperCase()))].map(name => ({ name, id: allocate() }));
+  const activeView=allocate();
+  const definitions=new Map(document.dxfLinetypes.map(definition=>[definition.name.toUpperCase(),definition]));
+  const builtinNames=[...document.layers.map(layer=>layer.linetype),...document.entities.map(entity=>entity.linetype),
+    ...document.layouts.flatMap(layout=>layout.viewports.map(view=>view.linetype)),
+    ...document.blocks.flatMap(block=>block.entities.map(entity=>entity.linetype))].filter(type=>type&&type!=='continuous').map(type=>type.toUpperCase());
+  const lineTypes=[...new Set(['BYBLOCK','BYLAYER','CONTINUOUS',...builtinNames,...definitions.keys()])].map(key=>{
+    const definition=definitions.get(key);
+    return {name:definition?.name??key,id:allocate(),definition};
+  });
+  const exportLinetype=style=>style.dxfLinetype??definitions.get(style.linetype?.toUpperCase())?.name??style.linetype?.toUpperCase();
   const layerIds = new Map(exportLayers.map(layer => [layer.name, allocate()]));
   const textStyleIds=new Map(document.textStyles.map(style=>[style.name,allocate()]));
   const appId=allocate(),exportDimStyles=document.dimStyles.map(style=>({...style})),dimensionPictures=[];
@@ -1446,7 +2368,23 @@ function writeDXF(document) {
   const rootDictionary = allocate(), groupDictionary = allocate(), layoutDictionary = allocate(), plotDictionary = allocate();
   const plotStyleDictionary = allocate(), normalPlotStyle = allocate();
   const modelLayout = allocate(), paperLayout = allocate();
-  const sheets=document.layouts.length?document.layouts.map((layout,index)=>({...layout,record:index===0?paperRecord:allocate(),begin:index===0?paperBegin:allocate(),end:index===0?paperEnd:allocate(),layoutHandle:index===0?paperLayout:allocate(),blockName:index===0?'*Paper_Space':`*Paper_Space${index-1}`,overallViewport:allocate(),viewportHandles:layout.viewports.map(()=>allocate()),viewportClips:layout.viewports.map(view=>view.boundary?allocate():null)})):[{id:null,name:'Layout1',paper:{widthMm:420,heightMm:297},viewports:[],record:paperRecord,begin:paperBegin,end:paperEnd,layoutHandle:paperLayout,blockName:'*Paper_Space'}];
+  const activeLayoutIndex=document.layouts.findIndex(layout=>layout.id===document.activeLayoutId);
+  const activeLayout=document.layouts[activeLayoutIndex];
+  const selectedModelViewportIndex=document.activeSpace==='model'
+    ?(activeLayout?.viewports.findIndex(view=>view.id===document.activeViewportId)??-1):-1;
+  const selectedPaperIndex=document.activeSpace==='paper'||selectedModelViewportIndex>=0?activeLayoutIndex:-1;
+  const exportPaperIndex=Math.max(0,selectedPaperIndex);
+  // Keep tab order while assigning the active paper block to the selected sheet.
+  const sheets=document.layouts.length?document.layouts.map((layout,index)=>{
+    const active=index===exportPaperIndex;
+    const inactiveIndex=index<exportPaperIndex?index:index-1;
+    return {...layout,record:active?paperRecord:allocate(),begin:active?paperBegin:allocate(),
+      end:active?paperEnd:allocate(),layoutHandle:active?paperLayout:allocate(),
+      blockName:active?'*Paper_Space':`*Paper_Space${inactiveIndex}`,overallViewport:allocate(),
+      viewportHandles:layout.viewports.map(()=>allocate()),
+      viewportClips:layout.viewports.map(view=>view.boundary?allocate():null)};
+  }):[{id:null,name:'Layout1',paper:{widthMm:420,heightMm:297},viewports:[],record:paperRecord,begin:paperBegin,end:paperEnd,layoutHandle:paperLayout,blockName:'*Paper_Space'}];
+  const exportPaperSheet=sheets[exportPaperIndex];
   const entityIds = document.entities.map(() => allocate());
   const rasterVariables=document.rasterSettings?allocate():null,imageDictionary=document.imageResources.length?allocate():null,imageDefs=new Map(document.imageResources.map(resource=>[resource.id,{resource,handle:allocate(),reactors:[]}])),imageInstances=new Map();
   for(const{entity,key,index}of allDimensionSources)if(entity.type==='IMAGE'){const def=imageDefs.get(entity.resourceId),handle=key.startsWith('model:')?entityIds[index]:userBlocks.find(b=>key.startsWith(`block:${b.name}:`))?.handles[Number(key.split(':').at(-1))],reactor=allocate();def.reactors.push(reactor);imageInstances.set(key,{reactor,handle});}
@@ -1461,14 +2399,22 @@ function writeDXF(document) {
     pair(0, type); pair(5, id); pair(330, tableIds[table]); pair(100, 'AcDbSymbolTableRecord'); pair(100, subclass); pair(2, name);
   };
   const lineweight = value => {
-    const hundredths = value * 100, supported = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
-    return supported.reduce((best, candidate) => Math.abs(candidate - hundredths) < Math.abs(best - hundredths) ? candidate : best);
+    const hundredths = value * 100;
+    return DXF_LINEWEIGHTS_HUNDREDTHS.reduce((best, candidate) => Math.abs(candidate - hundredths) < Math.abs(best - hundredths) ? candidate : best);
   };
   const fontFiles={'Arial':'Arial.ttf','Segoe UI':'segoeui.ttf','Consolas':'consola.ttf','Times New Roman':'times.ttf','Technic':'technic_.ttf','ARCHITXT':'ARCHITXT.TTF'};
   const entityHeader=(type,handle,entity,owner=modelRecord)=>{
-    pair(0,type);pair(5,handle);pair(330,owner);pair(100,'AcDbEntity');pair(8,entity.layer);if(owner===modelRecord)pair(410,'Model');pair(370,entity.lineweight==null?(owner!==modelRecord&&entity.layer==='0'?-2:-1):lineweight(entity.lineweight));if(entity.colorSource==='aci-7')pair(62,7);else if(entity.color)pair(420,Number.parseInt(entity.color.slice(1),16));
-    const sheet=sheets.find(sheet=>sheet.record===owner);if(sheet){pair(67,1);pair(410,sheet.name);if(document.layers.find(layer=>layer.name===entity.layer)?.paperVisible===false)pair(60,1);}if(entity.linetype)pair(6,entity.linetype.toUpperCase());
-    if(userBlocks.some(block=>block.record===owner)&&entity.layer==='0'&&!entity.color)pair(62,0);
+    const byBlockWeight = entity.lineweightSource === 'byblock' ||
+      (owner !== modelRecord && entity.layer === '0' && entity.lineweightSource !== 'bylayer');
+    pair(0,type);pair(5,handle);pair(330,owner);pair(100,'AcDbEntity');pair(8,entity.layer);if(owner===modelRecord)pair(410,'Model');
+    pair(370, entity.lineweight == null ? (byBlockWeight ? -2 : -1) : lineweight(entity.lineweight));
+    if(entity.colorSource==='aci-7')pair(62,7);else if(entity.color)pair(420,Number.parseInt(entity.color.slice(1),16));
+    const sheet=sheets.find(sheet=>sheet.record===owner);if(sheet){pair(67,1);pair(410,sheet.name);if(document.layers.find(layer=>layer.name===entity.layer)?.paperVisible===false)pair(60,1);}
+    if (entity.linetypeSource === 'byblock') pair(6, 'BYBLOCK');
+    else { const linetype=exportLinetype(entity); if(linetype)pair(6,linetype); }
+    if(DXF_LINETYPE_SCALE_TYPES.has(entity.type)&&entity.dxfLinetypeScale!==undefined)pair(48,entity.dxfLinetypeScale);
+    if(entity.colorSource==='byblock')pair(62,0);
+    else if(userBlocks.some(block=>block.record===owner)&&entity.layer==='0'&&!entity.color)pair(62,entity.colorSource==='bylayer'?256:0);
   };
   const textRecord=(entity)=>{
     pair(100,'AcDbText');point3(10,entity.position);pair(40,entity.height);pair(1,escapeDXFText(entity.text));pair(50,positiveAngle(entity.rotation));pair(41,1);pair(7,entity.style);pair(71,0);pair(72,entity.align==='center'?1:0);
@@ -1478,9 +2424,16 @@ function writeDXF(document) {
   beginSection('HEADER');
   pair(9, '$ACADVER'); pair(1, 'AC1027'); pair(9, '$DWGCODEPAGE'); pair(3, 'ANSI_1252');
   pair(9, '$HANDSEED'); pair(5, next.toString(16).toUpperCase());
+  if (document.currentLayer !== '0') {
+    pair(9, '$CLAYER'); pair(8, document.currentLayer);
+  }
   pair(9, '$INSBASE'); point3(10, { x: 0, y: 0 });
   pair(9, '$EXTMIN'); point3(10, { x: box.minX, y: box.minY,z:box.minZ }); pair(9, '$EXTMAX'); point3(10, { x: box.maxX, y: box.maxY,z:box.maxZ });
-  pair(9, '$TILEMODE'); pair(70, 1); pair(9, '$INSUNITS'); pair(70,({unitless:0,in:1,ft:2,mm:4,cm:5,m:6})[document.settings.units]);pair(9,'$LUNITS');pair(70,unitFormat.lunits);pair(9,'$LUPREC');pair(70,unitFormat.luprec);pair(9,'$TEXTSTYLE');pair(7,document.currentTextStyle);pair(9,'$DIMSTYLE');pair(2,document.currentDimStyle);if(document.settings.angularFormat!=='decimal-degrees'||document.settings.angularPrecision!==4){pair(9,'$AUNITS');pair(70,unitFormat.aunits);pair(9,'$AUPREC');pair(70,unitFormat.auprec);}
+  pair(9, '$TILEMODE'); pair(70, selectedPaperIndex>=0?0:1); pair(9, '$INSUNITS'); pair(70,({unitless:0,in:1,ft:2,mm:4,cm:5,m:6})[document.settings.units]);pair(9,'$LUNITS');pair(70,unitFormat.lunits);pair(9,'$LUPREC');pair(70,unitFormat.luprec);pair(9,'$TEXTSTYLE');pair(7,document.currentTextStyle);pair(9,'$DIMSTYLE');pair(2,document.currentDimStyle);if(document.settings.angularFormat!=='decimal-degrees'||document.settings.angularPrecision!==4){pair(9,'$AUNITS');pair(70,unitFormat.aunits);pair(9,'$AUPREC');pair(70,unitFormat.auprec);}
+  const currentTextStyle=document.textStyles.find(style=>style.name===document.currentTextStyle);
+  const textSize=currentTextStyle.dxfFixedHeight?document.settings.textSize:currentTextStyle.defaultHeight;
+  const explicitTextSize=document.settings.textSize!==undefined||textSize!==DEFAULT_TEXT_STYLE.defaultHeight||['in','ft'].includes(document.settings.units);
+  if(textSize!==undefined&&explicitTextSize){pair(9,'$TEXTSIZE');pair(40,textSize);}
   // Published HEADER coordinates are WCS. Keep the historic World/zero export
   // byte sequence while preserving an explicitly positioned/oriented UCS.
   const worldUCS=presetUCS();
@@ -1488,6 +2441,8 @@ function writeDXF(document) {
     for(const [name,key]of [['$UCSORG','origin'],['$UCSXDIR','xAxis'],['$UCSYDIR','yAxis']]){pair(9,name);point3(10,document.ucs[key]);}
   }
   if(document.settings.constructionElevation!==0){pair(9,'$ELEVATION');pair(40,document.settings.constructionElevation);}
+  if(document.settings.dxfGlobalLinetypeScale!==undefined){pair(9,'$LTSCALE');pair(40,document.settings.dxfGlobalLinetypeScale);}
+  if(document.settings.dxfPaperLinetypeScale!==undefined){pair(9,'$PSLTSCALE');pair(70,document.settings.dxfPaperLinetypeScale);}
   pair(9, '$PSTYLEMODE'); pair(290, 1); endSection();
   beginSection('CLASSES');
   for (const [name, subclass, instances] of [['ACDBDICTIONARYWDFLT', 'AcDbDictionaryWithDefault', 1], ['ACDBPLACEHOLDER', 'AcDbPlaceHolder', 1], ['LAYOUT', 'AcDbLayout', 1+sheets.length]]) {
@@ -1504,18 +2459,31 @@ function writeDXF(document) {
   pair(42, 50); pair(43, 0); pair(44, 0); pair(50, 0); pair(51, 0); pair(71, 0); pair(72, 1000); pair(73, 1); pair(74, 3); pair(75, 0); pair(76, 0); pair(77, 0); pair(78, 0); pair(0, 'ENDTAB');
   beginTable('LTYPE', lineTypes.length);
   for (const type of lineTypes) {
-    const pattern=({DASHED:[6,-3],HIDDEN:[3,-1.5],CENTER:[8,-2,1,-2]})[type.name]??[];
-    symbol('LTYPE', type.id, 'LTYPE', 'AcDbLinetypeTableRecord', type.name); pair(70, 0); pair(3, type.name === 'CONTINUOUS' ? 'Solid line' : ''); pair(72, 65); pair(73, pattern.length); pair(40, pattern.reduce((sum,value)=>sum+Math.abs(value),0));for(const length of pattern){pair(49,length);pair(74,0);}
+    const pattern=type.definition?.elements??DXF_STOCK_LINETYPE_PATTERNS[type.name]??[];
+    const length=type.definition?.length??pattern.reduce((sum,value)=>sum+Math.abs(value),0);
+    const description=type.definition?.description??(type.name==='CONTINUOUS'?'Solid line':'');
+    symbol('LTYPE',type.id,'LTYPE','AcDbLinetypeTableRecord',type.name);
+    pair(70,0);pair(3,description);pair(72,65);pair(73,pattern.length);pair(40,length);
+    for(const element of pattern){pair(49,element);pair(74,0);}
   }
   pair(0, 'ENDTAB');
   beginTable('LAYER', exportLayers.length);
   for (const layer of exportLayers) {
     symbol('LAYER', layerIds.get(layer.name), 'LAYER', 'AcDbLayerTableRecord', layer.name); pair(70, layer.locked ? 4 : 0);
-    pair(62, layer.visible ? 7 : -7); pair(6, (layer.linetype??'continuous').toUpperCase()); if(layer.colorSource!=='aci-7')pair(420, Number.parseInt(layer.color.slice(1), 16)); pair(290, layer.plot===false?0:1); pair(370, lineweight(layer.lineweight)); pair(390, normalPlotStyle); pair(347, '0');
+    const index=layer.dxfColorIndex??7;
+    pair(62, layer.visible ? index : -index); pair(6,exportLinetype(layer)??'CONTINUOUS');
+    if(layer.dxfColorIndex===undefined&&layer.colorSource!=='aci-7')pair(420, Number.parseInt(layer.color.slice(1), 16));
+    pair(290, layer.plot===false?0:1); pair(370, lineweight(layer.lineweight)); pair(390, normalPlotStyle); pair(347, '0');
   }
   pair(0, 'ENDTAB');
   beginTable('STYLE', document.textStyles.length);
-  for(const style of document.textStyles){symbol('STYLE',textStyleIds.get(style.name),'STYLE','AcDbTextStyleTableRecord',style.name);pair(70,0);pair(40,0);pair(41,style.widthFactor);pair(50,0);pair(71,0);pair(42,style.defaultHeight);pair(3,fontFiles[style.fontFamily]);pair(4,'');}
+  for(const style of document.textStyles){
+    symbol('STYLE',textStyleIds.get(style.name),'STYLE','AcDbTextStyleTableRecord',style.name);
+    pair(70,0);pair(40,style.dxfFixedHeight?style.defaultHeight:0);pair(41,style.widthFactor);
+    // Some receivers restore the active variable style's next-text height from group 42 on DXF open.
+    const priorHeight=style===currentTextStyle&&!style.dxfFixedHeight?style.defaultHeight:style.dxfLastHeight??style.defaultHeight;
+    pair(50,0);pair(71,0);pair(42,priorHeight);pair(3,fontFiles[style.fontFamily]);pair(4,'');
+  }
   pair(0,'ENDTAB');
   for (const name of ['VIEW', 'UCS']) { beginTable(name, 0); pair(0, 'ENDTAB'); }
   beginTable('APPID', 1); symbol('APPID', appId, 'APPID', 'AcDbRegAppTableRecord', 'ACAD'); pair(70, 0); pair(0, 'ENDTAB');
@@ -1524,6 +2492,7 @@ function writeDXF(document) {
     const format=style.paper?dxfUnitFormat({...document.settings,units:'mm',linearFormat:'decimal'}):unitFormat;
     pair(0,'DIMSTYLE');pair(105,dimStyleIds.get(style.name));pair(330,tableIds.DIMSTYLE);pair(100,'AcDbSymbolTableRecord');pair(100,'AcDbDimStyleTableRecord');pair(2,style.name);pair(70,0);pair(3,`${escapeDXFMText(style.prefix)}<>${escapeDXFMText(style.suffix)}`);
     pair(40,style.scale);pair(41,style.arrowSize);pair(42,style.extensionOffset);pair(44,style.extensionOvershoot);if(style.arrowType==='architectural-tick')pair(142,style.arrowSize);pair(140,style.textHeight);pair(147,style.gap);pair(144,format.dimlfac);pair(271,!style.paper&&document.settings.linearFormat==='architectural'?(style.fractionPrecision??document.settings.fractionPrecision):style.precision);pair(277,format.dimlunit);pair(278,46);pair(73,0);pair(74,0);pair(77,1);pair(340,textStyleIds.get(style.textStyle));pair(371,-1);pair(372,-1);if(!style.paper&&document.settings.linearFormat!=='decimal'){pair(276,2);pair(78,0);}if(document.settings.angularFormat!=='decimal-degrees'||style.angularPrecision!==undefined){const p=style.angularPrecision??style.precision;pair(275,format.dimaunit);pair(179,document.settings.angularFormat==='dms'?Math.min(8,p+4):p);pair(79,0);}
+    if(style.textMovement!==undefined)pair(279,style.textMovement);
   }
   pair(0,'ENDTAB');
   beginTable('BLOCK_RECORD', 1+sheets.length+dimensionPictures.length+userBlocks.length);
@@ -1536,7 +2505,7 @@ function writeDXF(document) {
   beginSection('BLOCKS');
   for (const [name, owner, begin, end] of [['*Model_Space', modelRecord, modelBegin, modelEnd], ...sheets.map(sheet=>[sheet.blockName,sheet.record,sheet.begin,sheet.end])]) {
     pair(0, 'BLOCK'); pair(5, begin); pair(330, owner); pair(100, 'AcDbEntity'); pair(8, '0'); pair(100, 'AcDbBlockBegin'); pair(2, name); pair(70, 0); point3(10, { x: 0, y: 0 }); pair(3, name); pair(1, '');
-    const sheet=sheets.find(sheet=>sheet.record===owner);if(sheet?.id&&sheet!==sheets[0]){document.entities.forEach((entity,index)=>{if(entity.layoutId===sheet.id)writeEntity(entity,index,sheet.record);});sheetViewports(sheet);}
+    const sheet=sheets.find(sheet=>sheet.record===owner);if(sheet?.id&&sheet!==exportPaperSheet){document.entities.forEach((entity,index)=>{if(entity.layoutId===sheet.id)writeEntity(entity,index,sheet.record);});sheetViewports(sheet);}
     pair(0, 'ENDBLK'); pair(5, end); pair(330, owner); pair(100, 'AcDbEntity'); pair(8, '0'); pair(100, 'AcDbBlockEnd');
   }
   for(const picture of dimensionPictures){
@@ -1549,30 +2518,56 @@ function writeDXF(document) {
     }
     pair(0,'ENDBLK');pair(5,picture.end);pair(330,picture.record);pair(100,'AcDbEntity');pair(8,'0');pair(100,'AcDbBlockEnd');
   }
+  function writeLightweightPolyline(points,closed,continuousLinetype,elevation=0,normal,bulges,width){
+    const closure=closed?1:0;
+    const generation=continuousLinetype===true?128:0;
+    pair(100,'AcDbPolyline');pair(90,points.length);pair(70,closure|generation);
+    if(width)pair(43,width);
+    if(elevation!==0)pair(38,elevation);
+    points.forEach((p,index)=>{pair(10,p.x);pair(20,p.y);if(bulges?.[index])pair(42,bulges[index]);});
+    if(normal)point3(210,normal);
+  }
   function writeEntity(entity,index,owner=modelRecord,key=`model:${index}`,handle=entityIds[index],resources=threeDHandles[index]){
     if(SPATIAL_CURVES.has(entity.type)){const ocs=spatialCurveOCS(entity);entityHeader(entity.type==='CIRCLE3D'?'CIRCLE':'ARC',handle,entity,owner);pair(100,'AcDbCircle');point3(10,ocs.center);pair(40,entity.radius);point3(210,ocs.normal);if(entity.type==='ARC3D'){pair(100,'AcDbArc');pair(50,positiveAngle(ocs.angleOffset+entity.startAngle+(entity.sweepAngle<0?entity.sweepAngle:0)));pair(51,positiveAngle(ocs.angleOffset+entity.startAngle+(entity.sweepAngle>0?entity.sweepAngle:0)));}return;}
     if(entity.type==='MESH'){
       entity.faces.forEach((face,faceIndex)=>{entityHeader('3DFACE',resources[faceIndex],entity,owner);pair(100,'AcDbFace');for(let corner=0;corner<4;corner++)point3(10+corner,entity.vertices[face[Math.min(corner,face.length-1)]]);pair(70,0);});return;
     }
     if(entity.type==='POLY3D'){
-      entityHeader('POLYLINE',handle,entity,owner);pair(100,'AcDb3dPolyline');pair(66,1);point3(10,{x:0,y:0,z:0});pair(70,8+(entity.closed?1:0));
+      const source=entity.dxfPolyline2D;
+      if(source){
+        const elevation=source.normal?undefined:horizontalPolylineElevation(entity.points);
+        const plane=source.normal?polylineInObjectPlane(entity.points,source.normal,entity.closed):
+          elevation===undefined?undefined:{points:entity.points,elevation};
+        if(plane){
+          entityHeader('LWPOLYLINE',handle,entity,owner);
+          writeLightweightPolyline(plane.points,entity.closed,source.continuousLinetype,plane.elevation,plane.normal);
+          return;
+        }
+      }
+      const flags=8|(entity.closed?1:0)|(entity.dxf3DContinuousLinetype?128:0);
+      entityHeader('POLYLINE',handle,entity,owner);pair(100,'AcDb3dPolyline');pair(66,1);point3(10,{x:0,y:0,z:0});pair(70,flags);
       entity.points.forEach((p,vertexIndex)=>{entityHeader('VERTEX',resources.vertices[vertexIndex],entity,handle);pair(100,'AcDbVertex');pair(100,'AcDb3dPolylineVertex');point3(10,p);pair(70,32);});
       entityHeader('SEQEND',resources.end,entity,handle);return;
     }
     entityHeader(['RECTANG','PLINE'].includes(entity.type)?'LWPOLYLINE':entity.type,handle,entity,owner);
-    if(entity.type==='ELLIPSE'){pair(100,'AcDbEllipse');point3(10,entity.center);point3(11,entity.major);point3(210,{x:0,y:0,z:1});pair(40,entity.ratio);pair(41,0);pair(42,Math.PI*2);}
+    if(entity.type==='ELLIPSE'){
+      pair(100,'AcDbEllipse');point3(10,entity.center);point3(11,entity.major);point3(210,{x:0,y:0,z:1});pair(40,entity.ratio);
+      const start=entity.startParam??0,remaining=2*Math.PI-start,sweep=entity.sweepParam;
+      const end=sweep===undefined?2*Math.PI:sweep<remaining?start+sweep:sweep-remaining;
+      pair(41,start);pair(42,end);
+    }
     else if(entity.type==='SPLINE'){pair(100,'AcDbSpline');point3(210,{x:0,y:0,z:1});pair(70,8);pair(71,3);pair(72,entity.knots.length);pair(73,entity.controlPoints.length);pair(74,0);pair(42,1e-7);pair(43,1e-7);pair(44,1e-10);entity.knots.forEach(k=>pair(40,k));entity.controlPoints.forEach(p=>point3(10,p));}
     else if(entity.type==='HATCH'){
-      const boundary=entity.boundary;pair(100,'AcDbHatch');point3(10,{x:0,y:0,z:0});point3(210,{x:0,y:0,z:1});pair(2,entity.pattern==='solid'?'SOLID':'LINECRAFT_PARALLEL');pair(70,entity.pattern==='solid'?1:0);pair(71,0);pair(91,1);
+      const boundary=entity.boundary,ansi31=entity.ansi31Pitch!==undefined;pair(100,'AcDbHatch');point3(10,{x:0,y:0,z:0});point3(210,{x:0,y:0,z:1});pair(2,entity.pattern==='solid'?'SOLID':ansi31?'ANSI31':'LINECRAFT_PARALLEL');pair(70,entity.pattern==='solid'?1:0);pair(71,0);pair(91,1);
       if(['RECTANG','PLINE'].includes(boundary.type)){pair(92,3);pair(72,0);pair(73,1);pair(93,boundary.points.length);boundary.points.forEach(p=>{pair(10,p.x);pair(20,p.y);});}
       else{pair(92,1);pair(93,1);pair(72,boundary.type==='CIRCLE'?2:3);pair(10,boundary.center.x);pair(20,boundary.center.y);if(boundary.type==='CIRCLE')pair(40,boundary.radius);else{pair(11,boundary.major.x);pair(21,boundary.major.y);pair(40,boundary.ratio);}pair(50,0);pair(51,360);pair(73,1);}
-      pair(97,0);pair(75,0);pair(76,entity.pattern==='solid'?1:0);
-      if(entity.pattern==='parallel'){const[c,s]=angleBasis(entity.angle);pair(52,0);pair(41,1);pair(77,0);pair(78,1);pair(53,entity.angle);pair(43,entity.origin.x);pair(44,entity.origin.y);pair(45,-s*entity.spacing);pair(46,c*entity.spacing);pair(79,0);}pair(98,0);
+      pair(97,0);pair(75,0);pair(76,entity.pattern==='solid'||ansi31?1:0);
+      if(entity.pattern==='parallel'){const[c,s]=angleBasis(entity.angle);pair(52,ansi31?positiveAngle(entity.angle-45):0);pair(41,ansi31?entity.spacing/entity.ansi31Pitch:1);pair(77,0);pair(78,1);pair(53,entity.angle);pair(43,entity.origin.x);pair(44,entity.origin.y);pair(45,-s*entity.spacing);pair(46,c*entity.spacing);pair(79,0);}pair(98,0);
     }
     else if(entity.type==='INSERT'){pair(100,'AcDbBlockReference');pair(2,entity.blockName);point3(10,entity.position);pair(41,entity.scale);pair(42,entity.scale);pair(43,entity.scale);pair(50,positiveAngle(entity.rotation));point3(210,{x:0,y:0,z:1});}
     else if(entity.type==='TEXT')textRecord(entity);
     else if(entity.type==='MTEXT'){
-      pair(100,'AcDbMText');point3(10,entity.position);pair(40,entity.height);pair(41,entity.width);pair(71,entity.richText?.attachment??1);pair(72,1);pair(7,entity.style);const[c,s]=angleBasis(entity.rotation);point3(11,{x:c,y:s});pair(73,entity.richText?.lineSpacingStyle??2);pair(44,entity.richText?.lineSpacingFactor??1);
+      pair(100,'AcDbMText');point3(10,entity.position);pair(40,entity.height);pair(41,entity.unboundedWidth?0:entity.width);pair(71,entity.richText?.attachment??1);pair(72,1);pair(7,entity.style);const[c,s]=angleBasis(entity.rotation);point3(11,{x:c,y:s});pair(73,entity.richText?.lineSpacingStyle??2);pair(44,entity.richText?.lineSpacingFactor??1);
       const characters=Array.from(entity.richText?.source??escapeDXFMText(entity.text));while(characters.length>=250)pair(3,characters.splice(0,250).join(''));pair(1,characters.join(''));
     }else if(entity.type==='LEADER'){
       const info=leaderInfo.get(key);pair(100,'AcDbLeader');pair(3,info.styleName);pair(71,1);pair(72,0);pair(73,0);pair(74,0);pair(75,0);pair(40,entity.height);pair(41,textWidth(entity.text,entity.height,document.textStyles.find(s=>s.name===entity.style)));pair(76,entity.points.length);entity.points.forEach(p=>point3(10,p));pair(77,256);pair(340,info.annotation);point3(210,{x:0,y:0,z:1});point3(211,{x:1,y:0,z:0});point3(212,{x:0,y:0,z:0});point3(213,{x:0,y:0,z:0});
@@ -1582,7 +2577,9 @@ function writeDXF(document) {
     }else if(entity.type==='DIMENSION'){
       const picture=dimensionPictures.find(item=>item.key===key),geometry=picture.geometry,radial=['radius','diameter'].includes(entity.kind);
       const dimStyle=document.dimStyles.find(style=>style.name===entity.style),angularLiteral=entity.kind==='angular'&&(['decimal-minutes','decimal-seconds'].includes(document.settings.angularFormat)||document.settings.angularFormat==='dms'&&(dimStyle.angularPrecision??dimStyle.precision)>4);
-      pair(100,'AcDbDimension');pair(280,0);pair(2,picture.name);point3(10,radial?entity.kind==='radius'?entity.center:geometry.dimensionLine[0]:entity.placement);point3(11,geometry.texts[0].position);pair(70,32+(radial?128:0)+({linear:0,aligned:1,diameter:3,radius:4,angular:5})[entity.kind]);pair(71,5);if(entity.kind!=='angular')pair(42,geometry.measurement);pair(1,escapeDXFMText(angularLiteral?geometry.label:entity.textOverride??''));pair(3,picture.styleName);
+      pair(100,'AcDbDimension');pair(280,0);pair(2,picture.name);point3(10,radial?entity.kind==='radius'?entity.center:geometry.dimensionLine[0]:entity.placement);point3(11,geometry.textMidpoint??geometry.texts[0].position);pair(70,32+(radial||entity.textMidpoint?128:0)+({linear:0,aligned:1,diameter:3,radius:4,angular:5})[entity.kind]);pair(71,5);if(entity.kind!=='angular')pair(42,geometry.measurement);pair(1,escapeDXFMText(angularLiteral?geometry.label:entity.textOverride??''));pair(3,picture.styleName);
+      // AutoCAD LT reads group 52 in the common dimension subclass.
+      if(entity.obliqueAngle!==undefined)pair(52,entity.obliqueAngle);
       if(radial){pair(100,entity.kind==='radius'?'AcDbRadialDimension':'AcDbDiametricDimension');point3(15,geometry.dimensionLine[1]);pair(40,Math.hypot(entity.placement.x-geometry.dimensionLine[1].x,entity.placement.y-geometry.dimensionLine[1].y));}
       else if(entity.kind==='angular'){pair(100,'AcDb3PointAngularDimension');point3(13,entity.p1);point3(14,entity.p2);point3(15,entity.vertex);}
       else{pair(100,'AcDbAlignedDimension');point3(13,entity.p1);point3(14,entity.p2);if(entity.kind==='linear'){pair(50,positiveAngle(entity.axisAngle));pair(100,'AcDbRotatedDimension');}}
@@ -1592,21 +2589,52 @@ function writeDXF(document) {
       pair(100, 'AcDbCircle'); point3(10, entity.center); pair(40, entity.radius);
       if(entity.type==='ARC'){pair(100,'AcDbArc');pair(50,positiveAngle(entity.startAngle%360+(entity.sweepAngle<0?entity.sweepAngle:0)));pair(51,positiveAngle(entity.startAngle%360+(entity.sweepAngle>0?entity.sweepAngle:0)));}
     }
-    else { pair(100, 'AcDbPolyline'); pair(90, entity.points.length); pair(70, entity.type === 'RECTANG' || entity.closed ? 1 : 0); for (const p of entity.points) { pair(10, p.x); pair(20, p.y); } }
+    else if(entity.type==='PLINE'&&entity.dxfReversedExtrusion){
+      // A negative-Z DXF object plane reverses its X axis relative to world XY.
+      const objectPoints=entity.points.map(({x,y})=>({x:-x,y}));
+      writeLightweightPolyline(objectPoints,entity.closed,entity.continuousLinetype,0,{x:0,y:0,z:-1},entity.bulges?.map(bulge=>-bulge||0),entity.width);
+    }
+    else writeLightweightPolyline(entity.points,entity.type==='RECTANG'||entity.closed,
+      entity.type==='PLINE'?entity.continuousLinetype:undefined,0,undefined,entity.type==='PLINE'?entity.bulges:undefined,entity.type==='PLINE'?entity.width:undefined);
   }
   for(const block of userBlocks){
     pair(0,'BLOCK');pair(5,block.begin);pair(330,block.record);pair(100,'AcDbEntity');pair(8,'0');pair(100,'AcDbBlockBegin');pair(2,block.name);pair(70,0);point3(10,{x:0,y:0});pair(3,block.name);pair(1,'');
     block.entities.forEach((entity,index)=>writeEntity(entity,index,block.record,`block:${block.name}:${index}`,block.handles[index],null));
     pair(0,'ENDBLK');pair(5,block.end);pair(330,block.record);pair(100,'AcDbEntity');pair(8,'0');pair(100,'AcDbBlockEnd');
   }
-  endSection();beginSection('ENTITIES');document.entities.forEach((entity,index)=>{if(!entity.layoutId||entity.layoutId===sheets[0].id)writeEntity(entity,index,entity.layoutId?sheets[0].record:modelRecord);});
+  endSection();beginSection('ENTITIES');document.entities.forEach((entity,index)=>{if(!entity.layoutId||entity.layoutId===exportPaperSheet.id)writeEntity(entity,index,entity.layoutId?exportPaperSheet.record:modelRecord);});
   function viewportRecord(sheet,view,handle,nativeId,clipHandle=null){
-    entityHeader('VIEWPORT',handle,view,sheet.record);pair(100,'AcDbViewport');point3(10,{x:view.frame.x+view.frame.width/2,y:view.frame.y+view.frame.height/2,z:0});pair(40,view.frame.width);pair(41,view.frame.height);pair(68,nativeId);pair(69,nativeId);pair(12,nativeId===1?sheet.paper.widthMm/2:0);pair(22,nativeId===1?sheet.paper.heightMm/2:0);pair(13,0);pair(23,0);pair(14,10);pair(24,10);pair(15,10);pair(25,10);
+    const selectedViewportNumber=sheet===exportPaperSheet&&selectedModelViewportIndex>=0
+      ?selectedModelViewportIndex+2:1;
+    // Swap stacking positions with the overall viewport while retaining both viewport IDs.
+    const status=nativeId===selectedViewportNumber?1:nativeId===1?selectedViewportNumber:nativeId;
+    entityHeader('VIEWPORT',handle,view,sheet.record);pair(100,'AcDbViewport');point3(10,{x:view.frame.x+view.frame.width/2,y:view.frame.y+view.frame.height/2,z:0});pair(40,view.frame.width);pair(41,view.frame.height);pair(68,status);pair(69,nativeId);pair(12,nativeId===1?sheet.paper.widthMm/2:0);pair(22,nativeId===1?sheet.paper.heightMm/2:0);pair(13,0);pair(23,0);pair(14,10);pair(24,10);pair(15,10);pair(25,10);
     const camera=view.workspace==='3d'?view.camera3d:{yaw:-90,pitch:90,roll:0},rad=Math.PI/180,normal={x:Math.cos(camera.yaw*rad)*Math.cos(camera.pitch*rad),y:Math.sin(camera.yaw*rad)*Math.cos(camera.pitch*rad),z:Math.sin(camera.pitch*rad)};
     point3(16,normal);point3(17,view.modelCenter);pair(42,50);pair(43,0);pair(44,0);pair(45,nativeId===1?sheet.paper.heightMm:view.frame.height*view.scaleDenominator/modelUnitMillimeters(document.settings));pair(50,0);pair(51,camera.roll);pair(72,100);for(const name of new Set([...view.frozenLayers,...document.layers.filter(layer=>layer.paperVisible===false).map(layer=>layer.name)]))pair(331,layerIds.get(name));pair(90,32768+(view.locked?16384:0)+(clipHandle?65536:0));if(clipHandle)pair(340,clipHandle);pair(281,view.workspace==='3d'?(view.camera3d.renderMode==='shaded'?3:1):0);pair(71,0);pair(74,0);point3(110,document.ucs.origin);point3(111,document.ucs.xAxis);point3(112,document.ucs.yAxis);pair(79,0);pair(146,document.settings.constructionElevation);
   }
-  function sheetViewports(sheet){const overall={frame:{x:0,y:0,width:sheet.paper.widthMm,height:sheet.paper.heightMm},modelCenter:{x:0,y:0,z:0},scaleDenominator:1,locked:false,frozenLayers:[],workspace:'2d',layer:'0'};viewportRecord(sheet,overall,sheet.overallViewport,1);sheet.viewports.forEach((view,index)=>{const clip=sheet.viewportClips[index];if(clip){const sourceLayer=document.layers.find(layer=>layer.name===view.layer),layer=!view.plotBorder&&sourceLayer?.plot!==false?clippingNoPlotLayer:view.layer,attributes=layer===clippingNoPlotLayer?{color:view.color??sourceLayer.color,lineweight:view.lineweight??sourceLayer.lineweight,linetype:view.linetype??sourceLayer.linetype}:{...(view.color?{color:view.color}:{}),...(view.lineweight!==undefined?{lineweight:view.lineweight}:{}),...(view.linetype?{linetype:view.linetype}:{})};writeEntity({type:'PLINE',layer,points:view.boundary,closed:true,...attributes},-1,sheet.record,'viewport-clip',clip,null);}viewportRecord(sheet,view,sheet.viewportHandles[index],index+2,clip);});}
-  if(sheets[0].id)sheetViewports(sheets[0]);
+  function sheetViewports(sheet){
+    const overall={frame:{x:0,y:0,width:sheet.paper.widthMm,height:sheet.paper.heightMm},modelCenter:{x:0,y:0,z:0},scaleDenominator:1,locked:false,frozenLayers:[],workspace:'2d',layer:'0'};
+    viewportRecord(sheet,overall,sheet.overallViewport,1);
+    sheet.viewports.forEach((view,index)=>{
+      const clip=sheet.viewportClips[index];
+      if(clip){
+        const sourceLayer=document.layers.find(layer=>layer.name===view.layer);
+        const layer=!view.plotBorder&&sourceLayer?.plot!==false?clippingNoPlotLayer:view.layer;
+        const attributes={color:view.color,colorSource:view.colorSource,lineweight:view.lineweight,linetype:view.linetype};
+        if(layer===clippingNoPlotLayer){
+          if(attributes.color===undefined){
+            attributes.color=sourceLayer.color;
+            attributes.colorSource=sourceLayer.colorSource;
+          }
+          attributes.lineweight??=sourceLayer.lineweight;
+          attributes.linetype??=sourceLayer.linetype;
+        }
+        writeEntity({type:'PLINE',layer,points:view.boundary,closed:true,...attributes},-1,sheet.record,'viewport-clip',clip,null);
+      }
+      viewportRecord(sheet,view,sheet.viewportHandles[index],index+2,clip);
+    });
+  }
+  if(exportPaperSheet.id)sheetViewports(exportPaperSheet);
   endSection(); beginSection('OBJECTS');
   const dictionary = (id, owner, entries = []) => {
     pair(0, 'DICTIONARY'); pair(5, id); pair(330, owner); pair(100, 'AcDbDictionary'); pair(281, 1);
@@ -1626,28 +2654,59 @@ function writeDXF(document) {
     pair(100, 'AcDbLayout'); pair(1, name); pair(70, 1); pair(71, order); pair(10, 0); pair(20, 0); pair(11, sheet?.paper.widthMm??420); pair(21, sheet?.paper.heightMm??297);
     point3(12, { x: 0, y: 0 }); point3(14, name === 'Model' ? { x: box.minX, y: box.minY } : { x: 0, y: 0 }); point3(15, name === 'Model' ? { x: box.maxX, y: box.maxY } : { x: 0, y: 0 });
     pair(146, 0); point3(13, { x: 0, y: 0 }); point3(16, { x: 1, y: 0 }); point3(17, { x: 0, y: 1 }); pair(76, 0); pair(330, record);
+    if(sheet===exportPaperSheet&&selectedModelViewportIndex>=0)pair(331,sheet.viewportHandles[selectedModelViewportIndex]);
   }
   endSection(); pair(0, 'EOF'); return rows.join('\r\n') + '\r\n';
 }
 
-export function createEditor(initialState = {}) {
-  const document = normalizeDocument(initialState);
-  const state = {
+export function createEditor(initialState = {}, options) {
+  const custodyLimits=captureCustodyLimits(options);
+  let initialCustody=null,custodyInput;
+  try{
+    if(initialState&&typeof initialState==='object'&&(Object.getOwnPropertyDescriptor(initialState,'format')?.value==='Linecraft/3'||Object.hasOwn(initialState,'dxfCustody')))custodyInput=copyCustodyData(initialState);
+  }catch{const error=new Error('Native DXF custody envelope is invalid.');error.name='DXFCustodyError';error.code='DXF_CUSTODY_INVALID';throw error;}
+  if(custodyInput){
+    const validated=validateDXFNativeEnvelope(custodyInput,{maxNativeBytes:custodyLimits.maxNativeBytes});
+    const native=sameNativeData(validated.native,custodyInput)?custodyInput:validated.native;
+    initialCustody={native,text:JSON.stringify(native,null,2)};
+  }
+  const document = initialCustody?restorableNativeDocument(initialCustody.native):normalizeDocument(initialState);
+  const documentGeneration={value:0};
+  let mutationEpoch={},ordinaryOperationDepth=0,stagedReplacement=null;
+  const invalidateReplacement=()=>{mutationEpoch={};stagedReplacement=null;};
+  let replacementsInProgress=0;
+  // Reserve capacity through caller callbacks; publish only successful generations.
+  const replaceDocument=action=>{
+    if(documentGeneration.value >= Number.MAX_SAFE_INTEGER-replacementsInProgress) return exhaustedDocumentGeneration();
+    replacementsInProgress++;
+    try{const response=action();if(response.ok)documentGeneration.value++;return response;}
+    finally{replacementsInProgress--;}
+  };
+  let state = {
     ...document, command: null, commandPhase: null, commandData: {}, commandSelectionIds: [], commandPoints: [], prompt: 'Command:', selectionIds: [],
     history: [], message: '', revision: 0, clipboardRevision: 0, lastPoint: { x: 0, y: 0 }, canvasSize: { width: 1000, height: 700 },
+  };
+  let custodyAuthority=initialCustody,exposedState=state;
+  const custodyReadOnly=()=>({ok:false,changed:false,code:'DXF_CUSTODY_READ_ONLY',message:'This drawing preserves original DXF source in read-only mode.'});
+  const detached=value=>value===undefined?undefined:clone(value);
+  const custodyFacade=root=>{
+    const facade={};
+    for(const key of Object.keys(root))Object.defineProperty(facade,key,{enumerable:true,get:()=>detached(root[key])});
+    return Object.freeze(facade);
   };
   let modelView={viewport:clone(state.viewport),workspace:state.workspace,camera3d:clone(state.camera3d)};
   const applyActiveView=()=>{const view=state.layouts.find(layout=>layout.id===state.activeLayoutId)?.viewports.find(view=>view.id===state.activeViewportId);if(view){state.workspace=view.workspace;state.camera3d=clone(view.camera3d);}else if(state.activeSpace==='paper')state.workspace='2d';else if(!state.activeLayoutId){state.viewport=clone(modelView.viewport);state.workspace=modelView.workspace;state.camera3d=clone(modelView.camera3d);}};
   applyActiveView();
-  let nextId = 1, transactionBefore = null, transactionIds = [], transformSources = [], copyBatches = [], editingSteps = [], clipboard = null, pendingCut = null;
-  const allocatedIds=new Set(document.entities.map(entity=>entity.id));
-  const allocatedLayoutIds=new Set([...document.layouts.map(layout=>layout.id),...document.sheetSets.flatMap(set=>set.entries.map(entry=>entry.layoutId))]),allocatedSheetSetIds=new Set(document.sheetSets.map(set=>set.id));
+  if(custodyAuthority)exposedState=custodyFacade(state);
+  let nextId = 1, transactionBefore = null, transactionIds = [], transformSources = [], extrusionSurfacePlans = [], copyBatches = [], editingSteps = [], clipboard = null, pendingCut = null;
+  let allocatedIds=new Set(document.entities.map(entity=>entity.id));
+  let allocatedLayoutIds=new Set([...document.layouts.map(layout=>layout.id),...document.sheetSets.flatMap(set=>set.entries.map(entry=>entry.layoutId))]),allocatedSheetSetIds=new Set(document.sheetSets.map(set=>set.id));
   const reserveSheetIds=()=>{state.layouts.forEach(layout=>allocatedLayoutIds.add(layout.id));state.sheetSets.forEach(set=>{allocatedSheetSetIds.add(set.id);set.entries.forEach(entry=>allocatedLayoutIds.add(entry.layoutId));});};
-  const allocatedViewportIds=new Set(document.layouts.flatMap(layout=>layout.viewports.map(view=>view.id))),objectOrder=new Map();let nextObjectOrder=0;
-  const entityScopes=new Map();
-  const stampScopes=()=>{for(const entity of state.entities)if(entityScopes.has(entity.id)){const layoutId=entityScopes.get(entity.id);if(layoutId)entity.layoutId=layoutId;else delete entity.layoutId;entityScopes.delete(entity.id);}};
-  const undoStack = [], redoStack = [];
-  const snapshot = () => {stampScopes();const saved=clone({ entities: state.entities.filter(entity=>!architecturalEntity(entity)), layers: state.layers, currentLayer: state.currentLayer,textStyles:state.textStyles,dimStyles:state.dimStyles,imageResources:state.imageResources,rasterSettings:state.rasterSettings,currentTextStyle:state.currentTextStyle,currentDimStyle:state.currentDimStyle,settings:state.settings,blocks:state.blocks,layouts:state.layouts,sheetSets:state.sheetSets,ucs:state.ucs,architecture:state.architecture });saved.rasterSettings=state.rasterSettings===undefined?undefined:clone(state.rasterSettings);return saved;};
+  let allocatedViewportIds=new Set(document.layouts.flatMap(layout=>layout.viewports.map(view=>view.id))),objectOrder=new Map();let nextObjectOrder=0;
+  let entityScopes=new Map();
+  const stampScopes=()=>{for(const entity of state.entities)if(entityScopes.has(entity.id)){invalidateReplacement();const layoutId=entityScopes.get(entity.id);if(layoutId)entity.layoutId=layoutId;else delete entity.layoutId;entityScopes.delete(entity.id);}};
+  let undoStack = [], redoStack = [];
+  const snapshot = () => {stampScopes();return documentSnapshot(state);};
   const layerOf = entity => state.layers.find(layer => layer.name === entity.layer);
   const activeContext=()=>({space:state.activeLayoutId?'paper':'model',layoutId:state.activeLayoutId,viewportId:state.activeViewportId});
   const activeOwned=entity=>state.activeSpace==='paper'?entity.layoutId===state.activeLayoutId:!entity.layoutId;
@@ -1655,9 +2714,9 @@ export function createEditor(initialState = {}) {
   const selectable = entity => { const layer = layerOf(entity); return layer && visible(entity) && !layer.locked; };
   const editable = entity => selectable(entity)&&!architecturalEntity(entity);
   const viewportProxy=(view,layoutId)=>viewportAsObject(view,layoutId,{entityIds:allocatedIds,settings:state.settings});
-  const allObjects=()=>{stampScopes();const objects=[...state.entities,...state.layouts.flatMap(layout=>layout.viewports.map(view=>viewportProxy(view,layout.id)))];for(const object of objects)if(!objectOrder.has(object.id))objectOrder.set(object.id,nextObjectOrder++);return objects.sort((a,b)=>objectOrder.get(a.id)-objectOrder.get(b.id));};
+  const allObjects=()=>{stampScopes();const objects=[...state.entities,...state.layouts.flatMap(layout=>layout.viewports.map(view=>viewportProxy(view,layout.id)))];for(const object of objects)if(!objectOrder.has(object.id)){invalidateReplacement();objectOrder.set(object.id,nextObjectOrder++);}return objects.sort((a,b)=>objectOrder.get(a.id)-objectOrder.get(b.id));};
   const objectById=value=>{const objects=allObjects();return objects.find(object=>object.id===value)??objects.find(object=>object.type==='VIEWPORT'&&object.viewportId===value&&activeOwned(object));};
-  const validateSelection = () => {const objects=new Map(allObjects().map(object=>[object.id,object]));state.selectionIds=state.selectionIds.filter(id=>objects.has(id)&&selectable(objects.get(id)));};
+  const validateSelection = () => {const objects=new Map(allObjects().map(object=>[object.id,object]));invalidateReplacement();state.selectionIds=state.selectionIds.filter(id=>objects.has(id)&&selectable(objects.get(id)));};
   allObjects();
   const result = (ok, message, changed = false) => {
     stampScopes();
@@ -1666,7 +2725,7 @@ export function createEditor(initialState = {}) {
     return { ok, message, changed };
   };
   const reconcileSpaces=()=>{const priorLayoutId=state.activeLayoutId;if(state.activeLayoutId&&!state.layouts.some(layout=>layout.id===state.activeLayoutId)){state.activeLayoutId=null;state.activeViewportId=null;state.activeSpace='model';}if(state.activeViewportId&&!state.layouts.find(layout=>layout.id===state.activeLayoutId)?.viewports.some(view=>view.id===state.activeViewportId)){state.activeViewportId=null;state.activeSpace=state.activeLayoutId?'paper':'model';}if(state.activeLayoutId||priorLayoutId)applyActiveView();};
-  const restore = data => { Object.assign(state, clone(data));state.rasterSettings=data.rasterSettings===undefined?undefined:clone(data.rasterSettings);reserveSheetIds();state.architectureDerived=state.architecture?generateArchitecture(state.architecture,state.settings):{entities:[],owners:{},diagnostics:[],rooms:[],roofs:[],quantities:{},validation:{}};state.entities.push(...state.architectureDerived.entities);state.entities.forEach(entity=>allocatedIds.add(entity.id));state.layouts.forEach(layout=>layout.viewports.forEach(view=>allocatedViewportIds.add(view.id)));reconcileSpaces();validateSelection(); };
+  const restore = data => { Object.assign(state, {dxfLinetypes:[]}, clone(data));state.rasterSettings=data.rasterSettings===undefined?undefined:clone(data.rasterSettings);reserveSheetIds();state.architectureDerived=state.architecture?generateArchitecture(state.architecture,state.settings):{entities:[],owners:{},diagnostics:[],rooms:[],roofs:[],quantities:{},validation:{}};state.entities.push(...state.architectureDerived.entities);state.entities.forEach(entity=>allocatedIds.add(entity.id));state.layouts.forEach(layout=>layout.viewports.forEach(view=>allocatedViewportIds.add(view.id)));reconcileSpaces();validateSelection(); };
   const record = before => {
     const after = snapshot();
     const beforeJSON=JSON.stringify(before),afterJSON=JSON.stringify(after);if(beforeJSON===afterJSON)return false;
@@ -1676,7 +2735,7 @@ export function createEditor(initialState = {}) {
     redoStack.length = 0;
     return true;
   };
-  const idle = () => { state.command = null; state.commandPhase = null; state.commandData = {}; state.commandSelectionIds = []; state.commandPoints = []; state.prompt = 'Command:'; transactionBefore = null; transactionIds = []; transformSources = []; copyBatches = []; editingSteps = []; pendingCut = null; };
+  const idle = () => { state.command = null; state.commandPhase = null; state.commandData = {}; state.commandSelectionIds = []; state.commandPoints = []; state.prompt = 'Command:'; transactionBefore = null; transactionIds = []; transformSources = []; extrusionSurfacePlans = []; copyBatches = []; editingSteps = []; pendingCut = null; };
   const finish = message => {
     const changed = transactionBefore ? record(transactionBefore) : false;
     idle();
@@ -1717,8 +2776,8 @@ export function createEditor(initialState = {}) {
       const proposed=normalizeDocument({...snapshot(),blocks:[...state.blocks,block],entities:[...state.entities.filter(entity=>!selected.has(entity.id)&&!architecturalEntity(entity)),reference],viewport:state.viewport,camera3d:state.camera3d,workspace:state.workspace});state.blocks=proposed.blocks;state.entities=proposed.entities;state.selectionIds=[reference.id];return finish(`Block ${block.name} created and source geometry converted to one INSERT.`);
     }
     if(state.command==='EXTRUDE'){
-      for(const entity of transformSources){if(entity.type==='POLY3D')spatialProfilePlane(entity);else if(entity.type==='CIRCLE3D')validateSpatialCurve(entity);else if(entity.type==='CIRCLE')validateCircle(entity.center,entity.radius);else{if(!['RECTANG','PLINE'].includes(entity.type)||entity.type==='PLINE'&&!entity.closed)throw new Error('EXTRUDE requires closed planar paths or circles.');triangulatePolygon(entity.points);}}
-      const first=transformSources[0];state.commandPhase='height';state.commandData.targetKind='point';state.commandData.heightBase=point3(first.center??first.points[0]);state.commandData.plane=first.type==='POLY3D'?constructionPlane(spatialProfilePlane(first)):first.type==='CIRCLE3D'?constructionPlane(normalizeUCS({origin:first.center,xAxis:first.xAxis,yAxis:first.yAxis})):constructionPlane(presetUCS());state.commandData.heightDirection=clone(state.commandData.plane.normal);state.prompt='EXTRUDE Specify nonzero height (source profiles retained):';return result(true,`${transformSources.length} closed profiles accepted.`);
+      const plans=[];for(const entity of transformSources){let plan=null;if(entity.type==='MESH')plan=planarMeshSurface(entity);else if(entity.type==='POLY3D')spatialProfilePlane(entity);else if(entity.type==='CIRCLE3D')validateSpatialCurve(entity);else if(entity.type==='CIRCLE')validateCircle(entity.center,entity.radius);else{if(!['RECTANG','PLINE'].includes(entity.type)||entity.type==='PLINE'&&!entity.closed)throw new Error('EXTRUDE requires a planar surface, closed planar path or circle.');triangulatePolygon(entity.points);}plans.push(plan);}extrusionSurfacePlans=plans;
+      const first=transformSources[0];state.commandPhase='height';state.commandData.targetKind='point';state.commandData.heightBase=point3(first.center??first.points?.[0]??first.vertices[0]);state.commandData.plane=first.type==='MESH'?constructionPlane(plans[0].plane):first.type==='POLY3D'?constructionPlane(spatialProfilePlane(first)):first.type==='CIRCLE3D'?constructionPlane(normalizeUCS({origin:first.center,xAxis:first.xAxis,yAxis:first.yAxis})):constructionPlane(presetUCS());state.commandData.heightDirection=clone(state.commandData.plane.normal);state.prompt='EXTRUDE Specify nonzero height (source profiles and surfaces retained):';return result(true,`${transformSources.length} planar profiles or surfaces accepted.`);
     }
     if(state.command==='ROTATE3D'){
       if(transformSources.some(entity=>!TYPES3D.has(entity.type)))throw new Error('ROTATE3D requires only MESH or POLY3D objects.');
@@ -1764,7 +2823,7 @@ export function createEditor(initialState = {}) {
       if (transformSources.length !== 1 || transformSources[0].type !== 'LINE') return result(false, 'BREAK requires exactly one LINE.');
       state.commandPhase = 'first-break'; state.commandData.targetKind = 'point'; state.prompt = 'BREAK Specify first break point:';
     } else {
-      state.commandPhase = 'base'; state.commandData.targetKind = 'point'; state.prompt = `${state.command} Specify base point:`;
+      state.commandPhase = 'base'; state.commandData.targetKind = 'point'; state.prompt = state.command==='MOVE'?'MOVE Specify base point or [Displacement] <Displacement>:':state.command==='COPY'?'COPY Specify base point or [Displacement/Mode] <Displacement>:':`${state.command} Specify base point:`;
     }
     return result(true, `${transformSources.length} objects accepted.`);
   };
@@ -1776,7 +2835,11 @@ export function createEditor(initialState = {}) {
     const is3D=sources.some(entity=>TYPES3D.has(entity.type)),box = is3D?bounds3D(sources,state):bounds(sources,state), base = rawBase == null ? { x: box.minX, y: box.minY,...(is3D?{z:box.minZ}:{}) } : is3D?point3(rawBase):point(rawBase);
     const layerNames = new Set(sources.map(entity => entity.layer));
     const blockNames=new Set(sources.filter(entity=>entity.type==='INSERT').map(entity=>entity.blockName)),blocks=state.blocks.filter(block=>blockNames.has(block.name));blocks.forEach(block=>block.entities.forEach(entity=>{if(entity.layer!=='0')layerNames.add(entity.layer);}));
-    clipboard = normalizeClipboard({ format: 'LinecraftClipboard/1', base, entities: sources, layers: state.layers.filter(layer => layerNames.has(layer.name)),textStyles:state.textStyles,dimStyles:state.dimStyles,blocks,...(state.imageResources.length?{imageResources:state.imageResources.filter(r=>[...sources,...blocks.flatMap(b=>b.entities)].some(e=>e.type==='IMAGE'&&e.resourceId===r.id))}:{}) });
+    const layers=state.layers.filter(layer=>layerNames.has(layer.name));
+    const objects=[...sources,...blocks.flatMap(block=>block.entities)];
+    const typeNames=new Set([...objects,...layers].map(dxfLinetypeKey));
+    const dxfLinetypes=state.dxfLinetypes.filter(definition=>typeNames.has(definition.name.toUpperCase()));
+    clipboard = normalizeClipboard({ format: 'LinecraftClipboard/1', base, entities: sources, layers,textStyles:state.textStyles,dimStyles:state.dimStyles,blocks,dxfLinetypes,...(state.imageResources.length?{imageResources:state.imageResources.filter(r=>objects.some(e=>e.type==='IMAGE'&&e.resourceId===r.id))}:{}) });
     state.clipboardRevision++;
     return result(true, `${sources.length} objects copied to the geometry clipboard.`);
   };
@@ -1795,16 +2858,34 @@ export function createEditor(initialState = {}) {
     }
     const neededBlocks=new Set(transformed.filter(entity=>entity.type==='INSERT').map(entity=>entity.blockName)),styleEntities=[...transformed,...clipboard.blocks.filter(block=>neededBlocks.has(block.name)).flatMap(block=>block.entities)];
     const newBlocks=clipboard.blocks.filter(block=>neededBlocks.has(block.name)).filter(source=>{const existing=state.blocks.find(block=>block.name===source.name);if(existing&&JSON.stringify(existing)!==JSON.stringify(source))throw new Error(`Clipboard block name ${source.name} conflicts with the destination definition.`);return !existing;});
-    if(state.blocks.length+newBlocks.length>64||[...state.blocks,...newBlocks].reduce((sum,block)=>sum+block.entities.length,0)>50000)throw new Error('Pasted blocks exceed definition resource limits.');
+    if(state.blocks.length+newBlocks.length>MAX_BLOCK_DEFINITIONS||[...state.blocks,...newBlocks].reduce((sum,block)=>sum+block.entities.length,0)>MAX_TOTAL_BLOCK_MEMBERS)throw new Error('Pasted blocks exceed definition resource limits.');
     const neededText=new Set(styleEntities.filter(entity=>(TEXT_TYPES.has(entity.type)||entity.type==='LEADER')).map(entity=>entity.style)),neededDim=new Set(styleEntities.filter(entity=>entity.type==='DIMENSION').map(entity=>entity.style));
-    for(const style of clipboard.dimStyles)if(neededDim.has(style.name))neededText.add(style.textStyle);
-    const mergeStyles=(key,needed)=>clipboard[key].filter(source=>needed.has(source.name)).filter(source=>{
+    const neededDimensionText=new Set(clipboard.dimStyles.filter(style=>neededDim.has(style.name)).map(style=>style.textStyle));
+    for(const name of neededDimensionText)neededText.add(name);
+    const mergeStyles=(key,needed,definition=style=>style)=>clipboard[key].filter(source=>needed.has(source.name)).filter(source=>{
       const existing=state[key].find(style=>style.name===source.name);
-      if(existing&&JSON.stringify(existing)!==JSON.stringify(source))throw new Error(`Clipboard ${key} name ${source.name} conflicts with the destination definition.`);
+      if(existing&&JSON.stringify(definition(existing))!==JSON.stringify(definition(source)))throw new Error(`Clipboard ${key} name ${source.name} conflicts with the destination definition.`);
       return !existing;
     });
-    const newTextStyles=mergeStyles('textStyles',neededText),newDimStyles=mergeStyles('dimStyles',neededDim),neededImages=new Set(styleEntities.filter(e=>e.type==='IMAGE').map(e=>e.resourceId)),newImages=(clipboard.imageResources??[]).filter(r=>neededImages.has(r.id)).filter(r=>{const existing=state.imageResources.find(x=>x.id===r.id);if(existing&&!sameScriptData(existing,r))throw Error(`Clipboard image resource ${r.id} conflicts with the destination.`);return !existing;});normalizeImageResources([...state.imageResources,...newImages]);
+    const newTextStyles=mergeStyles('textStyles',neededText,style=>[
+      ...TEXT_STYLE_FIELDS.map(field=>style[field]),
+      neededDimensionText.has(style.name)&&Boolean(style.dxfFixedHeight),
+    ]);
+    const newDimStyles=mergeStyles('dimStyles',neededDim,({textMovement=0,...definition})=>[definition,textMovement]);
+    const neededImages=new Set(styleEntities.filter(e=>e.type==='IMAGE').map(e=>e.resourceId)),newImages=(clipboard.imageResources??[]).filter(r=>neededImages.has(r.id)).filter(r=>{const existing=state.imageResources.find(x=>x.id===r.id);if(existing&&!sameScriptData(existing,r))throw Error(`Clipboard image resource ${r.id} conflicts with the destination.`);return !existing;});normalizeImageResources([...state.imageResources,...newImages]);
+    const existingTypes=new Map(state.dxfLinetypes.map(definition=>[definition.name.toUpperCase(),definition]));
+    const newTypes=(clipboard.dxfLinetypes??[]).filter(definition=>{
+      const key=definition.name.toUpperCase(),existing=existingTypes.get(key);
+      const replacesUsedStock=!existing&&Object.hasOwn(DXF_STOCK_LINETYPE_PATTERNS,key)&&
+        [...state.entities,...state.layers,...state.blocks.flatMap(block=>block.entities),
+          ...state.layouts.flatMap(layout=>layout.viewports)].some(style=>dxfLinetypeKey(style)===key);
+      if(existing&&!sameScriptData(existing,definition)||replacesUsedStock){
+        throw Error('Clipboard DXF linetype '+definition.name+' conflicts with the destination definition.');
+      }
+      return !existing;
+    });
     check3DResources(transformed,[],[...state.blocks,...newBlocks]);
+    state.dxfLinetypes.push(...newTypes);
     state.layers.push(...additions);
     state.blocks.push(...newBlocks);
     state.textStyles.push(...newTextStyles);state.dimStyles.push(...newDimStyles);state.imageResources.push(...newImages);
@@ -1836,9 +2917,10 @@ export function createEditor(initialState = {}) {
     const target = state.entities.find(entity => entity.id === entityId);
     if (!target||!editable(target)) return result(false, 'No editable object at that point.');
     if (state.command === 'OFFSET') {
-      if (!['LINE', 'CIRCLE', 'RECTANG'].includes(target.type)) return result(false, 'OFFSET currently supports LINE, CIRCLE and RECTANG.');
+      if (!OFFSET_TYPES.includes(target.type)) return result(false, 'OFFSET supports LINE, ARC, CIRCLE, RECTANG and straight PLINE.');
+      if (hasPolylineArcs(target)) return result(false, 'OFFSET does not yet accept polylines with arc segments; EXPLODE the polyline first.');
       state.commandData.offsetSource = clone(target); state.commandPhase = 'side'; state.commandData.targetKind = 'point';
-      state.prompt = 'OFFSET Specify point on side to offset:'; return result(true, 'OFFSET object accepted.');
+      offsetSidePrompt(); return result(true, 'OFFSET object accepted.');
     }
     return applyTrimPick(rawPoint,{entityId:requestedId});
   };
@@ -1909,14 +2991,14 @@ export function createEditor(initialState = {}) {
     const shapes=selectingBoundaries?targets.flatMap(source=>trimBoundaryEntities([source]).map(shape=>({...shape,id:source.id}))):targets,hits=trimFenceHits(shapes,points,selectionOptions);
     if(options.crossing){const a=projection.point(points[0]),b=projection.point(points[2]),minX=Math.min(a.x,b.x),maxX=Math.max(a.x,b.x),minY=Math.min(a.y,b.y),maxY=Math.max(a.y,b.y);for(const source of targets.filter(entity=>selectingBoundaries?trimBoundaryEntities([entity]).length:TRIM_TARGET_TYPES.includes(entity.type))){if(hits.some(hit=>hit.id===source.id))continue;const candidate=entityPoints(source,state)[0],q=candidate&&projection.point(candidate);if(q&&q.x>=minX&&q.x<=maxX&&q.y>=minY&&q.y<=maxY)hits.push({id:source.id,point:candidate,order:Infinity});}}
     if(selectingBoundaries){const selected=[...new Set(hits.map(hit=>hit.id))];state.commandPoints=[];delete state.commandData.trimFenceBoundaries;trimBoundaryPrompt();editor.select(selected,{add:true});return result(true,`${selected.length} cutting boundaries found.`);}
-    const before=snapshot(),steps=editingSteps.length,ids=[...state.commandSelectionIds],descendants=new Map(targets.map(target=>[target.id,[target.id]]));let changes=0;
+    const before=snapshot(),steps=editingSteps.length,ids=[...state.commandSelectionIds],selection=[...state.selectionIds],revision=state.revision,descendants=new Map(targets.map(target=>[target.id,[target.id]]));let changes=0;
     try{
       for(const hit of hits){const candidates=state.entities.filter(entity=>(descendants.get(hit.id)||[]).includes(entity.id)&&editable(entity));let source=null;for(const candidate of candidates){const magnitude=entityPoints(candidate,state).reduce((maximum,p)=>Math.max(maximum,Math.abs(p.x),Math.abs(p.y),Math.abs(p.z??0)),1),tolerance=Number.EPSILON*128*magnitude;if(trimTargetDistance(candidate,hit.point,trimOptions())<=tolerance){source=candidate;break;}}if(!source)continue;
         let fragments;try{fragments=trimProposal(source,hit.point,options);}catch(error){if(/^No (cutting edge|distinct cutting interval|boundary intersects)|^Pick the portion/.test(error.message))continue;throw error;}
         const response=commitTrimFragments(source,fragments,{localRecord:false});if(response.changed){changes++;descendants.set(hit.id,[...(descendants.get(hit.id)||[]).filter(value=>value!==source.id),...response.entityIds]);}
       }
       if(changes)editingSteps.push(before);state.commandPoints=[];delete state.commandData.quickFenceStart;trimPrompt();return result(true,`${changes} ${state.command} fence edit${changes===1?'':'s'} completed.`,changes>0);
-    }catch(error){restore(before);editingSteps.length=steps;state.commandSelectionIds=ids;throw error;}
+    }catch(error){restore(before);state.selectionIds=selection;state.revision=revision;editingSteps.length=steps;state.commandSelectionIds=ids;throw error;}
   };
   const executeTrim=(inputText,token)=>{
     if(state.commandPhase==='trim-mode'){if(!['Q','QUICK','S','STANDARD',''].includes(token))return result(false,'Choose Quick or Standard.');if(token)editor.updateDraftingSettings({trimExtendMode:['Q','QUICK'].includes(token)?'quick':'standard'});state.selectionIds=[];state.commandData.trimErase=false;delete state.commandData.quickFenceStart;delete state.commandData.trimFenceBoundaries;state.commandPoints=[];if(state.settings.trimExtendMode==='standard'){state.commandData.trimAll=false;trimBoundaryPrompt();}else{state.commandData.trimAll=true;state.commandSelectionIds=[];trimPrompt();}return result(true,`${state.settings.trimExtendMode} mode selected.`);}
@@ -1934,16 +3016,25 @@ export function createEditor(initialState = {}) {
     if(inputText===''){if(state.commandPhase==='trim-fence')return applyTrimFence(state.commandPoints);if(state.commandData.trimErase){state.commandData.trimErase=false;trimPrompt();return result(true,'Erase selection ended.');}state.selectionIds=[];return finish(`${state.command} completed.`);}
     return editor.submitPoint(parseCoordinate(inputText,state.commandPoints.at(-1)??state.lastPoint));
   };
+  const matchPropSettings={color:true,layer:true,linetype:true,lineweight:true,text:true,dimension:true};
+  // OFFSETDIST for this drawing session: the last distance, or Through.
+  let offsetMemory=null,lastDimensionId=null;
+  const offsetDistancePrompt=()=>{state.prompt=`OFFSET Specify offset distance or [Through]${offsetMemory===null?'':` <${offsetMemory==='through'?'Through':formatLength(offsetMemory,state.settings)}>`}:`;};
+  const offsetSidePrompt=()=>{state.prompt=state.commandData.through?'OFFSET Specify through point:':'OFFSET Specify point on side to offset:';};
+  const offsetDistanceFor=(source,p)=>{if(!state.commandData.through)return state.commandData.distance;const d=offsetThroughDistance(source,p);if(!finite(d)||d<=0)throw new Error('Pick a through point away from the object.');return d;};
   const startCommand = command => {
     if(state.activeSpace==='paper'&&DRAW3D.has(command))return result(false,'Activate model space before constructing 3D geometry.');
     const plane=editor.getConstructionPlane(),spatial=state.activeSpace!=='paper'&&(state.settings.constructionPlane!=='XY'||Object.values(plane.origin).some(n=>n!==0));
-    if(spatial&&['ELLIPSE','SPLINE','HATCH','FILLET','CHAMFER','STRETCH','BLOCK','INSERT','TEXT','MTEXT','LEADER',...DIM_COMMANDS].includes(command))return result(false,'This command uses World XY geometry; restore UCS World and zero elevation, or use spatial paths and mesh construction.');
+    if(spatial&&['ELLIPSE','SPLINE','HATCH','FILLET','CHAMFER','STRETCH','BLOCK','INSERT','TEXT','MTEXT','LEADER',...DIM_COMMANDS,...DIM_CHAIN_COMMANDS].includes(command))return result(false,'This command uses World XY geometry; restore UCS World and zero elevation, or use spatial paths and mesh construction.');
     validateSelection();
     state.command = command;
     state.commandPhase = null; state.commandData = {}; state.commandSelectionIds = [];
     state.commandPoints = [];
     transactionBefore = snapshot();
-    transactionIds = []; transformSources = []; copyBatches = []; editingSteps = [];
+    transactionIds = []; transformSources = []; extrusionSurfacePlans = []; copyBatches = []; editingSteps = [];
+    if(DIM_CHAIN_COMMANDS.has(command))return dimChainStart();
+    if(command==='MATCHPROP'){const preselected=state.selectionIds.length===1?objectById(state.selectionIds[0]):null;state.commandData.targetKind='object';if(preselected&&selectable(preselected)&&!preselected.id.startsWith(ARCHITECTURE_PREFIX)){state.commandData.matchSource=clone(preselected);matchPropTargetPrompt();return result(true,`Source ${preselected.type} accepted.`);}state.selectionIds=[];state.commandPhase='match-source';state.prompt='MATCHPROP Select source object:';return result(true,'Pick the object whose properties to copy.');}
+    if(command==='PICKADD'){state.commandPhase='trim-system-variable';state.commandData.targetKind='none';state.prompt=`PICKADD Enter new value for PICKADD <${userPickAdd}>:`;return result(true,'0 replaces the selection on each pick; 1 or 2 adds, and Shift removes.');}
     if(['TRIMEXTENDMODE','EDGEMODE','PROJMODE'].includes(command)){state.commandPhase='trim-system-variable';state.commandData.targetKind='none';state.prompt=`${command} Enter ${command==='PROJMODE'?'0(None), 1(UCS) or 2(View)':'0 or 1'}:`;return result(true,'Change the drawing trim/extend preference.');}
     if(['TRIM','EXTEND'].includes(command)){
       state.commandData={targetKind:'object',trimAll:state.settings.trimExtendMode==='quick',trimErase:false,threeD:state.activeSpace!=='paper'};
@@ -1956,7 +3047,7 @@ export function createEditor(initialState = {}) {
     if(command==='MVIEW'){if(state.activeSpace!=='paper'){idle();return result(false,'Enter paper space before creating a model viewport.');}state.commandPhase='viewport-first';state.commandData.targetKind='point';state.prompt='MVIEW Specify first paper corner or [Polygonal/Object] (mm):';return result(true,'Create a rectangular or simple polygonal scaled model viewport.');}
     if(command==='UCS'){state.commandPhase='ucs-choice';state.commandData.targetKind='none';state.prompt='UCS Enter [World/XY/XZ/YZ/3point/Face] <World>:';return result(true,'Choose an orthonormal world, three-point or mesh-face construction plane.');}
     if (command === 'COPY') state.commandData = { copyMode: 'multiple', copyCount: 0 };
-    if(command==='ELLIPSE'){state.selectionIds=[];state.commandPhase='axis-first';state.commandData.targetKind='point';state.prompt='ELLIPSE Specify first axis endpoint or [Center]:';return result(true,'ELLIPSE started.');}
+    if(command==='ELLIPSE'){state.selectionIds=[];state.commandPhase='axis-first';state.commandData.targetKind='point';state.prompt='ELLIPSE Specify first axis endpoint or [Arc/Center]:';return result(true,'ELLIPSE started.');}
     if(command==='SPLINE'){state.selectionIds=[];state.commandPhase='control-point';state.commandData.targetKind='point';state.prompt='SPLINE Specify control vertex (open cubic CV method):';return result(true,'SPLINE uses actual cubic control vertices, not fit-point interpolation.');}
     if(command==='HATCH'){state.selectionIds=[];state.commandPhase='pattern';state.commandData={targetKind:'none',pattern:'solid',angle:0,spacing:10};state.prompt='HATCH Enter [Solid/Parallel] <Solid>:';return result(true,'Choose a bounded original hatch pattern.');}
     if(command==='FILLET'||command==='CHAMFER'){state.selectionIds=[];state.commandPhase=command==='FILLET'?'radius':'distance-first';state.commandData.targetKind='none';state.prompt=command==='FILLET'?'FILLET Specify nonnegative radius:':'CHAMFER Specify first nonnegative distance:';return result(true,`${command} supports two picked LINEs with trim/extend.`);}
@@ -1998,19 +3089,156 @@ export function createEditor(initialState = {}) {
       return result(true, 'Specify clipboard insertion point.');
     }
     if (command === 'OFFSET') {
-      state.commandPhase = 'distance'; state.commandData.targetKind = 'none'; state.prompt = 'OFFSET Specify positive offset distance:';
-      return result(true, 'Enter a positive offset distance.');
+      state.commandPhase = 'distance'; state.commandData.targetKind = 'none'; offsetDistancePrompt();
+      return result(true, 'Enter a positive offset distance, or Through.');
     }
     if(command==='ARC'){state.commandPhase='arc-first';state.commandData.targetKind='point';state.prompt='ARC Specify start point:';}
     else if (command === 'CIRCLE') { state.commandPhase = 'center'; state.prompt = 'CIRCLE Specify center point:'; }
     else state.prompt = ['LINE', 'PLINE'].includes(command) ? `${command} Specify first point:` : 'RECTANG Specify first corner:';
     return result(true, `${command} started.`);
   };
+
+  // PLINE Arc, Width and Halfwidth for World XY polylines. commandData.bulges
+  // runs parallel to commandPoints: bulges[i] belongs to the segment leaving
+  // vertex i. Width is one constant width for the whole polyline.
+  const PLINE_ARC_PROMPT='PLINE Specify endpoint of arc or [Angle/CEnter/CLose/Direction/Halfwidth/Line/Radius/Second pt/Undo/Width]:';
+  const plineFlat=()=>state.command==='PLINE'&&!state.commandData.spatial;
+  const plinePrompt=()=>{
+    const d=state.commandData;d.plineStep=null;d.targetKind='point';
+    state.prompt=d.plineMode==='arc'?PLINE_ARC_PROMPT:`PLINE Specify next point or [Arc${state.commandPoints.length>2?'/Close':''}/Halfwidth/Length/Undo/Width]:`;
+  };
+  const plineStep=(step,prompt)=>{state.commandData.plineStep=step;state.prompt=`PLINE ${prompt}`;};
+  const plineSync=()=>{
+    const d=state.commandData,points=clone(state.commandPoints),bulges=(d.bulges??[]).slice(0,points.length);while(bulges.length<points.length)bulges.push(0);bulges[points.length-1]=0;d.bulges=bulges;
+    let polyline=state.entities.find(entity=>entity.id===transactionIds[0]);
+    if(points.length<2){if(polyline)state.entities=state.entities.filter(entity=>entity.id!==polyline.id);transactionIds=[];return;}
+    const next={type:'PLINE',points,closed:false,layer:state.currentLayer,...(bulges.some(bulge=>bulge!==0)?{bulges:[...bulges]}:{}),...(d.plineWidth?{width:d.plineWidth}:{})};
+    validatePolyline(points,false);validatePolylineExtras(next);check3DResources([next],transactionIds);
+    if(!polyline){polyline={id:id(),...next};state.entities.push(polyline);transactionIds.push(polyline.id);}
+    else{polyline.points=points;delete polyline.bulges;delete polyline.width;Object.assign(polyline,next.bulges?{bulges:next.bulges}:{},next.width?{width:next.width}:{});}
+  };
+  // Direction of travel at the last vertex: the end tangent of the last
+  // segment, or of the previous polyline's last segment, else +X.
+  const plineTangent=()=>{
+    const points=state.commandPoints,n=points.length;if(n<2)return state.commandData.plineStartTangent??{x:1,y:0};
+    const a=points[n-2],b=points[n-1],bulge=state.commandData.bulges?.[n-2]??0,chord=Math.atan2(b.y-a.y,b.x-a.x)+2*Math.atan(bulge);return{x:Math.cos(chord),y:Math.sin(chord)};
+  };
+  const tangentBulge=(start,end,tangent)=>{
+    const c={x:end.x-start.x,y:end.y-start.y},phi=Math.atan2(tangent.x*c.y-tangent.y*c.x,tangent.x*c.x+tangent.y*c.y);
+    if(Math.PI-Math.abs(phi)<1e-9)throw new Error('The arc endpoint cannot lie straight behind the tangent direction.');return Math.tan(phi/2);
+  };
+  const plineAddVertex=(p,bulge=0)=>{
+    const previous=state.commandPoints.at(-1);if(samePoint(previous,p))throw new Error('Adjacent PLINE vertices must differ.');
+    const d=state.commandData,savedPoints=clone(state.commandPoints),savedBulges=[...(d.bulges??[])];
+    d.bulges=[...savedBulges.slice(0,state.commandPoints.length-1),bulge,0];state.commandPoints.push(p);
+    try{plineSync();}catch(error){state.commandPoints=savedPoints;d.bulges=savedBulges;throw error;}
+    state.lastPoint={...p};plinePrompt();return result(true,bulge?'PLINE arc segment added.':'PLINE segment added.',true);
+  };
+  const plineClose=()=>{
+    const d=state.commandData,points=state.commandPoints;if(points.length<(d.plineMode==='arc'?2:3))return result(false,'Close requires at least three PLINE vertices, or two in Arc mode.');
+    const first=points[0],last=points.at(-1),bulges=[...d.bulges];let vertices=clone(points);
+    if(samePoint(first,last)){vertices.pop();bulges.pop();}else bulges[vertices.length-1]=d.plineMode==='arc'?tangentBulge(last,first,plineTangent()):0;
+    const polyline=state.entities.find(entity=>entity.id===transactionIds[0]),closed={...polyline,points:vertices,closed:true};delete closed.bulges;if(bulges.some(bulge=>bulge!==0))closed.bulges=bulges.slice(0,vertices.length);
+    validatePolyline(vertices,true);validatePolylineExtras(closed);check3DResources([closed],[polyline.id]);Object.keys(polyline).forEach(key=>delete polyline[key]);Object.assign(polyline,closed);state.lastPoint={...vertices[0]};return finish('PLINE closed.');
+  };
+  const plineDistance=(inputText,p)=>p?Math.hypot(p.x-state.commandPoints.at(-1).x,p.y-state.commandPoints.at(-1).y):lengthScalar(inputText);
+  const plineAngle=(inputText,p)=>{if(p){const last=state.commandPoints.at(-1);return Math.atan2(p.y-last.y,p.x-last.x)*180/Math.PI;}return angleScalar(inputText);};
+  // The endpoint and bulge the current arc option gives for point p.
+  const plineArcTarget=p=>{
+    const d=state.commandData,start=state.commandPoints.at(-1),step=d.plineStep;
+    if(step==='arc-angle-end')return{end:p,bulge:Math.tan(d.plineAngle*Math.PI/720)};
+    if(step==='arc-angle-center'){if(samePoint(p,start))throw new Error('The arc center must differ from the start point.');const [cos,sin]=angleBasis(d.plineAngle),v={x:start.x-p.x,y:start.y-p.y};return{end:point({x:p.x+v.x*cos-v.y*sin,y:p.y+v.x*sin+v.y*cos}),bulge:Math.tan(d.plineAngle*Math.PI/720)};}
+    if(step==='arc-direction-end')return{end:p,bulge:tangentBulge(start,p,d.plineDirection)};
+    if(step==='arc-center-end'){
+      const c=d.plineCenter,r=Math.hypot(start.x-c.x,start.y-c.y),a0=Math.atan2(start.y-c.y,start.x-c.x),a1=Math.atan2(p.y-c.y,p.x-c.x);if(samePoint(p,c))throw new Error('The endpoint direction must differ from the center.');let sweep=a1-a0;while(sweep<=0)sweep+=2*Math.PI;
+      return{end:point({x:c.x+r*Math.cos(a1),y:c.y+r*Math.sin(a1)}),bulge:Math.tan(sweep/4)};
+    }
+    if(step==='arc-radius-end'){
+      const chord=Math.hypot(p.x-start.x,p.y-start.y),r=d.plineRadius;if(chord>2*r+1e-12*Math.max(1,r))throw new Error('The endpoint is farther than one diameter from the start point.');
+      const magnitude=Math.tan(Math.asin(Math.min(1,chord/(2*r)))/2),tangent=plineTangent(),side=tangent.x*(p.y-start.y)-tangent.y*(p.x-start.x)<0?-1:1;return{end:p,bulge:side*magnitude};
+    }
+    if(step==='arc-third'){const arc=arcThroughPoints(start,d.plineSecond,p);return{end:p,bulge:Math.tan(arc.sweepAngle*Math.PI/720)};}
+    return{end:p,bulge:tangentBulge(start,p,plineTangent())};
+  };
+  const plineArcEnd=p=>{const target=plineArcTarget(p);return plineAddVertex(target.end,target.bulge);};
+  const plinePreview=p=>{
+    const d=state.commandData,last=state.commandPoints.at(-1);if(!last)return[];
+    const arcStep=['arc-angle-end','arc-angle-center','arc-direction-end','arc-center-end','arc-radius-end','arc-third'].includes(d.plineStep);
+    if(d.plineStep&&!arcStep)return d.plineStep==='arc-second'?[{type:'LINE',start:{...last},end:{...p},layer:state.currentLayer}]:[];
+    const target=d.plineMode==='arc'||arcStep?plineArcTarget(p):{end:p,bulge:0};if(samePoint(target.end,last))return[];
+    return[{type:'PLINE',points:[{...last},target.end],closed:false,layer:state.currentLayer,...(target.bulge?{bulges:[target.bulge,0]}:{}),...(d.plineWidth?{width:d.plineWidth}:{})}];
+  };
+  const plinePoint=p=>{
+    const d=state.commandData,step=d.plineStep;
+    if(['width-start','width-end','halfwidth-start','halfwidth-end','length','arc-radius','arc-angle','arc-direction'].includes(step))return plineExecute('',null,p);
+    if(step==='arc-center'){if(samePoint(p,state.commandPoints.at(-1)))throw new Error('The arc center must differ from the start point.');d.plineCenter=p;plineStep('arc-center-end','Specify endpoint of arc or [Angle]:');return result(true,'Arc center accepted.');}
+    if(['arc-center-angle','arc-radius-angle'].includes(step))return result(false,'Enter the included angle.');
+    if(step==='arc-second'){if(samePoint(p,state.commandPoints.at(-1)))throw new Error('The second point must differ from the start point.');d.plineSecond=p;plineStep('arc-third','Specify end point of arc:');return result(true,'Second arc point accepted.');}
+    if(d.plineMode==='arc'||step)return plineArcEnd(p);
+    return plineAddVertex(p,0);
+  };
+  // Returns null when the input is not a PLINE option, so the shared
+  // handling (Enter to finish, direct distance, coordinates) applies.
+  function plineExecute(inputText,token,p=null){
+    const d=state.commandData,step=d.plineStep,typed=p===null;
+    if(step){
+      if(['ESC'].includes(token))return null;
+      if(step==='width-start'||step==='halfwidth-start'){
+        const half=step==='halfwidth-start',value=typed&&inputText===''?(half?d.plineWidth/2:d.plineWidth):plineDistance(inputText,p);if(!(finite(value)&&value>=0))throw new Error('Width must be zero or positive.');
+        d.plineStartWidth=half?value*2:value;plineStep(half?'halfwidth-end':'width-end',`Specify ending ${half?'half-width':'width'} <${value?formatLength(value,state.settings):'0'}>:`);return result(true,'Starting width accepted.');
+      }
+      if(step==='width-end'||step==='halfwidth-end'){
+        const half=step==='halfwidth-end',value=typed&&inputText===''?d.plineStartWidth:(half?2:1)*plineDistance(inputText,p);
+        if(!(finite(value)&&value>=0))throw new Error('Width must be zero or positive.');if(Math.abs(value-d.plineStartWidth)>1e-12*Math.max(1,value))throw new Error('Tapered widths are unavailable; enter the same ending width.');
+        const before=d.plineWidth;d.plineWidth=value;try{if(state.commandPoints.length>1)plineSync();}catch(error){d.plineWidth=before;throw error;}plinePrompt();return result(true,`PLINE width ${value?formatLength(value,state.settings):'0'}.`,state.commandPoints.length>1);
+      }
+      if(step==='length'){const length=plineDistance(inputText,p);positive(length,'Line length');const t=plineTangent(),last=state.commandPoints.at(-1);return plineAddVertex(point({x:last.x+t.x*length,y:last.y+t.y*length}),0);}
+      if(step==='arc-angle'){const angle=plineAngle(inputText,p);if(!(Math.abs(angle)>0&&Math.abs(angle)<360))throw new Error('Included angle must be nonzero and smaller than 360 degrees.');d.plineAngle=angle;plineStep('arc-angle-end','Specify endpoint of arc or [CEnter]:');return result(true,'Included angle accepted.');}
+      if(step==='arc-direction'){const angle=plineAngle(inputText,p),[x,y]=angleBasis(angle);d.plineDirection={x,y};plineStep('arc-direction-end','Specify endpoint of the arc:');return result(true,'Tangent direction accepted.');}
+      if(step==='arc-radius'){const radius=plineDistance(inputText,p);positive(radius,'Arc radius');d.plineRadius=radius;plineStep('arc-radius-end','Specify endpoint of arc or [Angle]:');return result(true,'Arc radius accepted.');}
+      if(!typed)return null;
+      if(step==='arc-angle-end'&&['CE','CENTER'].includes(token)){plineStep('arc-angle-center','Specify center point of arc:');return result(true,'Pick the arc center.');}
+      if(step==='arc-center-end'&&['A','ANGLE'].includes(token)){plineStep('arc-center-angle','Specify included angle:');return result(true,'Enter the included angle.');}
+      if(step==='arc-center-angle'){
+        const angle=angleScalar(inputText);if(!(Math.abs(angle)>0&&Math.abs(angle)<360))throw new Error('Included angle must be nonzero and smaller than 360 degrees.');
+        const start=state.commandPoints.at(-1),c=d.plineCenter,[cos,sin]=angleBasis(angle),v={x:start.x-c.x,y:start.y-c.y};return plineAddVertex(point({x:c.x+v.x*cos-v.y*sin,y:c.y+v.x*sin+v.y*cos}),Math.tan(angle*Math.PI/720));
+      }
+      if(step==='arc-radius-end'&&['A','ANGLE'].includes(token)){plineStep('arc-radius-angle','Specify included angle:');return result(true,'Enter the included angle.');}
+      if(step==='arc-radius-angle'){
+        const angle=angleScalar(inputText),r=d.plineRadius;if(!(Math.abs(angle)>0&&Math.abs(angle)<360))throw new Error('Included angle must be nonzero and smaller than 360 degrees.');
+        const start=state.commandPoints.at(-1),t=plineTangent(),theta=angle*Math.PI/180,chord=2*r*Math.sin(Math.abs(theta)/2),direction=Math.atan2(t.y,t.x)+theta/2;return plineAddVertex(point({x:start.x+chord*Math.cos(direction),y:start.y+chord*Math.sin(direction)}),Math.tan(theta/4));
+      }
+      if(inputText==='')return result(false,'Pick or enter the requested point, or press Escape.');
+      return null;
+    }
+    if(['U','UNDO'].includes(token)){
+      if(state.commandPoints.length<2)return result(false,'No PLINE segment to undo.');
+      state.commandPoints.pop();d.bulges=d.bulges.slice(0,state.commandPoints.length);plineSync();state.lastPoint={...state.commandPoints.at(-1)};plinePrompt();return result(true,'Last PLINE segment removed.',true);
+    }
+    if(!state.commandPoints.length)return['C','CLOSE','CL'].includes(token)?result(false,'Close requires at least three PLINE vertices.'):null;
+    if(['W','WIDTH','H','HALFWIDTH'].includes(token)){const half=token.startsWith('H'),current=half?d.plineWidth/2:d.plineWidth;plineStep(half?'halfwidth-start':'width-start',`Specify starting ${half?'half-width':'width'} <${(current?formatLength(current,state.settings):'0')}>:`);return result(true,'Tapered widths are unavailable; one width applies to the whole polyline.');}
+    if(d.plineMode==='arc'){
+      if(['CL','CLOSE'].includes(token))return plineClose();
+      if(['L','LINE'].includes(token)){d.plineMode='line';plinePrompt();return result(true,'Line mode.');}
+      if(['A','ANGLE'].includes(token)){plineStep('arc-angle','Specify included angle:');return result(true,'Positive angles run counterclockwise.');}
+      if(['CE','CENTER'].includes(token)){plineStep('arc-center','Specify center point of arc:');return result(true,'Pick the arc center.');}
+      if(['D','DIRECTION'].includes(token)){plineStep('arc-direction','Specify the tangent direction for the start point of arc:');return result(true,'Pick or enter the start direction.');}
+      if(['R','RADIUS'].includes(token)){plineStep('arc-radius','Specify radius of arc:');return result(true,'Enter the arc radius.');}
+      if(token==='C')return result(false,'Type CE for a center point or CL to close.');
+      if(['S','SECOND','SECONDPT','SECOND PT'].includes(token)){plineStep('arc-second','Specify second point on arc:');return result(true,'Pick a point on the arc.');}
+      if(inputText!==''&&scalarInput(inputText))return result(false,'Pick or enter the arc endpoint as a point.');
+      return null;
+    }
+    if(['A','ARC'].includes(token)){d.plineMode='arc';plinePrompt();return result(true,'Arc mode: each arc starts tangent to the last segment.');}
+    if(['C','CLOSE'].includes(token))return plineClose();
+    if(['L','LENGTH'].includes(token)){plineStep('length','Specify length of line:');return result(true,'The line continues in the current direction.');}
+    return null;
+  }
   const updateLinePrompt = () => {
     state.prompt = state.commandPoints.length > 2 ? `${state.command} Specify next point or [Close/Undo]:` : `${state.command} Specify next point or [Undo]:`;
   };
   const completeViewport=(points,polygon=false)=>{const boundary=polygon?normalizeViewportBoundary(points):undefined,frame=viewportFrameFromPoints(points),response=commandAPI(()=>editor.addViewport(state.activeLayoutId,frame,{layer:state.currentLayer,...(boundary?{boundary}:{})}));if(response.ok){editor.select([response.object.id]);response.message=polygon?'Polygonal model viewport created; source boundary retained.':'Rectangular model viewport created.';}return response;};
-  const viewportFromObject=entityId=>{const source=objectById(entityId);if(!source||!editable(source)||!(source.type==='RECTANG'||source.type==='PLINE'&&source.closed))throw Error('MVIEW Object requires one visible unlocked closed straight PLINE or RECTANG; the source is retained.');return completeViewport(source.points,true);};
+  const viewportFromObject=entityId=>{const source=objectById(entityId);if(source)straightOnly(source,'MVIEW Object');if(!source||!editable(source)||!(source.type==='RECTANG'||source.type==='PLINE'&&source.closed))throw Error('MVIEW Object requires one visible unlocked closed straight PLINE or RECTANG; the source is retained.');return completeViewport(source.points,true);};
   const preparedCircle=radius=>{const center=state.commandPoints[0],entity={type:state.commandData.spatial?'CIRCLE3D':'CIRCLE',center:{...center},radius,layer:state.currentLayer,...(state.commandData.spatial?{xAxis:clone(state.commandData.plane.xAxis),yAxis:clone(state.commandData.plane.yAxis)}:{})};if(state.commandData.spatial)validateSpatialCurve(entity);else validateCircle(center,radius);return entity;};
   const preparedSpatialArc=p=>{const plane=state.commandData.plane,points=[...state.commandPoints,p].map(q=>worldToPlane(q,plane));if(points.some(q=>Math.abs(q.z-points[0].z)>1e-9*Math.max(1,...points.map(q=>Math.hypot(q.x,q.y)))))throw new Error('ARC points must lie in one current-UCS plane.');const arc=arcThroughPoints(...points.map(({x,y})=>({x,y}))),entity={type:'ARC3D',center:planeToWorld({...arc.center,z:points[0].z},plane),radius:arc.radius,xAxis:clone(plane.xAxis),yAxis:clone(plane.yAxis),startAngle:arc.startAngle,sweepAngle:arc.sweepAngle,layer:state.currentLayer};validateSpatialCurve(entity);return entity;};
   const completeCircle = radius => {
@@ -2018,7 +3246,7 @@ export function createEditor(initialState = {}) {
     return finish('CIRCLE completed.');
   };
   const transformedGeometry = rawValue => {
-    if(state.command==='COPY'||state.command==='MIRROR'&&!state.commandData.deleteOriginal)planObjects(transformSources,[],true);
+    if(state.command==='COPY'||state.command==='MIRROR'&&!state.commandData.deleteOriginal||referenceCommand()&&state.commandData.transformCopy)planObjects(transformSources,[],true);
     const base = state.commandPoints[0];
     if(state.command==='ROTATE3D')return transformSources.map(entity=>rotateEntity3D(entity,base,state.commandData.axis,rawValue));
     if (state.command === 'ROTATE') return transformSources.map(entity => rotateEntity(entity, base, rawValue,state));
@@ -2027,11 +3255,24 @@ export function createEditor(initialState = {}) {
     const is3D=state.commandData.threeD,destination = is3D?point3(rawValue):point(rawValue), delta = is3D?point3({x:destination.x-base.x,y:destination.y-base.y,z:destination.z-(base.z??0)}):point({ x: destination.x - base.x, y: destination.y - base.y });
     return transformSources.map(entity => translateEntity(entity, delta,state));
   };
+  const transformCheckpointKeys=[...Object.keys(document),'command','commandPhase','commandData','commandSelectionIds','commandPoints','prompt','selectionIds','lastPoint','revision'];
+  // One synchronous terminal attempt, retaining accepted COPY batches and burned IDs.
+  const transformAttempt=callback=>{
+    const saved=structuredClone(Object.fromEntries(transformCheckpointKeys.filter(key=>Object.hasOwn(state,key)).map(key=>[key,state[key]])));
+    const prior={transactionBefore,transactionIds:[...transactionIds],transformSources,copyBatches:[...copyBatches],editingSteps:[...editingSteps],pendingCut,modelView,undo:[...undoStack],redo:[...redoStack],scopes:new Map(entityScopes)};
+    try{return callback();}catch(error){
+      for(const key of transformCheckpointKeys){if(Object.hasOwn(saved,key))state[key]=saved[key];else delete state[key];}
+      ({transactionBefore,transactionIds,transformSources,copyBatches,editingSteps,pendingCut,modelView}=prior);
+      undoStack.splice(0,undoStack.length,...prior.undo);redoStack.splice(0,redoStack.length,...prior.redo);
+      entityScopes.clear();for(const [key,value] of prior.scopes)entityScopes.set(key,value);
+      throw error;
+    }
+  };
   const completeTransform = value => {
     const command = state.command, transformed = transformedGeometry(value);
-    if (command === 'COPY' || command === 'MIRROR' && !state.commandData.deleteOriginal) {
+    if (command === 'COPY' || command === 'MIRROR' && !state.commandData.deleteOriginal || ['ROTATE','SCALE'].includes(command) && state.commandData.transformCopy) {
       const ids=commitObjects(transformed,[],true);
-      copyBatches.push({ ids, destination: { ...value } }); state.commandData.copyCount = copyBatches.length;
+      copyBatches.push({ ids, destination: { ...value } }); state.commandData.copyCount = copyBatches.length; state.commandData.copyPlaced = true;
       if (command === 'COPY' && state.commandData.copyMode === 'multiple') {
         state.prompt = 'COPY Specify second point or [Exit/Undo] <Exit>:';
         return result(true, `${transformed.length} objects copied. Enter another point or press Enter to finish.`, true);
@@ -2055,24 +3296,232 @@ export function createEditor(initialState = {}) {
   const inputSettings=()=>state.activeSpace==='paper'?{...state.settings,units:'mm',linearFormat:'decimal'}:state.settings;
   const lengthScalar=raw=>parseLength(raw,inputSettings()),angleScalar=raw=>parseAngle(raw,inputSettings()),scalarInput=raw=>typeof raw==='string'&&!/[<,]/.test(raw);
   const distancePoint=(raw,options={})=>{const distance=lengthScalar(raw),last=state.commandPoints.at(-1),previous=state.commandPoints.at(-2);if(!last)throw new Error('Specify a coordinate pair before direct distance.');const spatial=state.commandData.spatial,vector=(spatial?point3:point)(options.direction??(previous?{x:last.x-previous.x,y:last.y-previous.y,...(spatial?{z:last.z-previous.z}:{})}:spatial?state.commandData.plane.xAxis:{x:1,y:0})),length=Math.hypot(vector.x,vector.y,...(spatial?[vector.z]:[]));if(!finite(length)||length===0)throw new Error('Direct distance needs a finite nonzero direction.');return(spatial?point3:point)({x:last.x+distance*vector.x/length,y:last.y+distance*vector.y/length,...(spatial?{z:last.z+distance*vector.z/length}:{})});};
+  // MOVE, COPY and STRETCH second points: a bare length runs from the base point
+  // along the cursor direction (the app passes it) or World X when none is given.
+  const displacementCommand=()=>['MOVE','COPY','STRETCH'].includes(state.command);
+  const directDistanceDestination=(raw,options={})=>{
+    const distance=lengthScalar(raw),base=state.commandPoints[0],is3D=Boolean(state.commandData.threeD);if(!base)throw new Error('Specify a base point before direct distance.');
+    const vector=options.direction?(is3D?point3(options.direction):point({x:options.direction.x,y:options.direction.y})):is3D?{x:1,y:0,z:0}:{x:1,y:0},length=Math.hypot(vector.x,vector.y,...(is3D?[vector.z]:[]));
+    if(!finite(length)||length===0)throw new Error('Move the cursor away from the base point to show the direction.');
+    return is3D?point3({x:base.x+vector.x/length*distance,y:base.y+vector.y/length*distance,z:(base.z??0)+vector.z/length*distance}):point({x:base.x+vector.x/length*distance,y:base.y+vector.y/length*distance});
+  };
+  const displacementOrigin=()=>state.commandData.threeD?{x:0,y:0,z:0}:{x:0,y:0};
+  // Displacement entry and "use first point as displacement" both measure from the origin.
+  const applyDisplacement=vector=>{
+    state.commandPoints=[displacementOrigin()];state.commandData.base=displacementOrigin();state.commandPhase='target';state.commandData.targetKind='point';
+    const reply=editor.submitPoint(vector);
+    if(reply.ok&&state.command==='COPY'){state.selectionIds=[];return finish(`COPY completed for ${copyBatches.at(-1)?.ids.length??0} objects.`);}
+    return reply;
+  };
+  const displacementPrompt=()=>{state.commandPhase='displacement';state.commandData.targetKind='none';state.prompt=`${state.command} Specify displacement:`;return result(true,'Enter the displacement as X,Y, or a distance<angle.');};
+  // ROTATE and SCALE Copy and Reference. A reference is typed or measured between
+  // two points; the new value is typed, measured from the base point, or two Points.
+  const REFERENCE_PHASES=['reference','reference-second','reference-new','reference-new-first','reference-new-second'];
+  const referenceCommand=()=>['ROTATE','SCALE'].includes(state.command);
+  const transformValuePrompt=()=>{state.prompt=state.command==='ROTATE'?`ROTATE Specify rotation angle or [Copy/Reference]${state.commandData.transformCopy?' (copy)':''}:`:`SCALE Specify scale factor or [Copy/Reference]${state.commandData.transformCopy?' (copy)':''}:`;};
+  const referenceMeasure=(a,b)=>state.command==='ROTATE'?Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI:Math.hypot(b.x-a.x,b.y-a.y);
+  const referenceTyped=raw=>state.command==='ROTATE'?angleScalar(raw):lengthScalar(raw);
+  const acceptReference=value=>{
+    if(state.command==='SCALE'&&!(finite(value)&&value>0))throw new Error('Reference length must be positive.');
+    state.commandData.referenceValue=value;state.commandPhase='reference-new';state.commandData.targetKind='point';
+    state.prompt=state.command==='ROTATE'?'ROTATE Specify the new angle or [Points] <0>:':'SCALE Specify new length or [Points] <1>:';return result(true,'Reference accepted.');
+  };
+  const referenceResult=value=>{
+    if(state.command==='ROTATE')return value-state.commandData.referenceValue;
+    if(!(finite(value)&&value>0))throw new Error('New length must be positive.');return value/state.commandData.referenceValue;
+  };
+  const referenceExecute=(inputText,token)=>{
+    const phase=state.commandPhase,fallback=state.command==='ROTATE'?0:1;
+    if(phase==='reference'){if(inputText==='')return acceptReference(fallback);if(scalarInput(inputText))return acceptReference(referenceTyped(inputText));}
+    else if(phase==='reference-new'){
+      if(['P','POINTS'].includes(token)){state.commandPhase='reference-new-first';state.commandData.targetKind='point';state.prompt=`${state.command} Specify first point:`;return result(true,'Pick two points for the new value.');}
+      if(inputText===''||scalarInput(inputText)){const value=inputText===''?fallback:referenceTyped(inputText);return transformAttempt(()=>completeTransform(referenceResult(value)));}
+    }else if(inputText==='')return result(false,'Specify a point or press Escape to cancel.');
+    return editor.submitPoint(parseCoordinate(inputText,state.commandPoints.at(-1)??state.lastPoint));
+  };
+  const referencePoint=p=>{
+    const phase=state.commandPhase;
+    if(['reference','reference-new-first'].includes(phase)){state.commandData.referenceFirst={...p};state.commandPoints.push({...p});state.commandPhase=phase==='reference'?'reference-second':'reference-new-second';state.prompt=`${state.command} Specify second point:`;state.lastPoint={...p};return result(true,'First point accepted.');}
+    const first=phase==='reference-new'?state.commandPoints[0]:state.commandData.referenceFirst;
+    if(samePoint(first,p))return result(false,phase==='reference-new'?'Pick a point away from the base point.':'The second point must differ from the first.');
+    const value=referenceMeasure(first,p);
+    if(phase==='reference-second'){state.commandPoints.pop();return acceptReference(value);}
+    return transformAttempt(()=>{if(phase==='reference-new-second')state.commandPoints.pop();return completeTransform(referenceResult(value));});
+  };
+  // MATCHPROP: one source, then destinations picked one at a time. Each pick
+  // applies at once; the whole command is one Undo step.
+  const MATCH_KEYS=[['color','Color',['C','COLOR']],['layer','LAyer',['LA','LAYER']],['linetype','LType',['LT','LTYPE','LINETYPE']],['lineweight','LWeight',['LW','LWEIGHT','LINEWEIGHT']],['text','Text',['T','TEXT']],['dimension','Dim',['D','DIM','DIMENSION']]];
+  const matchPropTargetPrompt=()=>{state.commandPhase='match-target';state.commandData.targetKind='object';state.prompt='MATCHPROP Select destination object(s) or [Settings]:';};
+  const matchPropSettingsPrompt=()=>{const on=MATCH_KEYS.filter(([key])=>matchPropSettings[key]).map(([,label])=>label.toLowerCase());state.commandPhase='match-settings';state.commandData.targetKind='none';state.prompt=`MATCHPROP Toggle [${MATCH_KEYS.map(([,label])=>label).join('/')}] or Enter to continue (on: ${on.join(', ')||'none'}):`;};
+  const matchPickScale=()=>8/(state.activeSpace==='paper'?state.paperViewport.scale:state.viewport.scale);
+  const matchedEntity=(source,target)=>{
+    const entity=clone(target),s=matchPropSettings;
+    if(s.layer)entity.layer=source.layer;
+    if(s.color){if(source.color===undefined){delete entity.color;delete entity.colorSource;}else{entity.color=source.color;if(source.colorSource!==undefined)entity.colorSource=source.colorSource;else delete entity.colorSource;}}
+    if(s.lineweight){if(source.lineweight===undefined)delete entity.lineweight;else entity.lineweight=source.lineweight;}
+    if(s.linetype){delete entity.dxfLinetype;if(source.dxfLinetype!==undefined)entity.dxfLinetype=clone(source.dxfLinetype);if(source.linetype===undefined)delete entity.linetype;else entity.linetype=source.linetype;}
+    if(s.text&&TEXT_TYPES.has(source.type)&&TEXT_TYPES.has(target.type)){if(source.style!==undefined)entity.style=source.style;if(finite(source.height)&&finite(target.height))entity.height=source.height;}
+    if(s.dimension&&source.type==='DIMENSION'&&target.type==='DIMENSION'&&source.style!==undefined)entity.style=source.style;
+    return entity;
+  };
+  const matchPropPoint=p=>{
+    if(state.commandPhase==='match-settings')return result(false,'Choose a property to toggle, or press Enter.');
+    if(state.commandPhase==='match-source'){
+      const id=hitTest(allObjects().filter(object=>selectable(object)&&!object.id.startsWith(ARCHITECTURE_PREFIX)),p,matchPickScale(),state);if(!id)return result(false,'No object at that point.');
+      state.commandData.matchSource=clone(objectById(id));state.selectionIds=[id];matchPropTargetPrompt();return result(true,`Source ${state.commandData.matchSource.type} accepted.`);
+    }
+    const source=state.commandData.matchSource,id=hitTest(allObjects().filter(object=>editable(object)&&!object.id.startsWith(ARCHITECTURE_PREFIX)),p,matchPickScale(),state);
+    if(!id)return result(false,'No editable object at that point.');if(id===source.id)return result(false,'That is the source object; pick a destination.');
+    if(matchPropSettings.layer&&!state.layers.some(layer=>layer.name===source.layer))throw new Error('The source layer no longer exists.');
+    const changed=matchedEntity(source,objectById(id));commitObjects([changed],[changed.id]);state.selectionIds=[source.id];return result(true,'Properties matched.',true);
+  };
+  const matchPropExecute=(inputText,token)=>{
+    if(state.commandPhase==='match-settings'){
+      if(inputText===''){matchPropTargetPrompt();return result(true,'Settings kept for this session.');}
+      const entry=MATCH_KEYS.find(([,,names])=>names.includes(token));if(!entry)return result(false,`Choose ${MATCH_KEYS.map(([,label])=>label).join(', ')}, or press Enter.`);
+      matchPropSettings[entry[0]]=!matchPropSettings[entry[0]];matchPropSettingsPrompt();return result(true,`${entry[1]} ${matchPropSettings[entry[0]]?'on':'off'}.`);
+    }
+    if(state.commandPhase==='match-target'){
+      if(inputText==='')return finish('MATCHPROP completed.');
+      if(['S','SETTINGS'].includes(token)){matchPropSettingsPrompt();return result(true,'Toggle the properties to match.');}
+    }else if(inputText==='')return result(false,'Select a source object or press Escape.');
+    return editor.submitPoint(parseCoordinate(inputText,state.lastPoint));
+  };
+
+  // DIMCONTINUE and DIMBASELINE: chain new linear dimensions off a linear or
+  // aligned base. The base is the dimension made last in this editor, or one
+  // picked with Select. A chain keeps the base's measuring direction (an
+  // aligned base gives rotated linear dimensions at its angle). DIMCONTINUE
+  // shares the base's dimension line and starts each new dimension at the
+  // previous one's second origin; DIMBASELINE keeps the base's first origin
+  // and steps each new dimension line away from the origins by 1.5 text
+  // heights (DIMDLI 3.75 at the default 2.5 text height).
+  const chainableDimension=entity=>entity?.type==='DIMENSION'&&['linear','aligned'].includes(entity.kind)&&visible(entity);
+  const dimChainFrom=(base,pick)=>{
+    const angle=base.kind==='linear'?base.axisAngle:Math.atan2(base.p2.y-base.p1.y,base.p2.x-base.p1.x)*180/Math.PI,[c,s]=angleBasis(angle),u={x:c,y:s},along=q=>q.x*u.x+q.y*u.y;
+    let origin=base.p2;if(pick)origin=Math.abs(along(pick)-along(base.p1))<Math.abs(along(pick)-along(base.p2))?base.p1:base.p2;
+    if(state.command==='DIMBASELINE'&&!pick)origin=base.p1;
+    const n={x:-u.y,y:u.x},side=(base.placement.x-origin.x)*n.x+(base.placement.y-origin.y)*n.y<0?-1:1,style=state.dimStyles.find(item=>item.name===base.style)??DEFAULT_DIM_STYLE;
+    return{style:base.style,scale:base.scale,angle,origin:{...origin},linePoint:{...base.placement},normal:{x:n.x*side,y:n.y*side},spacing:1.5*style.textHeight*style.scale*base.scale};
+  };
+  const dimChainOriginPrompt=()=>{state.commandPhase='chain-origin';state.commandData.targetKind='point';state.prompt=`${state.command} Specify a second extension line origin or [Select/Undo] <Select>:`;};
+  const dimChainSelectPrompt=()=>{state.commandPhase='chain-select';state.commandData.targetKind='object';state.prompt=state.command==='DIMCONTINUE'?'DIMCONTINUE Select continued dimension:':'DIMBASELINE Select base dimension:';};
+  const dimChainStart=()=>{
+    state.selectionIds=[];state.commandData={chainSteps:[],targetKind:'point'};const base=objectById(lastDimensionId);
+    if(chainableDimension(base)){state.commandData.chain=dimChainFrom(base);dimChainOriginPrompt();return result(true,`${state.command} started from the last linear dimension.`);}
+    dimChainSelectPrompt();return result(true,`Pick a linear or aligned dimension to ${state.command==='DIMCONTINUE'?'continue':'build from'}.`);
+  };
+  const dimChainDimension=raw=>{
+    const chain=state.commandData.chain,p2=point(raw),[c,s]=angleBasis(chain.angle),u={x:c,y:s},line=state.command==='DIMBASELINE'?{x:chain.linePoint.x+chain.normal.x*chain.spacing,y:chain.linePoint.y+chain.normal.y*chain.spacing}:chain.linePoint;
+    const mid={x:midpoint(chain.origin.x,p2.x),y:midpoint(chain.origin.y,p2.y)},t=(mid.x-line.x)*u.x+(mid.y-line.y)*u.y;
+    const entity={type:'DIMENSION',kind:'linear',p1:{...chain.origin},p2,axisAngle:chain.angle,placement:point({x:line.x+u.x*t,y:line.y+u.y*t}),style:chain.style,scale:chain.scale,layer:state.currentLayer};
+    if(Math.abs((p2.x-chain.origin.x)*u.x+(p2.y-chain.origin.y)*u.y)<=1e-12*Math.max(1,Math.abs(p2.x),Math.abs(p2.y)))throw new Error('The second origin must lie apart from the first along the dimension direction.');
+    validateDimension(entity,state);return entity;
+  };
+  const dimChainPoint=p=>{
+    drawingLayerReady();
+    if(state.commandPhase==='chain-select'){
+      const id=hitTest(allObjects().filter(chainableDimension),p,8/(state.activeSpace==='paper'?state.paperViewport.scale:state.viewport.scale),state),base=objectById(id);
+      if(!base)return result(false,'Pick a linear or aligned dimension.');state.commandData.chain=dimChainFrom(base,p);dimChainOriginPrompt();return result(true,'Base dimension accepted.');
+    }
+    const entity=dimChainDimension(p);check3DResources([entity]);entity.id=id();state.entities.push(entity);reconcileSpaces();
+    state.commandData.chainSteps.push({id:entity.id,chain:clone(state.commandData.chain),last:lastDimensionId});
+    if(state.command==='DIMCONTINUE')state.commandData.chain.origin={...entity.p2};else state.commandData.chain.linePoint={...entity.placement};
+    lastDimensionId=entity.id;state.lastPoint={...p};dimChainOriginPrompt();return result(true,'Dimension placed. Pick the next origin, or press Enter.',true);
+  };
+  const dimChainExecute=(inputText,token)=>{
+    if(state.commandPhase==='chain-select'){if(inputText==='')return finish(`${state.command} completed.`);return editor.submitPoint(parseCoordinate(inputText,state.lastPoint));}
+    if(inputText===''||['S','SELECT'].includes(token)){dimChainSelectPrompt();return result(true,'Pick a dimension, or press Enter to finish.');}
+    if(['U','UNDO'].includes(token)){
+      const step=state.commandData.chainSteps.pop();if(!step)return result(false,`No ${state.command} dimension to undo.`);
+      removeObjects([step.id]);state.commandData.chain=step.chain;lastDimensionId=step.last;dimChainOriginPrompt();return result(true,'Last dimension removed.',true);
+    }
+    return editor.submitPoint(parseCoordinate(inputText,state.commandData.chain?.origin??state.lastPoint));
+  };
   const check3DResources=(entities,replaced=[],blocks=state.blocks)=>{
     if(state.activeSpace==='paper'&&entities.some(entity=>TYPES3D.has(entity.type)))throw new Error('Paper space accepts planar 2D entities only; activate a model viewport for 3D construction.');
     const all=[...state.entities.filter(entity=>!replaced.includes(entity.id)),...entities];validateExpandedResources({entities:all,blocks,dimStyles:state.dimStyles});if(all.reduce((sum,entity)=>sum+(entity.type==='MESH'?entity.vertices.length:entity.type==='POLY3D'?entity.points.length:0),0)>MAX_MESH_VERTICES||all.reduce((sum,entity)=>sum+(entity.type==='MESH'?entity.faces.length:0),0)>MAX_MESH_FACES)throw new Error('Drawing exceeds the 100000 3D-vertex or 200000 face resource limit.');validateHatchResources({entities:all,blocks});
+  };
+  const closePolyline3D=(createSurface=true)=>{
+    if(typeof createSurface!=='boolean')throw Error('Surface creation option must be boolean.');
+    const points=clone(state.commandPoints);if(points.length>2&&samePoint3(points[0],points.at(-1)))points.pop();validatePolyline3D(points,true);
+    const path=state.entities.find(entity=>entity.id===transactionIds[0]);let completed={...path,points,closed:true},message='3DPOLY closed as a path.';
+    if(createSurface){
+      let surface;try{surface=makePlanarSurface(points);}catch(error){message=`3DPOLY closed as a path; no surface: ${error.message}`;}
+      if(surface){const {points:discardPoints,closed:discardClosed,...properties}=path;completed={...properties,...surface};message='3DPOLY closed as an editable planar surface. Use EXTRUDE for height.';}
+    }
+    check3DResources([completed],[path.id]);state.entities=state.entities.map(entity=>entity.id===path.id?completed:entity);state.lastPoint={...points[0]};return finish(message);
   };
   const preparedPrimitive=value=>{
     const command=state.command,base=state.commandPoints[0],plane=state.commandData.plane??editor.getConstructionPlane(),lift=mesh=>{mesh.vertices=mesh.vertices.map(p=>planeToWorld(p,plane));validateMesh(mesh);return{...mesh,layer:state.currentLayer};};
     if(command==='BOX'){const a=worldToPlane(base,plane),b=worldToPlane(state.commandPoints[1],plane);b.z=a.z;return lift(makeBoxMesh(a,b,value));}
     if(command==='CYLINDER')return lift(makeCylinderMesh(worldToPlane(base,plane),state.commandData.radius,value));
     if(command==='SPHERE')return{...makeSphereMesh(base,value),layer:state.currentLayer};
-    if(command==='EXTRUDE')return transformSources.map(entity=>['CIRCLE','CIRCLE3D'].includes(entity.type)?extrudeCircleProfile(entity,value):entity.type==='POLY3D'?extrudeSpatialProfile(entity,value):extrudeProfile(entity,value));
+    if(command==='EXTRUDE')return transformSources.map((entity,index)=>entity.type==='MESH'?extrudePreparedMeshSurface(entity,value,extrusionSurfacePlans[index]):['CIRCLE','CIRCLE3D'].includes(entity.type)?extrudeCircleProfile(entity,value):entity.type==='POLY3D'?extrudeSpatialProfile(entity,value):extrudeProfile(entity,value));
     throw new Error('No 3D primitive is pending.');
   };
   const completePrimitive=value=>{
     drawingLayerReady();const prepared=preparedPrimitive(value),entities=Array.isArray(prepared)?prepared:[prepared];check3DResources(entities);
     entities.forEach(entity=>{entity.id=id();state.entities.push(entity);});state.selectionIds=[];return finish(`${state.command} completed as ${entities.length} polygonal MESH object${entities.length===1?'':'s'}.`);
   };
+  const preparedEllipse=minor=>{
+    positive(minor,'Other-axis distance');const original=state.commandData.major,length=Math.hypot(original.x,original.y),major=minor>length?{x:-original.y/length*minor,y:original.x/length*minor}:{...original};
+    const entity={type:'ELLIPSE',center:{...state.commandData.center},major,ratio:Math.min(minor,length)/Math.max(minor,length),layer:state.currentLayer};validateEllipse(entity);return entity;
+  };
+  const ellipseEndpointPrompt=()=>{
+    const endpoint=state.commandPhase==='ellipse-start'?'start':'end',parameter=state.commandData.ellipseMode==='parameter';
+    state.prompt=`ELLIPSE Specify ${endpoint} ${parameter?'parameter':'angle'} from first axis or endpoint ray [${parameter?'Angle':'Parameter'}]:`;
+  };
+  const ellipseScalarParameter=degrees=>{
+    scalar(degrees,'Ellipse angle');const geometry=preparedEllipse(state.commandData.ellipseMinor),offset=state.commandData.ellipseMinor>Math.hypot(state.commandData.major.x,state.commandData.major.y)?Math.PI/2:0;
+    const value=(degrees%360)*Math.PI/180-offset;
+    return wrapEllipseParameter(state.commandData.ellipseMode==='parameter'?value:Math.atan2(Math.sin(value),geometry.ratio*Math.cos(value)));
+  };
+  // Exact collinearity of finite binary vectors: no angular epsilon and no
+  // overflow/underflow in a floating cross product. Scratch integers never persist.
+  const samePositiveEllipseRay=(ax,ay,bx,by)=>{
+    if(![ax,ay,bx,by].every(finite)||(ax!==0?Math.sign(ax)!==Math.sign(bx):Math.sign(ay)!==Math.sign(by)))return false;
+    const view=new DataView(new ArrayBuffer(8));
+    const parts=value=>{view.setFloat64(0,value);const bits=view.getBigUint64(0),exponent=Number(bits>>52n&2047n);return[(bits>>63n?-1n:1n)*((bits&0xfffffffffffffn)+(exponent?0x10000000000000n:0n)),exponent?exponent-1075:-1074];};
+    const product=(a,b)=>{const[x,e]=parts(a),[y,f]=parts(b);return[x*y,e+f];};
+    const[left,le]=product(ax,by),[right,re]=product(ay,bx),base=Math.min(le,re);
+    return (left<<BigInt(le-base))===(right<<BigInt(re-base));
+  };
+  const ellipsePointParameter=p=>{
+    point(p);if(p.z!==undefined&&p.z!==0)throw Error('Ellipse endpoint rays require World XY points.');
+    const accepted=state.commandData.ellipseStartPoint;
+    if(state.commandPhase==='ellipse-end'&&accepted&&p.x===accepted.x&&p.y===accepted.y)throw Error('The arc end must differ from its accepted start.');
+    const geometry=preparedEllipse(state.commandData.ellipseMinor),dx=p.x-geometry.center.x,dy=p.y-geometry.center.y,scale=Math.max(Math.abs(dx),Math.abs(dy));
+    if(!Number.isFinite(scale)||!scale)throw Error('Choose an endpoint ray away from the ellipse center.');
+    // A stored start point can round onto a far-from-origin center; its zero
+    // vector names no ray, so the accepted start parameter decides instead.
+    const startVector=accepted?{x:accepted.x-geometry.center.x,y:accepted.y-geometry.center.y}:undefined,startRayKnown=!!startVector&&(startVector.x!==0||startVector.y!==0);
+    if(state.commandPhase==='ellipse-end'&&startRayKnown&&samePositiveEllipseRay(startVector.x,startVector.y,dx,dy))throw Error('The end ray must differ from the accepted start ray.');
+    const length=Math.hypot(geometry.major.x,geometry.major.y),ux=geometry.major.x/length,uy=geometry.major.y/length,x=dx/scale,y=dy/scale;
+    const parameter=wrapEllipseParameter(Math.atan2(-x*uy+y*ux,geometry.ratio*(x*ux+y*uy)));
+    if(state.commandPhase==='ellipse-end'&&accepted&&!startRayKnown&&parameter===state.commandData.ellipseStartParam)throw Error('The end ray must differ from the accepted start ray.');
+    return parameter;
+  };
+  const preparedEllipseArc=parameter=>{
+    const entity={...preparedEllipse(state.commandData.ellipseMinor),startParam:state.commandData.ellipseStartParam,sweepParam:wrapEllipseParameter(parameter-state.commandData.ellipseStartParam)};validateEllipse(entity);return entity;
+  };
+  const ellipseEndpointPreview=parameter=>{
+    if(state.commandPhase==='ellipse-end')return[preparedEllipseArc(parameter)];
+    const entity=preparedEllipse(state.commandData.ellipseMinor),end=ellipsePoint(entity,parameter/(2*Math.PI));
+    return[entity,{type:'LINE',start:{...entity.center},end,layer:state.currentLayer}];
+  };
+  const acceptEllipseParameter=parameter=>{
+    drawingLayerReady();
+    if(state.commandPhase==='ellipse-start'){
+      const entity=preparedEllipse(state.commandData.ellipseMinor),endpoint=ellipsePoint(entity,parameter/(2*Math.PI));
+      state.commandData.ellipseStartParam=parameter;state.commandData.ellipseStartPoint={...endpoint};state.commandPoints.push(endpoint);state.lastPoint={...endpoint};state.commandPhase='ellipse-end';ellipseEndpointPrompt();return result(true,'Ellipse arc start accepted.');
+    }
+    const entity=preparedEllipseArc(parameter);check3DResources([entity]);entity.id=id();state.entities.push(entity);return finish('ELLIPSE arc completed.');
+  };
   const completeEllipse=minor=>{
-    drawingLayerReady();positive(minor,'Other-axis distance');const original=state.commandData.major,length=Math.hypot(original.x,original.y),major=minor>length?{x:-original.y/length*minor,y:original.x/length*minor}:{...original},entity={id:id(),type:'ELLIPSE',center:{...state.commandData.center},major,ratio:Math.min(minor,length)/Math.max(minor,length),layer:state.currentLayer};validateEllipse(entity);check3DResources([entity]);state.entities.push(entity);return finish('ELLIPSE completed.');
+    drawingLayerReady();const entity=preparedEllipse(minor);check3DResources([entity]);
+    if(state.commandData.ellipseArc){state.commandData.ellipseMinor=minor;state.commandData.ellipseMode='angle';state.commandPhase='ellipse-start';state.commandData.targetKind='point';ellipseEndpointPrompt();return result(true,'Ellipse axes accepted. Choose arc endpoints.');}
+    entity.id=id();state.entities.push(entity);return finish('ELLIPSE completed.');
   };
   const preparedInsert=(position,scale=state.commandData.scale??1,rotation=state.commandData.rotation??0)=>{const entity={type:'INSERT',blockName:state.commandData.blockName,position:point(position),scale,rotation,layer:state.currentLayer};check3DResources([entity]);validateInsert(entity,state);return entity;};
   const completeInsert=rotation=>{drawingLayerReady();const entity=preparedInsert(state.commandPoints[0],state.commandData.scale,rotation);check3DResources([entity]);entity.id=id();state.entities.push(entity);state.selectionIds=[];return finish(`Block ${entity.blockName} inserted.`);};
@@ -2088,7 +3537,7 @@ export function createEditor(initialState = {}) {
   const chooseCornerOrHatch=(entityId,rawPick)=>{
     const source=state.entities.find(entity=>entity.id===entityId),pick=point(rawPick??(source?.type==='LINE'?{x:midpoint(source.start.x,source.end.x),y:midpoint(source.start.y,source.end.y)}:{x:0,y:0}));if(!source||!visible(source))throw new Error('Pick a visible source object.');
     if(state.command==='HATCH'){
-      drawingLayerReady();const boundary=normalizeHatchBoundary(source),origin=boundary.center?{...boundary.center}:{...boundary.points[0]},entity={id:id(),type:'HATCH',boundary,origin,pattern:state.commandData.pattern,angle:state.commandData.angle,spacing:state.commandData.spacing,layer:state.currentLayer};validateHatch(entity);check3DResources([entity]);state.entities.push(entity);return finish('HATCH completed with a captured nonassociative boundary.');
+      drawingLayerReady();const boundary=normalizeHatchBoundary(hasPolylineArcs(source)?{...source,points:polylineDisplayPoints(source,2)}:source),origin=boundary.center?{...boundary.center}:{...boundary.points[0]},entity={id:id(),type:'HATCH',boundary,origin,pattern:state.commandData.pattern,angle:state.commandData.angle,spacing:state.commandData.spacing,layer:state.currentLayer};validateHatch(entity);check3DResources([entity]);state.entities.push(entity);return finish('HATCH completed with a captured nonassociative boundary.');
     }
     if(source.type!=='LINE'||!editable(source))throw new Error(`${state.command} requires editable LINE objects.`);
     if(state.commandPhase==='first-line'){state.commandData.cornerFirst={source:clone(source),pick};state.commandPhase='second-line';state.prompt=`${state.command} Pick second LINE near the side to retain:`;return result(true,'First LINE and retained side captured.');}
@@ -2103,11 +3552,11 @@ export function createEditor(initialState = {}) {
     const start=point(rawStart),end=point(rawEnd),box={minX:Math.min(start.x,end.x),maxX:Math.max(start.x,end.x),minY:Math.min(start.y,end.y),maxY:Math.max(start.y,end.y)};if(box.minX===box.maxX||box.minY===box.maxY)throw new Error('STRETCH crossing window needs nonzero width and height.');
     const candidates=allObjects().filter(editable),crossed=new Set(entitiesInBox(candidates,start,end,true,state)),items=[];
     for(const source of candidates.filter(entity=>crossed.has(entity.id))){if(TYPES3D.has(source.type))throw new Error('STRETCH supports planar objects only; a crossing 3D object rejects this operation.');const points=entityPoints(source,state),whole=points.length&&points.every(p=>inBox(p,box));if(whole){items.push({source:clone(source),whole:true});continue;}
-      const controls=source.type==='LINE'?[source.start,source.end]:['PLINE','RECTANG','VIEWPORT'].includes(source.type)?entityPoints(source):source.type==='SPLINE'?source.controlPoints:null;
+      const controls=source.type==='LINE'?[source.start,source.end]:source.type==='PLINE'?source.points:['RECTANG','VIEWPORT'].includes(source.type)?entityPoints(source):source.type==='SPLINE'?source.controlPoints:null;
       if(controls){const indices=controls.map((p,i)=>inBox(p,box)?i:-1).filter(i=>i>=0);if(indices.length)items.push({source:clone(source),whole:false,indices});}
       else if(!['CIRCLE','ELLIPSE','INSERT'].includes(source.type))throw new Error(`Partial ${source.type} stretching is unsupported; fully enclose it or change the crossing window.`);
     }
-    if(!items.length)throw new Error('No movable objects or supported vertices are inside the crossing window.');state.commandData.stretchItems=items;state.commandData.stretchWindow={start,end};state.selectionIds=items.map(item=>item.source.id);state.commandPoints=[];state.commandPhase='base';state.commandData.targetKind='point';state.prompt='STRETCH Specify base point:';return result(true,`${items.length} objects/vertex sets accepted.`);
+    if(!items.length)throw new Error('No movable objects or supported vertices are inside the crossing window.');state.commandData.stretchItems=items;state.commandData.stretchWindow={start,end};state.selectionIds=items.map(item=>item.source.id);state.commandPoints=[];state.commandPhase='base';state.commandData.targetKind='point';state.prompt='STRETCH Specify base point or [Displacement] <Displacement>:';return result(true,`${items.length} objects/vertex sets accepted.`);
   };
   const stretchGeometry=destination=>{
     const base=state.commandPoints[0],p=point(destination),delta=point({x:p.x-base.x,y:p.y-base.y});return state.commandData.stretchItems.map(({source,whole,indices})=>{
@@ -2122,10 +3571,10 @@ export function createEditor(initialState = {}) {
   const peditChange=mode=>{
     const source=state.entities.find(entity=>entity.id===state.commandData.peditId);if(!source||!editable(source))throw new Error('PEDIT source is unavailable or locked.');const before=snapshot(),changed=clone(source);
     if(mode==='convert'){if(!['LINE','RECTANG'].includes(source.type))throw new Error('Only LINE/RECTANG require path conversion.');changed.type='PLINE';changed.points=source.type==='LINE'?[source.start,source.end]:clone(source.points);changed.closed=source.type==='RECTANG';delete changed.start;delete changed.end;}
-    else if(mode==='open')changed.closed=false;else if(mode==='close')changed.closed=true;else if(mode==='reverse')changed.points.reverse();validatePolyline(changed.points,changed.closed);check3DResources([changed],[changed.id]);state.entities=state.entities.map(entity=>entity.id===changed.id?changed:entity);if(JSON.stringify(source)!==JSON.stringify(changed))editingSteps.push(before);peditOptionPrompt();return result(true,`PEDIT ${mode} accepted.`,JSON.stringify(source)!==JSON.stringify(changed));
+    else if(mode==='open')changed.closed=false;else if(mode==='close')changed.closed=true;else if(mode==='reverse'){changed.points.reverse();if(hasPolylineArcs(source)){const n=source.bulges.length;changed.bulges=source.bulges.map((_,j)=>0-source.bulges[(2*n-2-j)%n]||0);if(!changed.closed)changed.bulges[n-1]=0;}}validatePolyline(changed.points,changed.closed);check3DResources([changed],[changed.id]);state.entities=state.entities.map(entity=>entity.id===changed.id?changed:entity);if(JSON.stringify(source)!==JSON.stringify(changed))editingSteps.push(before);peditOptionPrompt();return result(true,`PEDIT ${mode} accepted.`,JSON.stringify(source)!==JSON.stringify(changed));
   };
   const peditJoin=()=>{
-    const source=state.entities.find(entity=>entity.id===state.commandData.peditId);if(!source||!editable(source))throw new Error('PEDIT source is unavailable or locked.');const others=state.entities.filter(entity=>state.selectionIds.includes(entity.id)&&entity.id!==source.id&&editable(entity));if(!others.length)throw new Error('Select at least one additional editable LINE/open PLINE to join.');const joined=joinEntities([source,...others]),ids=new Set([source.id,...others.map(entity=>entity.id)]),before=snapshot();state.entities=state.entities.flatMap(entity=>ids.has(entity.id)?entity.id===source.id?[joined]:[]:[entity]);editingSteps.push(before);state.selectionIds=[];peditOptionPrompt();return result(true,'Connected paths joined.',true);
+    const source=state.entities.find(entity=>entity.id===state.commandData.peditId);if(!source||!editable(source))throw new Error('PEDIT source is unavailable or locked.');const others=state.entities.filter(entity=>state.selectionIds.includes(entity.id)&&entity.id!==source.id&&editable(entity));[source,...others].forEach(entity=>straightOnly(entity,'PEDIT Join'));if(!others.length)throw new Error('Select at least one additional editable LINE/open PLINE to join.');const joined=joinEntities([source,...others]),ids=new Set([source.id,...others.map(entity=>entity.id)]),before=snapshot();state.entities=state.entities.flatMap(entity=>ids.has(entity.id)?entity.id===source.id?[joined]:[]:[entity]);editingSteps.push(before);state.selectionIds=[];peditOptionPrompt();return result(true,'Connected paths joined.',true);
   };
   const preparedDimension=placement=>{
     const command=state.command,entity={type:'DIMENSION',kind:command==='DIMANGULAR'?'angular':command==='DIMLINEAR'?'linear':command==='DIMALIGNED'?'aligned':command==='DIMRADIUS'?'radius':'diameter',placement:point(placement),style:state.commandData.style,scale:1,layer:state.currentLayer};
@@ -2147,7 +3596,7 @@ export function createEditor(initialState = {}) {
   };
 
   const editor = {
-    state,
+    state:exposedState,
     getTrimState(){return{active:trimCommand(),mode:state.settings.trimExtendMode,quick:state.settings.trimExtendMode==='quick',project:state.settings.trimProject,edgeExtend:state.settings.trimEdgeExtend,phase:state.commandPhase,target:trimCommand()&&state.commandPhase==='target',selection:trimCommand()&&(state.commandPhase==='selection'||state.commandData.trimFenceBoundaries===true),erase:state.commandData.trimErase===true,allBoundaries:state.commandData.trimAll===true,automaticFence:state.commandData.quickFenceStart?clone(state.commandData.quickFenceStart):null,targetTypes:[...TRIM_TARGET_TYPES]};},
     setTrimProjectionView(view){try{trimProjection({project:'view',view});trimViewOverride={basis:{right:point3(view.right),up:point3(view.up)},context:trimViewContext()};return result(true,'Trim view projection synchronized.');}catch(error){return result(false,error.message);}},
     trimPick(rawPoint,options={}){try{if(!options||typeof options!=='object'||Array.isArray(options)||Object.keys(options).some(key=>!['extend','erase','entityId'].includes(key))||['extend','erase'].some(key=>options[key]!==undefined&&typeof options[key]!=='boolean')||options.entityId!==undefined&&typeof options.entityId!=='string')throw Error('Invalid trim pick options.');return applyTrimPick(rawPoint,options);}catch(error){return result(false,error.message);}},
@@ -2167,9 +3616,13 @@ export function createEditor(initialState = {}) {
     },
     getScriptingAnnotationStyleCapabilities(){return{operations:['textStyle','dimStyle'],actions:['create','update','current'],fields:['op','action','name','patch'],currentFields:['op','action','name'],textPatchFields:[...TEXT_STYLE_FIELDS],dimensionPatchFields:[...DIM_STYLE_FIELDS],fontFamilies:[...FONT_FAMILIES],arrowTypes:['closed-filled','architectural-tick'],createRequiresUnusedName:true,updateRequiresExistingName:true,geometryUnits:'model units or paper millimeters',fontMetrics:'registered fixed-family metrics; no font file access',report:'net-by-style-name'};},
     /** Stage a revision privately, validate it, then retain one ordinary Undo entry. */
-    applyRevision({label,steps,dryRun=false}={}) {
+    applyRevision(options={}) {
       if(state.command)return result(false,'Finish or cancel the active command before scripting.');
       try {
+        scriptRecordFields(options,['label','steps','dryRun'],['label','steps'],'Revision');
+        const {label,steps,dryRun=false}=options;
+        const hasAdvancedStep=validateScriptAdvancedPropertiesBatch(steps,options);
+        if(hasAdvancedStep&&typeof dryRun!=='boolean')throw Error('dryRun must be boolean.');
         if(typeof label!=='string'||!label.trim()||label.length>200)throw Error('A revision label of 1–200 characters is required.');
         if(!Array.isArray(steps)||!steps.length||steps.length>500)throw Error('A revision needs 1–500 steps.');
         // Reject structured resource accessors before the size measurement serializes input.
@@ -2179,6 +3632,7 @@ export function createEditor(initialState = {}) {
           const step=entry?.value;let operation=step&&typeof step==='object'?Object.getOwnPropertyDescriptor(step,'op'):null;
           if(!operation&&step&&typeof step==='object')for(let owner=Object.getPrototypeOf(step);owner&&!operation;owner=Object.getPrototypeOf(owner))operation=Object.getOwnPropertyDescriptor(owner,'op');
           if(operation&&!Object.hasOwn(operation,'value'))throw Error(`Step ${index+1}: operation must be plain data.`);
+          if(operation?.value==='advancedProperties')try{validateScriptAdvancedPropertiesStep(step);}catch(error){throw Error(`Step ${index+1}: ${error.message}`);}
           if(operation?.value==='layer')try{validateScriptLayerStep(step);}catch(error){throw Error(`Step ${index+1}: ${error.message}`);}
           if(operation?.value==='layout')try{validateScriptLayoutStep(step);}catch(error){throw Error(`Step ${index+1}: ${error.message}`);}
           if(operation?.value==='viewport')try{validateScriptViewportStep(step);}catch(error){throw Error(`Step ${index+1}: ${error.message}`);}
@@ -2193,12 +3647,16 @@ export function createEditor(initialState = {}) {
         for(const value of allocatedLayoutIds)editorLayoutReservations.get(staged).add(value);
         for(const value of allocatedSheetSetIds)editorSheetSetReservations.get(staged).add(value);
         const select=ids=>{if(!Array.isArray(ids)||!ids.length||ids.length>10000||ids.some(value=>typeof value!=='string'))throw Error('Explicit object IDs are required.');staged.select(ids);if(ids.some(value=>!staged.state.selectionIds.includes(value)))throw Error('An object is missing, locked, hidden or outside the active space.');};
-        const keys={text:['op','id','patch'],dimension:['op','id','patch'],grip:['op','id','index','point'],radius:['op','id','radius'],properties:['op','ids','patch'],select:['op','ids'],commands:['op','tokens'],architecture:['op','operation'],space:['op','space','layoutId','viewportId'],layer:['op','action','name','patch'],layout:['op','action','name','layoutId','patch'],viewport:['op','action','layoutId','viewportId','patch'],sheetSet:['op','action','sheetSetId','patch'],textStyle:['op','action','name','patch'],dimStyle:['op','action','name','patch']};
+        const keys={advancedProperties:['op','id','patch'],text:['op','id','patch'],dimension:['op','id','patch'],grip:['op','id','index','point'],radius:['op','id','radius'],properties:['op','ids','patch'],select:['op','ids'],commands:['op','tokens'],architecture:['op','operation'],space:['op','space','layoutId','viewportId'],layer:['op','action','name','patch'],layout:['op','action','name','layoutId','patch'],viewport:['op','action','layoutId','viewportId','patch'],sheetSet:['op','action','sheetSetId','patch'],textStyle:['op','action','name','patch'],dimStyle:['op','action','name','patch']};
         let index=0;
         for(const step of steps){
           index++;if(!step||typeof step!=='object'||Array.isArray(step)||!keys[step.op]||Object.keys(step).some(key=>!keys[step.op].includes(key)))throw Error(`Step ${index}: unsupported operation or field.`);
           let response;
           switch(step.op){
+            case 'advancedProperties':
+              validateScriptAdvancedPropertiesStep(step);
+              if(staged.state.entities.find(entity=>entity.id===step.id)?.type!=='ELLIPSE')throw Error(`Step ${index}: advancedProperties supports existing top-level ELLIPSE objects only.`);
+              response=staged.setAdvancedProperties(step.id,step.patch);break;
             case 'text':response=staged.setTextProperties(step.id,step.patch);break;
             case 'dimension':response=staged.setDimensionProperties(step.id,step.patch);break;
             case 'grip':response=staged.moveGrip(step.id,step.index,step.point);break;
@@ -2308,8 +3766,9 @@ export function createEditor(initialState = {}) {
       let response;
       try {
         const normalizedToken = typeof inputText === 'string' ? inputText.toUpperCase().replace(/^[_.]+/, '') : '';
-        const token=state.command?normalizedToken:IDLE_COMMAND_ALIASES[normalizedToken]??normalizedToken;
+        const token=state.command?normalizedToken:resolveCommandAlias(normalizedToken);
         if (['ESC', 'ESCAPE', 'CANCEL'].includes(token)) response = editor.cancel();
+        else if(state.commandPhase==='trim-system-variable'&&state.command==='PICKADD'){if(inputText!=='')setPickAdd(scalar(inputText,'PICKADD'));response=finish(`PICKADD is ${userPickAdd}.`);}
         else if(state.commandPhase==='trim-system-variable'){
           const value=scalar(inputText,state.command),limit=state.command==='PROJMODE'?2:1;if(!Number.isInteger(value)||value<0||value>limit)throw Error(`${state.command} requires an integer from zero through ${limit}.`);
           const patch=state.command==='TRIMEXTENDMODE'?{trimExtendMode:value?'quick':'standard'}:state.command==='EDGEMODE'?{trimEdgeExtend:Boolean(value)}:{trimProject:['none','ucs','view'][value]};editor.updateDraftingSettings(patch);response=finish('Trim/extend preference updated.');
@@ -2332,9 +3791,13 @@ export function createEditor(initialState = {}) {
           else response=editor.submitPoint(parseCoordinate(inputText,state.commandPoints.at(-1)??state.lastPoint));
         }
         else if(state.command==='ELLIPSE'){
-          if(state.commandPhase==='axis-first'&&['C','CENTER'].includes(token)){state.commandPhase='ellipse-center';state.prompt='ELLIPSE Specify center:';response=result(true,'Center construction selected.');}
+          const endpoint=['ellipse-start','ellipse-end'].includes(state.commandPhase);
+          if(state.commandPhase==='axis-first'&&['A','ARC'].includes(token)){state.commandData.ellipseArc=true;state.prompt='ELLIPSE Arc: specify first axis endpoint or [Center]:';response=result(true,'Elliptical arc construction selected.');}
+          else if(state.commandPhase==='axis-first'&&['C','CENTER'].includes(token)){state.commandPhase='ellipse-center';state.prompt='ELLIPSE Specify center:';response=result(true,'Center construction selected.');}
+          else if(endpoint&&['P','PARAMETER','A','ANGLE'].includes(token)){state.commandData.ellipseMode=['P','PARAMETER'].includes(token)?'parameter':'angle';ellipseEndpointPrompt();response=result(true,'Endpoint input mode updated; accepted start retained.');}
+          else if(['ARC','R','ROTATION','I','ISOCIRCLE','INCLUDED','INCLUDEDANGLE'].includes(token)||!endpoint&&token==='A')response=result(false,'Choose Arc at the initial ELLIPSE prompt. Rotation, Isocircle and Included Angle are unavailable.');
+          else if(endpoint&&scalarInput(inputText))response=acceptEllipseParameter(ellipseScalarParameter(angleScalar(inputText)));
           else if(state.commandPhase==='minor-distance'&&scalarInput(inputText))response=completeEllipse(lengthScalar(inputText));
-          else if(['A','ARC','R','ROTATION','I','ISOCIRCLE'].includes(token))response=result(false,'ELLIPSE supports full axis/center construction with a second-axis distance only.');
           else response=editor.submitPoint(parseCoordinate(inputText,state.commandPoints.at(-1)??state.lastPoint));
         }else if(state.command==='SPLINE'){
           if(['M','METHOD'].includes(token)){state.commandPhase='method';state.commandData.targetKind='none';state.prompt='SPLINE Enter method [CV] <CV>:';response=result(true,'Only cubic control-vertex construction is supported.');}
@@ -2371,7 +3834,13 @@ export function createEditor(initialState = {}) {
           else if(state.commandPhase==='hatch-spacing'){state.commandData.spacing=positive(lengthScalar(inputText),'Hatch spacing');state.commandPhase='boundary';state.commandData.targetKind='object';state.prompt='HATCH Pick one closed boundary object:';response=result(true,'Pattern spacing accepted.');}
           else if(typeof inputText==='string'&&state.entities.some(entity=>entity.id===inputText))response=chooseCornerOrHatch(inputText);
           else response=editor.submitPoint(parseCoordinate(inputText,state.lastPoint));
-        }else if(state.command==='STRETCH')response=editor.submitPoint(parseCoordinate(inputText,state.commandPoints.at(-1)??state.lastPoint));
+        }else if(state.command==='MATCHPROP')response=matchPropExecute(inputText,token);
+        else if(DIM_CHAIN_COMMANDS.has(state.command))response=dimChainExecute(inputText,token);
+        else if(state.command==='STRETCH'&&state.commandPhase==='base'&&(inputText===''||['D','DISPLACEMENT'].includes(token)))response=displacementPrompt();
+        else if(state.command==='STRETCH'&&state.commandPhase==='displacement')response=inputText===''?result(false,'Enter a displacement such as 10,5 or 25<30.'):applyDisplacement(parseCoordinate(inputText,displacementOrigin()));
+        else if(state.command==='STRETCH'&&state.commandPhase==='target'&&inputText==='')response=applyDisplacement(state.commandPoints[0]);
+        else if(state.command==='STRETCH'&&state.commandPhase==='target'&&scalarInput(inputText))response=editor.submitPoint(directDistanceDestination(inputText,options));
+        else if(state.command==='STRETCH')response=editor.submitPoint(parseCoordinate(inputText,state.commandPoints.at(-1)??state.lastPoint));
         else if(state.command==='PEDIT'&&state.commandPhase!=='selection'){
           if(state.commandPhase==='convert'){if(inputText===''||['Y','YES'].includes(token))response=peditChange('convert');else if(['N','NO'].includes(token))response=finish('PEDIT conversion declined.');else response=result(false,'Choose Yes or No.');}
           else if(state.commandPhase==='join-selection'){if(inputText==='')response=peditJoin();else if(['ALL','SELECT ALL'].includes(token))response=editor.select(state.entities.filter(entity=>entity.id!==state.commandData.peditId).map(entity=>entity.id),{add:true});else if(typeof inputText==='string'&&state.entities.some(entity=>entity.id===inputText))response=editor.select([inputText],{add:true});else response=editor.submitPoint(parseCoordinate(inputText,state.lastPoint));}
@@ -2410,7 +3879,7 @@ export function createEditor(initialState = {}) {
             if(state.commandPoints.length<2)response=result(false,'No 3DPOLY segment to undo.');
             else{state.commandPoints.pop();const path=state.entities.find(entity=>entity.id===transactionIds[0]);if(state.commandPoints.length===1){state.entities=state.entities.filter(entity=>entity.id!==transactionIds[0]);transactionIds=[];}else path.points=clone(state.commandPoints);state.lastPoint={...state.commandPoints.at(-1)};updateLinePrompt();response=result(true,'Last 3DPOLY segment removed.',true);}
           }else if(['C','CLOSE'].includes(token)){
-            const points=clone(state.commandPoints);if(points.length>2&&samePoint3(points[0],points.at(-1)))points.pop();validatePolyline3D(points,true);const path=state.entities.find(entity=>entity.id===transactionIds[0]);path.points=points;path.closed=true;state.lastPoint={...points[0]};response=finish('3DPOLY closed.');
+            response=closePolyline3D(options.createSurface===undefined?true:options.createSurface);
           }else response=editor.submitPoint(parseCoordinate(inputText,state.commandPoints.at(-1)??state.lastPoint));
         }else if(['BOX','CYLINDER','SPHERE'].includes(state.command)||state.command==='EXTRUDE'&&state.commandPhase==='height'){
           if(['radius','height'].includes(state.commandPhase)&&scalarInput(inputText)){
@@ -2464,11 +3933,17 @@ export function createEditor(initialState = {}) {
           if (inputText === '') response = result(false, 'Specify an insertion point or press Escape.');
           else response = pasteClipboard(parseCoordinate(inputText, clipboard.base));
         } else if (REPEATED_EDITS.has(state.command)) {
-          if (['U', 'UNDO'].includes(token)) response = editingUndo();
+          if (state.command === 'OFFSET' && state.commandPhase === 'distance' && (inputText === '' || ['T', 'THROUGH'].includes(token))) {
+            const choice = inputText === '' ? offsetMemory : 'through';
+            if (choice === null) response = result(false, 'Enter an offset distance or Through.');
+            else { offsetMemory = choice; state.commandData.through = choice === 'through'; if (!state.commandData.through) state.commandData.distance = choice; state.commandPhase = 'object'; state.commandData.targetKind = 'object'; state.prompt = 'OFFSET Select object to offset or [Undo] <finish>:'; response = result(true, state.commandData.through ? 'Each offset passes through the point you pick.' : 'Offset distance accepted.'); }
+          }
+          else if (['U', 'UNDO'].includes(token)) response = editingUndo();
           else if (inputText === '') { state.selectionIds = []; response = finish(`${state.command} completed.`); }
           else if (state.command === 'OFFSET' && state.commandPhase === 'distance') {
             const distance = lengthScalar(inputText);
             if (distance <= 0) throw new Error('Offset distance must be positive and finite.');
+            offsetMemory = distance; state.commandData.through = false;
             state.commandData.distance = distance; state.commandPhase = 'object'; state.commandData.targetKind = 'object';
             state.prompt = 'OFFSET Select object to offset or [Undo] <finish>:'; response = result(true, 'Offset distance accepted.');
           } else if (typeof inputText === 'string' && state.entities.some(entity => entity.id === inputText) && state.commandData.targetKind === 'object') {
@@ -2476,8 +3951,9 @@ export function createEditor(initialState = {}) {
             if (!editable(entity)) response = result(false, 'Object must be visible and unlocked.');
             else {
               if (state.command === 'OFFSET') {
-                if (!['LINE', 'CIRCLE', 'RECTANG'].includes(entity.type)) throw new Error('OFFSET currently supports LINE, CIRCLE and RECTANG.');
-                state.commandData.offsetSource = clone(entity); state.commandPhase = 'side'; state.commandData.targetKind = 'point'; state.prompt = 'OFFSET Specify point on side to offset:';
+                if (!OFFSET_TYPES.includes(entity.type)) throw new Error('OFFSET supports LINE, ARC, CIRCLE, RECTANG and straight PLINE.');
+                straightOnly(entity,'OFFSET');
+                state.commandData.offsetSource = clone(entity); state.commandPhase = 'side'; state.commandData.targetKind = 'point'; offsetSidePrompt();
                 response = result(true, 'OFFSET object accepted.');
               } else response = result(false, 'TRIM/EXTEND require a point identifying which end or segment to edit.');
             }
@@ -2492,7 +3968,7 @@ export function createEditor(initialState = {}) {
           }else if (state.command === 'COPY' && state.commandPhase === 'mode') {
             if (inputText === '' || ['S', 'SINGLE', 'M', 'MULTIPLE'].includes(token)) {
               if (inputText !== '') state.commandData.copyMode = ['S', 'SINGLE'].includes(token) ? 'single' : 'multiple';
-              state.commandPhase = 'base'; state.prompt = 'COPY Specify base point or [Mode]:'; response = result(true, `COPY mode: ${state.commandData.copyMode}.`);
+              state.commandPhase = 'base'; state.prompt = 'COPY Specify base point or [Displacement/Mode] <Displacement>:'; response = result(true, `COPY mode: ${state.commandData.copyMode}.`);
             } else response = result(false, 'Choose Single or Multiple copy mode.');
           } else if (state.command === 'COPY' && state.commandPhase === 'base' && ['M', 'O', 'MO', 'MODE'].includes(token)) {
             state.commandPhase = 'mode'; state.prompt = `COPY Enter copy mode [Single/Multiple] <${state.commandData.copyMode === 'single' ? 'Single' : 'Multiple'}>:`; response = result(true, 'Choose Single or Multiple copy mode.');
@@ -2506,16 +3982,25 @@ export function createEditor(initialState = {}) {
               state.lastPoint = { ...(copyBatches.at(-1)?.destination ?? state.commandPoints[0]) }; state.commandData.copyCount = copyBatches.length;
               state.prompt = 'COPY Specify second point or [Exit/Undo] <Exit>:'; response = result(true, 'Last COPY destination removed.', true);
             }
+          } else if (state.command === 'COPY' && state.commandPhase === 'target' && inputText === '' && !state.commandData.copyPlaced) {
+            response = applyDisplacement(state.commandPoints[0]);
           } else if (state.command === 'COPY' && state.commandPhase === 'target' && (inputText === '' || ['E', 'EXIT'].includes(token))) {
-            state.selectionIds = []; response = finish('COPY completed.');
+            response=transformAttempt(()=>{state.selectionIds=[];return finish('COPY completed.');});
           } else if (state.command === 'MIRROR' && state.commandPhase === 'delete-choice') {
             if (inputText === '' || ['N', 'NO', 'Y', 'YES'].includes(token)) {
-              state.commandData.deleteOriginal = ['Y', 'YES'].includes(token); response = completeTransform(state.commandPoints[1]);
+              response=transformAttempt(()=>{state.commandData.deleteOriginal=['Y','YES'].includes(token);return completeTransform(state.commandPoints[1]);});
             } else response = result(false, 'Choose Yes or No to delete the source objects.');
-          } else if (state.command === 'SCALE' && state.commandPhase === 'factor' && typeof inputText === 'string' && new RegExp(`^${NUMBER}$`).test(inputText)) response = completeTransform(scalar(inputText, 'Scale factor'));
-          else if ((state.commandPhase === 'base' && ['D', 'DISPLACEMENT'].includes(token)) || (state.command === 'COPY' && state.commandPhase === 'target' && ['A', 'ARRAY'].includes(token)) || (state.command === 'ROTATE' && state.commandPhase === 'angle' && ['R', 'REFERENCE', 'C', 'COPY'].includes(token)) || (state.command === 'SCALE' && state.commandPhase === 'factor' && ['R', 'REFERENCE', 'C', 'COPY'].includes(token))) response = result(false, `That ${state.command} option is not implemented. Follow the current point or angle prompt.`);
+          } else if (state.command === 'SCALE' && state.commandPhase === 'factor' && typeof inputText === 'string' && new RegExp(`^${NUMBER}$`).test(inputText)) response = transformAttempt(()=>completeTransform(scalar(inputText, 'Scale factor')));
+          else if (referenceCommand() && ['angle', 'factor'].includes(state.commandPhase) && ['C', 'COPY'].includes(token)) { state.commandData.transformCopy = !state.commandData.transformCopy; transformValuePrompt(); response = result(true, state.commandData.transformCopy ? `${state.command} will place a copy; the originals stay.` : `${state.command} will change the originals.`); }
+          else if (referenceCommand() && ['angle', 'factor'].includes(state.commandPhase) && ['R', 'REFERENCE'].includes(token)) { state.commandPhase = 'reference'; state.commandData.targetKind = 'point'; state.prompt = state.command === 'ROTATE' ? 'ROTATE Specify the reference angle <0>:' : 'SCALE Specify reference length <1>:'; response = result(true, 'Type the reference value or pick two points.'); }
+          else if (referenceCommand() && REFERENCE_PHASES.includes(state.commandPhase)) response = referenceExecute(inputText, token);
+          else if (displacementCommand() && state.commandPhase === 'base' && (inputText === '' || ['D', 'DISPLACEMENT'].includes(token))) response = displacementPrompt();
+          else if (displacementCommand() && state.commandPhase === 'displacement') response = inputText === '' ? result(false, 'Enter a displacement such as 10,5 or 25<30.') : applyDisplacement(parseCoordinate(inputText, displacementOrigin()));
+          else if (displacementCommand() && state.commandPhase === 'target' && inputText === '' && !state.commandData.copyPlaced) response = applyDisplacement(state.commandPoints[0]);
+          else if ((state.commandPhase === 'base' && ['D', 'DISPLACEMENT'].includes(token)) || (state.command === 'COPY' && state.commandPhase === 'target' && ['A', 'ARRAY'].includes(token))) response = result(false, `That ${state.command} option is not implemented. Follow the current point or angle prompt.`);
+          else if (displacementCommand() && state.commandPhase === 'target' && scalarInput(inputText)) response = editor.submitPoint(directDistanceDestination(inputText, options));
           else if (inputText === '') response = result(false, state.commandPhase === 'angle' ? 'Enter a rotation angle or pick a direction point.' : 'Enter a point or press Escape to cancel.');
-          else if (state.commandPhase === 'angle' && scalarInput(inputText)) response = completeTransform(angleScalar(inputText));
+          else if (state.commandPhase === 'angle' && scalarInput(inputText)) response = transformAttempt(()=>completeTransform(angleScalar(inputText)));
           else response = editor.submitPoint(parseCoordinate(inputText, state.commandPoints.at(-1) ?? state.lastPoint));
         } else if(state.command==='ARC') {
           if(inputText==='')response=result(false,'ARC requires three points, or press Escape to cancel.');
@@ -2531,7 +4016,10 @@ export function createEditor(initialState = {}) {
             response = completeCircle(state.commandData.diameter ? distance / 2 : distance);
           } else response = editor.submitPoint(parseCoordinate(inputText, state.commandPoints.at(-1) ?? state.lastPoint));
         } else if (state.command) {
-          if (inputText === '') response = finish(`${state.command} completed.`);
+          const plineReply=plineFlat()?plineExecute(inputText,token):null;
+          if(plineReply)response=plineReply;
+          else if (inputText === '') response = finish(`${state.command} completed.`);
+          else if(plineFlat()&&state.commandData.plineStep&&inputText!=='')response=editor.submitPoint(parseCoordinate(inputText,state.commandPoints.at(-1)??state.lastPoint));
           else if (state.command === 'PLINE' && ['U', 'UNDO'].includes(token)) {
             if (state.commandPoints.length < 2) response = result(false, 'No PLINE segment to undo.');
             else {
@@ -2547,7 +4035,7 @@ export function createEditor(initialState = {}) {
               const points = clone(state.commandPoints); if (state.commandData.spatial?samePoint3(points[0],points.at(-1)):samePoint(points[0], points.at(-1))) points.pop();
               if(state.commandData.spatial)validatePolyline3D(points,true);else validatePolyline(points, true);check3DResources([{...polyline,points,closed:true}],[polyline.id]); polyline.points = points; polyline.closed = true; state.lastPoint = { ...points[0] }; response = finish('PLINE closed.');
             }
-          } else if (state.command === 'PLINE' && ['A', 'ARC', 'W', 'WIDTH', 'H', 'HALFWIDTH'].includes(token)) response = result(false, 'PLINE currently supports straight, zero-width segments.');
+          } else if (state.command === 'PLINE' && ['A', 'ARC', 'W', 'WIDTH', 'H', 'HALFWIDTH', 'L', 'LENGTH'].includes(token)) response = result(false, 'Arc, Width and Length are available on the World XY plane; 3D polyline paths are straight.');
           else if (state.command === 'LINE' && ['U', 'UNDO'].includes(token)) {
             if (!transactionIds.length) response = result(false, 'No LINE segment to undo.');
             else {
@@ -2582,43 +4070,44 @@ export function createEditor(initialState = {}) {
           else{const room=state.architectureDerived.rooms.find(room=>room.id===selectedRooms[0]);response=editor.addRoomSection({roomId:selectedRooms[0],axis:'x',origin:{x:Math.max(...room.boundary.map(p=>p.x))+parseLength('24"',state.settings),y:Math.min(...room.boundary.map(p=>p.y))}});}
         }
         else if(token==='ROOFOPTIMIZE')response=result(false,'Open Architecture > Alternatives to set finite bounds, run the asynchronous study and review a configuration. Headless clients use createArchitectureAlternativeSearch and the checked applyAlternative revision; this token alone does not choose or apply a proposal.');
-        else if (['L', 'LINE'].includes(token)) response = startCommand('LINE');
-        else if(['ELLIPSE','EL','SPLINE','SPL','HATCH','H','FILLET','F','CHAMFER','CHA','ARRAYRECT','AR','STRETCH','S','PEDIT','PE','BLOCK','B','INSERT','I'].includes(token))response=startCommand(({EL:'ELLIPSE',SPL:'SPLINE',H:'HATCH',F:'FILLET',CHA:'CHAMFER',AR:'ARRAYRECT',S:'STRETCH',PE:'PEDIT',B:'BLOCK',I:'INSERT'})[token]??token);
-        else if(['PSPACE','PS'].includes(token)){if(!state.layouts.length){const created=editor.addLayout('Layout1');if(!created.ok)response=created;else response=editor.setSpace('paper',created.layoutId);}else response=editor.setSpace('paper');}
-        else if(['MSPACE','MS'].includes(token))response=editor.setSpace('model');
+        else if (token==='LINE') response = startCommand('LINE');
+        else if(['ELLIPSE','SPLINE','HATCH','FILLET','CHAMFER','ARRAYRECT','STRETCH','PEDIT','BLOCK','INSERT'].includes(token))response=startCommand(token);
+        else if(token==='PSPACE'){if(!state.layouts.length){const created=editor.addLayout('Layout1');if(!created.ok)response=created;else response=editor.setSpace('paper',created.layoutId);}else response=editor.setSpace('paper');}
+        else if(token==='MSPACE')response=editor.setSpace('model');
         else if(token==='MODEL')response=editor.setSpace('model',null);
-        else if(['MV','MVIEW','LAYOUT','UCS'].includes(token))response=startCommand(token==='MV'?'MVIEW':token);
+        else if(['MVIEW','LAYOUT','UCS'].includes(token))response=startCommand(token);
         else if(DRAW3D.has(token)||['EXTRUDE','ROTATE3D','3DORBITCTR','VPOINT','PLAN'].includes(token))response=startCommand(token);
         else if(['3DORBIT','3DFORBIT'].includes(token))response=result(true,`${token} navigation is available in the 3D workspace orbit controls.`);
-        else if (['PL', 'PLINE', 'POLYLINE'].includes(token)) response = startCommand('PLINE');
-        else if(['TEXT','DT','DTEXT'].includes(token))response=startCommand('TEXT');
-        else if(['MTEXT','-MTEXT','MT','T'].includes(token))response=startCommand('MTEXT');
+        else if (token==='PLINE') response = startCommand('PLINE');
+        else if(token==='TEXT')response=startCommand('TEXT');
+        else if(token==='MTEXT')response=startCommand('MTEXT');
         else if(token==='IMAGEFRAME')response=startCommand('IMAGEFRAME');
-        else if(['LEADER','LE'].includes(token))response=startCommand('LEADER');
-        else if(['TEXTEDIT','DDEDIT','ED'].includes(token))response=startCommand('TEXTEDIT');
-        else if(['DIMLINEAR','DLI','DIMALIGNED','DAL','DIMRADIUS','DRA','DIMDIAMETER','DDI','DIMANGULAR','DAN'].includes(token))response=startCommand(({DLI:'DIMLINEAR',DAL:'DIMALIGNED',DRA:'DIMRADIUS',DDI:'DIMDIAMETER',DAN:'DIMANGULAR'})[token]??token);
-        else if(['DIST','DI','ID','AREA','AA'].includes(token))response=startCommand(({DI:'DIST',AA:'AREA'})[token]??token);
-        else if(['STYLE','ST','DIMSTYLE','UNITS'].includes(token))response=result(true,`Edit ${token==='ST'?'style':token.toLowerCase()} in the Settings dialog.`);
-        else if(['A','ARC'].includes(token))response=startCommand('ARC');
-        else if (['REC', 'RECTANG', 'RECTANGLE'].includes(token)) response = startCommand('RECTANG');
-        else if (['C', 'CIRCLE'].includes(token)) response = startCommand('CIRCLE');
-        else if (['M', 'MOVE'].includes(token)) response = startCommand('MOVE');
-        else if (['CO', 'CP', 'COPY'].includes(token)) response = startCommand('COPY');
-        else if (['RO', 'ROTATE'].includes(token)) response = startCommand('ROTATE');
-        else if (['SC', 'SCALE'].includes(token)) response = startCommand('SCALE');
-        else if (['MI', 'MIRROR'].includes(token)) response = startCommand('MIRROR');
-        else if (['TR', 'TRIM'].includes(token)) response = startCommand('TRIM');
-        else if (['TRIMEXTENDMODE','EDGEMODE','PROJMODE'].includes(token)) response = startCommand(token);
-        else if (['EX', 'EXTEND'].includes(token)) response = startCommand('EXTEND');
-        else if (['O', 'OFFSET'].includes(token)) response = startCommand('OFFSET');
-        else if (['BR', 'BREAK'].includes(token)) response = startCommand('BREAK');
-        else if(['J','JOIN'].includes(token))response=startCommand('JOIN');
-        else if(['X','EXPLODE'].includes(token))response=startCommand('EXPLODE');
+        else if(token==='LEADER')response=startCommand('LEADER');
+        else if(token==='TEXTEDIT')response=startCommand('TEXTEDIT');
+        else if(DIM_COMMANDS.has(token)||DIM_CHAIN_COMMANDS.has(token))response=startCommand(token);
+        else if(['DIST','ID','AREA'].includes(token))response=startCommand(token);
+        else if(['STYLE','DIMSTYLE','UNITS'].includes(token))response=result(true,`Edit ${token.toLowerCase()} in the Settings dialog.`);
+        else if(token==='ARC')response=startCommand('ARC');
+        else if (token==='RECTANG') response = startCommand('RECTANG');
+        else if (token==='CIRCLE') response = startCommand('CIRCLE');
+        else if (token==='MOVE') response = startCommand('MOVE');
+        else if (token==='COPY') response = startCommand('COPY');
+        else if (token==='ROTATE') response = startCommand('ROTATE');
+        else if (token==='SCALE') response = startCommand('SCALE');
+        else if (token==='MIRROR') response = startCommand('MIRROR');
+        else if (token==='TRIM') response = startCommand('TRIM');
+        else if (['TRIMEXTENDMODE','EDGEMODE','PROJMODE','PICKADD','MATCHPROP'].includes(token)) response = startCommand(token);
+        else if (token==='PROPERTIES') response = result(true, 'Properties are shown in the inspector.');
+        else if (token==='EXTEND') response = startCommand('EXTEND');
+        else if (token==='OFFSET') response = startCommand('OFFSET');
+        else if (token==='BREAK') response = startCommand('BREAK');
+        else if(token==='JOIN')response=startCommand('JOIN');
+        else if(token==='EXPLODE')response=startCommand('EXPLODE');
         else if (['COPYCLIP', 'COPYBASE', 'CUTCLIP', 'PASTECLIP'].includes(token)) response = startCommand(token);
-        else if (['U', 'UNDO'].includes(token)) response = editor.undo();
-        else if (['REDO', 'MREDO'].includes(token)) response = editor.redo();
-        else if (['E', 'ERASE', 'DELETE'].includes(token)) response = startCommand('ERASE');
-        else if (['Z', 'ZOOM'].includes(token)) { state.command = 'ZOOM'; state.commandPhase='zoom-option';state.commandData={targetKind:'none'};state.commandPoints = []; state.prompt = 'ZOOM Enter E (Extents) or factorXP (paper mm per model unit):'; response = result(true, 'Enter E or a positive XP factor in an unlocked model viewport.'); }
+        else if (token==='UNDO') response = editor.undo();
+        else if (token==='REDO') response = editor.redo();
+        else if (token==='ERASE') response = startCommand('ERASE');
+        else if (token==='ZOOM') { state.command = 'ZOOM'; state.commandPhase='zoom-option';state.commandData={targetKind:'none'};state.commandPoints = []; state.prompt = 'ZOOM Enter E (Extents) or factorXP (paper mm per model unit):'; response = result(true, 'Enter E or a positive XP factor in an unlocked model viewport.'); }
         else if (['Z E', 'ZOOM E', 'ZE', 'EXTENTS'].includes(token)) {
           response=editor.fitView();
         } else if (['ALL', 'SELECT ALL'].includes(token)) { editor.select(allObjects().map(entity => entity.id)); response = result(true, `${state.selectionIds.length} objects selected.`); }
@@ -2652,9 +4141,11 @@ export function createEditor(initialState = {}) {
           const first=state.commandPoints[0];return completeViewport([first,p]);
         }
         if(state.command==='ELLIPSE'){
-          drawingLayerReady();if(['axis-first','ellipse-center'].includes(state.commandPhase)){state.commandPoints=[p];state.lastPoint={...p};if(state.commandPhase==='ellipse-center'){state.commandData.center=p;state.commandPhase='major-endpoint';state.prompt='ELLIPSE Specify first-axis endpoint:';}else{state.commandPhase='axis-second';state.prompt='ELLIPSE Specify other endpoint of first axis:';}return result(true,'Ellipse axis origin accepted.');}
+          drawingLayerReady();if(['ellipse-start','ellipse-end'].includes(state.commandPhase))return acceptEllipseParameter(ellipsePointParameter(p));
+          if(['axis-first','ellipse-center'].includes(state.commandPhase)){state.commandPoints=[p];state.lastPoint={...p};if(state.commandPhase==='ellipse-center'){state.commandData.center=p;state.commandPhase='major-endpoint';state.prompt='ELLIPSE Specify first-axis endpoint:';}else{state.commandPhase='axis-second';state.prompt='ELLIPSE Specify other endpoint of first axis:';}return result(true,'Ellipse axis origin accepted.');}
           if(['axis-second','major-endpoint'].includes(state.commandPhase)){const first=state.commandPoints[0],center=state.commandPhase==='axis-second'?{x:midpoint(first.x,p.x),y:midpoint(first.y,p.y)}:first,major=state.commandPhase==='axis-second'?{x:p.x/2-first.x/2,y:p.y/2-first.y/2}:{x:p.x-center.x,y:p.y-center.y};point(major);positive(Math.hypot(major.x,major.y),'First-axis length');state.commandData.center=center;state.commandData.major=major;state.commandPoints.push(p);state.commandPhase='minor-distance';state.prompt='ELLIPSE Specify positive distance to other axis:';state.lastPoint={...p};return result(true,'First axis accepted.');}
-          return completeEllipse(Math.hypot(p.x-state.commandData.center.x,p.y-state.commandData.center.y));
+          if(state.commandPhase==='minor-distance')return completeEllipse(Math.hypot(p.x-state.commandData.center.x,p.y-state.commandData.center.y));
+          return result(false,'Choose a supported ellipse construction phase.');
         }
         if(state.command==='SPLINE'){
           if(state.commandPhase==='method')return result(false,'Choose the CV method in the command line.');drawingLayerReady();const controls=[...clone(state.commandPoints),p];if(controls.length>1024)throw new Error('SPLINE exceeds 1024 control vertices.');
@@ -2665,10 +4156,12 @@ export function createEditor(initialState = {}) {
         if(state.command==='INSERT'&&state.commandPhase==='position'){state.commandPoints=[p];state.commandData.scale=1;state.commandPhase='insert-scale';state.commandData.targetKind='none';state.prompt='INSERT Specify positive uniform scale <1>:';return result(true,'Insertion point accepted.');}
         if(['HATCH','FILLET','CHAMFER'].includes(state.command)&&state.commandData.targetKind==='object')return pickCornerOrHatch(p);
         if(state.command==='PEDIT'&&state.commandPhase==='join-selection'){const entityId=hitTest(state.entities.filter(editable),p,8/state.viewport.scale,state);return entityId?editor.select([entityId],{add:true}):result(false,'No joinable object at that point.');}
+        if(state.command==='MATCHPROP')return matchPropPoint(p);
+        if(DIM_CHAIN_COMMANDS.has(state.command))return dimChainPoint(p);
         if(state.command==='STRETCH'){
           if(state.commandPhase==='window-first'){state.commandPoints=[p];state.commandPhase='window-second';state.prompt='STRETCH Specify opposite crossing-window corner:';return result(true,'First crossing-window corner accepted.');}
           if(state.commandPhase==='window-second')return acceptStretchWindow(state.commandPoints[0],p);
-          if(state.commandPhase==='base'){state.commandPoints=[p];state.commandPhase='target';state.prompt='STRETCH Specify second point:';return result(true,'Stretch base accepted.');}return completeStretch(p);
+          if(state.commandPhase==='base'){state.commandPoints=[p];state.commandPhase='target';state.prompt='STRETCH Specify second point or <use first point as displacement>:';return result(true,'Stretch base accepted.');}return completeStretch(p);
         }
         if(state.command==='VPOINT'){
           const length=Math.max(Math.abs(p.x),Math.abs(p.y),Math.abs(p.z));if(length===0)throw new Error('VPOINT view direction must be nonzero.');const x=p.x/length,y=p.y/length,z=p.z/length;
@@ -2717,7 +4210,7 @@ export function createEditor(initialState = {}) {
           }
           if(state.commandPhase==='origin-first'){state.commandPoints=[p];state.lastPoint={...p};state.commandPhase='origin-second';state.prompt=`${state.command} Specify second extension origin:`;return result(true,'First extension origin accepted.');}
           if(state.commandPhase==='origin-second'){if(samePoint(state.commandPoints[0],p))throw new Error('Dimension origins must differ.');state.commandPoints.push(p);state.lastPoint={...p};state.commandPhase='placement';state.prompt=`${state.command} Specify dimension placement${state.command==='DIMLINEAR'?' or [Horizontal/Vertical]':''}:`;return result(true,'Second extension origin accepted.');}
-          const entity=preparedDimension(p);check3DResources([entity]);entity.id=id();state.entities.push(entity);state.lastPoint={...p};return finish(`${state.command} completed.`);
+          const entity=preparedDimension(p);check3DResources([entity]);entity.id=id();state.entities.push(entity);if(['linear','aligned'].includes(entity.kind))lastDimensionId=entity.id;state.lastPoint={...p};return finish(`${state.command} completed.`);
         }
         if(['DIST','ID','AREA'].includes(state.command)){
           if(state.command==='ID'){state.lastPoint={...p};return finishMeasurement({kind:'point',point:p});}
@@ -2740,7 +4233,7 @@ export function createEditor(initialState = {}) {
           if (state.commandData.targetKind === 'object') return pickEditingTarget(p);
           const source = state.commandData.offsetSource, live = state.entities.find(entity => entity.id === source.id);
           if (!live || !editable(live) || JSON.stringify(live) !== JSON.stringify(source)) return result(false, 'OFFSET source is no longer editable or has changed.');
-          const offset = offsetEntity(source, state.commandData.distance, p), before = snapshot();
+          const offset = offsetEntity(source, offsetDistanceFor(source, p), p), before = snapshot();
           check3DResources([offset]);offset.id = id(); state.entities.push(offset); editingSteps.push(before); state.commandPhase = 'object'; state.commandData.targetKind = 'object';
           state.prompt = 'OFFSET Select object to offset or [Undo] <finish>:'; state.lastPoint = { ...p };
           return result(true, 'OFFSET object created.', true);
@@ -2767,20 +4260,20 @@ export function createEditor(initialState = {}) {
           if (state.commandPhase === 'base') {
             state.commandPoints = [p]; state.commandData.base = { ...p }; state.lastPoint = { ...p };
             state.commandPhase = ['ROTATE','ROTATE3D'].includes(state.command) ? 'angle' : state.command === 'SCALE' ? 'factor' : state.command === 'MIRROR' ? 'mirror-second' : 'target';
-            state.prompt = ['ROTATE','ROTATE3D'].includes(state.command) ? `${state.command} Specify rotation angle:` : state.command === 'SCALE' ? 'SCALE Specify positive scale factor:' : state.command === 'MIRROR' ? 'MIRROR Specify second point of mirror axis:' : `${state.command} Specify second point:`;
+            state.prompt = state.command==='ROTATE' ? 'ROTATE Specify rotation angle or [Copy/Reference]:' : state.command==='ROTATE3D' ? 'ROTATE3D Specify rotation angle:' : state.command === 'SCALE' ? 'SCALE Specify scale factor or [Copy/Reference]:' : state.command === 'MIRROR' ? 'MIRROR Specify second point of mirror axis:' : `${state.command} Specify second point or <use first point as displacement>:`;
             return result(true, 'Base point accepted.');
           }
+          if (referenceCommand() && REFERENCE_PHASES.includes(state.commandPhase)) return referencePoint(p);
           if (state.commandPhase === 'angle') {
             const base = state.commandPoints[0];
             if(state.command==='ROTATE3D'){
-              const axis=state.commandData.axis,dx=p.x-base.x,dy=p.y-base.y,dz=p.z-base.z,first=axis==='X'?dy:axis==='Y'?dz:dx,second=axis==='X'?dz:axis==='Y'?dx:dy;if(first===0&&second===0)return result(false,'Direction point must differ from the rotation axis.');return completeTransform(Math.atan2(second,first)*180/Math.PI);
+              const axis=state.commandData.axis,dx=p.x-base.x,dy=p.y-base.y,dz=p.z-base.z,first=axis==='X'?dy:axis==='Y'?dz:dx,second=axis==='X'?dz:axis==='Y'?dx:dy;if(first===0&&second===0)return result(false,'Direction point must differ from the rotation axis.');return transformAttempt(()=>completeTransform(Math.atan2(second,first)*180/Math.PI));
             }
             if (samePoint(base, p)) return result(false, 'Pick a direction point away from the base point.');
-            state.lastPoint = { ...p };
-            return completeTransform(Math.atan2(p.y - base.y, p.x - base.x) * 180 / Math.PI);
+            return transformAttempt(()=>{state.lastPoint={...p};return completeTransform(Math.atan2(p.y-base.y,p.x-base.x)*180/Math.PI);});
           }
           if (state.commandPhase === 'factor') {
-            const base = state.commandPoints[0]; return completeTransform(Math.hypot(p.x - base.x, p.y - base.y,...(state.commandData.threeD?[p.z-base.z]:[])));
+            const base = state.commandPoints[0]; return transformAttempt(()=>completeTransform(Math.hypot(p.x-base.x,p.y-base.y,...(state.commandData.threeD?[p.z-base.z]:[]))));
           }
           if (state.commandPhase === 'mirror-second') {
             transformedGeometry(p); // Validate all geometry before asking about deletion.
@@ -2788,7 +4281,7 @@ export function createEditor(initialState = {}) {
             state.prompt = 'MIRROR Delete source objects? [Yes/No] <No>:'; return result(true, 'Mirror axis accepted.');
           }
           if (state.commandPhase === 'delete-choice') return result(false, 'Choose Yes or No using the command line.');
-          const response=completeTransform(p);if(response.ok)state.lastPoint={...p};return response;
+          return transformAttempt(()=>{const response=completeTransform(p);if(response.ok)state.lastPoint={...p};return response;});
         }
         if (!['LINE', 'PLINE', 'RECTANG', 'CIRCLE','ARC'].includes(state.command)) return result(false, 'Start a drawing command before entering a point.');
         const layer = state.layers.find(item => item.name === state.currentLayer);
@@ -2812,9 +4305,11 @@ export function createEditor(initialState = {}) {
         if (!state.commandPoints.length) {
           state.commandPoints.push(p); state.lastPoint = { ...p };
           state.prompt = ['LINE', 'PLINE'].includes(state.command) ? `${state.command} Specify next point or [Undo]:` : 'RECTANG Specify opposite corner:';
+          if(plineFlat()){state.commandData.bulges=[0];plinePrompt();}
           return result(true, 'First point accepted.');
         }
         const previous = state.commandPoints.at(-1);
+        if(plineFlat())return plinePoint(p);
         if (state.command === 'PLINE') {
           if (state.commandData.spatial?samePoint3(previous,p):samePoint(previous,p)) return result(false, 'Adjacent PLINE vertices must differ.');
           const vertices = [...clone(state.commandPoints), p];if(state.commandData.spatial)validatePolyline3D(vertices,false);else validatePolyline(vertices, false);
@@ -2853,12 +4348,14 @@ export function createEditor(initialState = {}) {
           const polygon=state.commandPhase==='viewport-polygon',points=[...state.commandPoints,p];if(polygon&&points.length<3)return points.length>1?[{type:'PLINE',points,closed:false,layer:state.currentLayer}]:[];
           const frame=viewportFrameFromPoints(points),layout=state.layouts.find(item=>item.id===state.activeLayoutId),view=normalizePaperViewport({id:'preview',frame,layer:state.currentLayer,...(polygon?{boundary:normalizeViewportBoundary(points)}:{})},layout.paper,state.layers,normalizeCamera3D);return[viewportAsObject(view,layout.id,state)];
         }
+        if(plineFlat()&&state.commandPoints.length)return plinePreview(p);
         if(state.commandData.spatial&&['LINE','PLINE','RECTANG'].includes(state.command)&&state.commandPoints.length){const first=state.commandPoints[0];if(state.command==='RECTANG'){const plane=state.commandData.plane,a=worldToPlane(first,plane),b=worldToPlane(p,plane),points=[a,{x:b.x,y:a.y,z:a.z},{x:b.x,y:b.y,z:a.z},{x:a.x,y:b.y,z:a.z}].map(q=>planeToWorld(q,plane));return[{type:'POLY3D',points,closed:true,layer:state.currentLayer}];}return[{type:'POLY3D',points:[state.commandPoints.at(-1),p],closed:false,layer:state.currentLayer}];}
         if(state.command==='LEADER'&&state.commandPoints.length){const points=[...clone(state.commandPoints),p];if(points.length>=2&&!samePoint(points.at(-1),points.at(-2)))return[{type:'LEADER',points,text:' ',...Object.fromEntries(['style','height','arrowSize','arrowType'].map(k=>[k,state.commandData[k]])),layer:state.currentLayer}];}
         if(state.command==='STRETCH'&&state.commandPhase==='target')return stretchGeometry(p);
         if(state.command==='INSERT'&&state.commandPhase==='position')return[preparedInsert(p)];
         if(state.command==='SPLINE'&&state.commandPoints.length){const controls=[...clone(state.commandPoints),p];if(controls.length>=4){const entity={type:'SPLINE',controlPoints:controls,degree:3,knots:makeClampedKnots(controls.length),closed:false,layer:state.currentLayer};validateSpline(entity);return[entity];}return[{type:'PLINE',points:controls,closed:false,layer:state.currentLayer}];}
-        if(state.command==='ELLIPSE'&&state.commandPhase==='minor-distance'){const original=state.commandData.major,length=Math.hypot(original.x,original.y),minor=Math.hypot(p.x-state.commandData.center.x,p.y-state.commandData.center.y),major=minor>length?{x:-original.y/length*minor,y:original.x/length*minor}:{...original},entity={type:'ELLIPSE',center:{...state.commandData.center},major,ratio:Math.min(minor,length)/Math.max(minor,length),layer:state.currentLayer};validateEllipse(entity);return[entity];}
+        if(state.command==='ELLIPSE'&&['ellipse-start','ellipse-end'].includes(state.commandPhase))return ellipseEndpointPreview(ellipsePointParameter(p));
+        if(state.command==='ELLIPSE'&&state.commandPhase==='minor-distance')return[preparedEllipse(Math.hypot(p.x-state.commandData.center.x,p.y-state.commandData.center.y))];
         if(state.command==='3DPOLY'&&state.commandPoints.length)return[{type:'POLY3D',points:[state.commandPoints.at(-1),p],closed:false,layer:state.currentLayer}];
         if(['BOX','CYLINDER','SPHERE','EXTRUDE'].includes(state.command)){
           const plane=state.commandData.plane??editor.getConstructionPlane();
@@ -2867,15 +4364,17 @@ export function createEditor(initialState = {}) {
           if(state.commandPhase==='radius'){const c=state.commandPoints[0],radius=Math.hypot(p.x-c.x,p.y-c.y,p.z-c.z);if(state.command==='SPHERE')return[{...makeSphereMesh(c,radius),layer:state.currentLayer}];const local=worldToPlane(c,plane);if(Math.abs(worldToPlane(p,plane).z-local.z)>1e-9)return[];validateCylinderRadius(local,radius);return[{type:'POLY3D',points:Array.from({length:32},(_,i)=>{const[x,y]=angleBasis(i*360/32);return planeToWorld({x:local.x+radius*x,y:local.y+radius*y,z:local.z},plane);}),closed:true,layer:state.currentLayer}];}
         }
         if(DIM_COMMANDS.has(state.command)&&state.commandPhase==='placement')return [preparedDimension(p)];
+        if(DIM_CHAIN_COMMANDS.has(state.command)&&state.commandPhase==='chain-origin')return [dimChainDimension(p)];
         if(state.command==='ARC'&&state.commandPhase==='arc-third')return [state.commandData.spatial?preparedSpatialArc(p):{...arcThroughPoints(state.commandPoints[0],state.commandPoints[1],p),layer:state.currentLayer}];
         if (state.command === 'PASTECLIP') return clipboardGeometry(p);
-        if (state.command === 'OFFSET' && state.commandPhase === 'side') return [offsetEntity(state.commandData.offsetSource, state.commandData.distance, p)];
+        if (state.command === 'OFFSET' && state.commandPhase === 'side') return [offsetEntity(state.commandData.offsetSource, offsetDistanceFor(state.commandData.offsetSource, p), p)];
         if (trimCommand() && state.commandPhase === 'target') {const target=trimTargetAt(p);return target?trimProposal(target,p):[];}
         if (state.command === 'CIRCLE' && state.commandPhase === 'radius') {
           const center = state.commandPoints[0], distance = Math.hypot(p.x - center.x, p.y - center.y,...(state.commandData.spatial?[p.z-center.z]:[]));
           const radius = state.commandData.diameter ? distance / 2 : distance;
           return [preparedCircle(radius)];
         }
+        if (referenceCommand() && ['reference-new','reference-new-second'].includes(state.commandPhase)) { const from = state.commandPhase === 'reference-new' ? state.commandPoints[0] : state.commandData.referenceFirst; return samePoint(from, p) ? [] : transformedGeometry(referenceResult(referenceMeasure(from, p))); }
         if (TRANSFORMS.has(state.command) && ['target', 'angle', 'factor', 'mirror-second', 'delete-choice'].includes(state.commandPhase)) {
           if (state.commandPhase === 'angle') {
             const base = state.commandPoints[0];
@@ -2890,7 +4389,8 @@ export function createEditor(initialState = {}) {
       } catch { return []; }
     },
     previewScalar(value){
-      try{if(['LINE','PLINE'].includes(state.command)&&state.commandPoints.length)return editor.previewCommand(distancePoint(value));const number=typeof value==='number'?scalar(value,'Preview value'):['angle','insert-angle','rotation','hatch-angle'].includes(state.commandPhase)?angleScalar(value):['factor','insert-scale','rows','columns'].includes(state.commandPhase)?scalar(value,'Preview value'):lengthScalar(value);if(state.command==='ELLIPSE'&&state.commandPhase==='minor-distance'){const original=state.commandData.major,length=Math.hypot(original.x,original.y),major=number>length?{x:-original.y/length*number,y:original.x/length*number}:{...original},entity={type:'ELLIPSE',center:{...state.commandData.center},major,ratio:Math.min(number,length)/Math.max(number,length),layer:state.currentLayer};validateEllipse(entity);return[entity];}
+      try{if(state.command==='ELLIPSE'&&['ellipse-start','ellipse-end'].includes(state.commandPhase))return ellipseEndpointPreview(ellipseScalarParameter(typeof value==='number'?scalar(value,'Preview angle'):angleScalar(value)));
+      if(['LINE','PLINE'].includes(state.command)&&state.commandPoints.length)return editor.previewCommand(distancePoint(value));const number=typeof value==='number'?scalar(value,'Preview value'):['angle','insert-angle','rotation','hatch-angle'].includes(state.commandPhase)?angleScalar(value):['factor','insert-scale','rows','columns'].includes(state.commandPhase)?scalar(value,'Preview value'):lengthScalar(value);if(state.command==='ELLIPSE'&&state.commandPhase==='minor-distance')return[preparedEllipse(number)];
       if(state.command==='INSERT'&&['insert-scale','insert-angle'].includes(state.commandPhase))return[preparedInsert(state.commandPoints[0],state.commandPhase==='insert-scale'?number:state.commandData.scale,state.commandPhase==='insert-angle'?number:0)];
       if(state.command==='CIRCLE'&&state.commandPhase==='radius')return[preparedCircle(state.commandData.diameter?number/2:number)];
       if(['BOX','CYLINDER','SPHERE','EXTRUDE'].includes(state.command)&&['radius','height'].includes(state.commandPhase)){
@@ -2901,21 +4401,27 @@ export function createEditor(initialState = {}) {
     undo() {
       if (['LINE', 'PLINE','3DPOLY','SPLINE','PEDIT'].includes(state.command) || REPEATED_EDITS.has(state.command) && state.commandPhase !== 'selection' || (state.command === 'COPY' && state.commandPhase === 'target')) return editor.execute('U');
       if (state.command) return result(false, 'Finish or cancel the active command before undo.');
-      const entry = undoStack.pop();
-      if (!entry) return result(false, 'Nothing to undo.');
-      restore(entry.before); redoStack.push(entry); return result(true, 'Undo completed.', true);
+      if (!undoStack.length) return result(false, 'Nothing to undo.');
+      return replaceDocument(()=>{
+        if(undoStack.at(-1).documentReplacement)return restoreReplacementEntry('undo');
+        const entry = undoStack.pop();
+        restore(entry.before); redoStack.push(entry); return result(true, 'Undo completed.', true);
+      });
     },
     redo() {
       if (state.command) return result(false, 'Finish or cancel the active command before redo.');
-      const entry = redoStack.pop();
-      if (!entry) return result(false, 'Nothing to redo.');
-      restore(entry.after); undoStack.push(entry); return result(true, 'Redo completed.', true);
+      if (!redoStack.length) return result(false, 'Nothing to redo.');
+      return replaceDocument(()=>{
+        if(redoStack.at(-1).documentReplacement)return restoreReplacementEntry('redo');
+        const entry = redoStack.pop();
+        restore(entry.after); undoStack.push(entry); return result(true, 'Redo completed.', true);
+      });
     },
     select(ids, options = {}) {
       if(trimCommand()&&(state.commandPhase==='selection'||state.commandData.trimFenceBoundaries)&&state.commandData.trimRemoving){const remove=new Set(ids);state.selectionIds=state.selectionIds.filter(id=>!remove.has(id));return result(true,`${state.selectionIds.length} cutting boundaries selected.`);}
       const objects=allObjects(),byId=new Map(objects.map(object=>[object.id,object])),aliases=new Map(objects.filter(object=>object.type==='VIEWPORT'&&activeOwned(object)).map(object=>[object.viewportId,object]));const valid=[...new Set(ids.map(value=>byId.get(value)??aliases.get(value)).filter(object=>object&&selectable(object)).map(object=>object.id))];
-      const selected = new Set(options.add || options.toggle ? state.selectionIds : []);
-      for (const id of valid) { if (options.toggle && selected.has(id)) selected.delete(id); else selected.add(id); }
+      const selected = new Set(options.add || options.toggle || options.remove ? state.selectionIds : []);
+      for (const id of valid) { if (options.remove || options.toggle && selected.has(id)) selected.delete(id); else selected.add(id); }
       state.selectionIds = [...selected];
       return result(true, `${state.selectionIds.length} objects selected.`);
     },
@@ -2960,7 +4466,18 @@ export function createEditor(initialState = {}) {
         const reserved=['textStyles','dimStyles','currentTextStyle','currentDimStyle','ucs'],proposal={...snapshot(),viewport:state.viewport,camera3d:state.camera3d,workspace:state.workspace,activeSpace:state.activeSpace,activeLayoutId:state.activeLayoutId,activeViewportId:state.activeViewportId,paperViewport:state.paperViewport,settings:{...state.settings}};
         for(const[key,value]of Object.entries(patch)){if(reserved.includes(key))proposal[key]=value;else if(Object.hasOwn(DEFAULT_SETTINGS,key))proposal.settings[key]=value;else if(key==='settings'){if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('Settings patch must be an object.');proposal.settings={...proposal.settings,...value};}else throw new Error(`Unsupported drawing preference: ${key}.`);}
         if(proposal.settings.constructionPlane!==state.settings.constructionPlane&&proposal.settings.constructionPlane!=='custom')proposal.ucs=presetUCS(proposal.settings.constructionPlane,state.ucs.origin);
-        const normalized=normalizeDocument(proposal),before=snapshot();Object.assign(state,normalized);const changed=record(before);return result(true,'Drawing preferences updated.',changed);
+        const normalized=normalizeDocument(proposal);
+        if(Object.hasOwn(patch,'textStyles')){
+          const priorHeights=new Map(state.textStyles.map(style=>[style.name,style.defaultHeight]));
+          for(const style of normalized.textStyles){
+            const prior=priorHeights.get(style.name);
+            if(!style.dxfFixedHeight&&style.dxfLastHeight!==undefined&&prior!==undefined&&style.defaultHeight!==prior){
+              // Preserve an intentionally edited variable default even when that style is inactive on export.
+              style.dxfLastHeight=style.defaultHeight;
+            }
+          }
+        }
+        const before=snapshot();Object.assign(state,normalized);const changed=record(before);return result(true,'Drawing preferences updated.',changed);
       }catch(error){return result(false,error.message);}
     },
     updateDraftingSettings(patch){
@@ -2981,7 +4498,7 @@ export function createEditor(initialState = {}) {
       styles.push({...DEFAULT_TEXT_STYLE,...existing,...patch,name});return editor.updateDrawingSettings({textStyles:styles});
     },
     updateDimensionStyle(name,patch={}){
-      if(!patch||Object.keys(patch).some(key=>!Object.hasOwn(DEFAULT_DIM_STYLE,key)&&!['fractionPrecision','angularPrecision','arrowType'].includes(key)))return result(false,'Unsupported dimension style property.');
+      if(!patch||Object.keys(patch).some(key=>!DIM_STYLE_FIELDS.includes(key)&&key!=='name'))return result(false,'Unsupported dimension style property.');
       const existing=state.dimStyles.find(style=>style.name===name),styles=state.dimStyles.filter(style=>style.name!==name);
       styles.push({...DEFAULT_DIM_STYLE,...existing,...patch,name});return editor.updateDrawingSettings({dimStyles:styles});
     },
@@ -2989,15 +4506,30 @@ export function createEditor(initialState = {}) {
       if(state.command)return result(false,'Finish or cancel the active command before editing text.');
       try{const source=state.entities.find(entity=>entity.id===entityId);if(!source||!TEXT_TYPES.has(source.type)||!editable(source))throw new Error('Choose an editable text object.');
         if(!patch||Object.keys(patch).some(key=>!['position','text','height','rotation','style',...(source.type==='MTEXT'?['width','richText']:[])].includes(key)))throw new Error('Unsupported text property.');
-        const edited={...clone(source),...patch};if(Object.hasOwn(patch,'text')&&!Object.hasOwn(patch,'richText'))delete edited.richText;if(Object.hasOwn(patch,'richText')&&!Object.hasOwn(patch,'text'))edited.text=parseRichText(patch.richText.source,{...state.textStyles.find(s=>s.name===edited.style),height:edited.height}).text;validateText(edited,state);edited.rotation%=360;check3DResources([edited],[entityId]);const before=snapshot();state.entities=state.entities.map(entity=>entity.id===entityId?edited:entity);return result(true,'Text properties updated.',record(before));
+        const edited={...clone(source),...patch};if(Object.hasOwn(patch,'text')&&!Object.hasOwn(patch,'richText'))delete edited.richText;if(Object.hasOwn(patch,'richText')&&!Object.hasOwn(patch,'text'))edited.text=parseRichText(patch.richText.source,{...state.textStyles.find(s=>s.name===edited.style),height:edited.height},patch.richText).text;
+        if(Object.hasOwn(patch,'width'))delete edited.unboundedWidth;
+        validateText(edited,state);edited.rotation%=360;check3DResources([edited],[entityId]);const before=snapshot();state.entities=state.entities.map(entity=>entity.id===entityId?edited:entity);return result(true,'Text properties updated.',record(before));
       }catch(error){return result(false,error.message);}
     },
     setDimensionProperties(entityId,patch){
       if(state.command)return result(false,'Finish or cancel the active command before editing dimensions.');
       try{const source=state.entities.find(entity=>entity.id===entityId);if(!source||source.type!=='DIMENSION'||!editable(source))throw new Error('Choose an editable dimension.');
-        const allowed=['placement','style','scale','textOverride',...(source.kind==='angular'?['vertex','p1','p2']:['linear','aligned'].includes(source.kind)?['p1','p2',...(source.kind==='linear'?['axisAngle']:[])]:['center','radius'])];
+        const allowed=['placement','style','scale','textOverride',...(source.kind==='angular'?['vertex','p1','p2']:['linear','aligned'].includes(source.kind)?['p1','p2','obliqueAngle','textMidpoint',...(source.kind==='linear'?['axisAngle']:[])]:['center','radius'])];
         if(!patch||Object.keys(patch).some(key=>!allowed.includes(key)))throw new Error('Unsupported dimension property.');
-        const edited={...clone(source),...patch};validateDimension(edited,state);if(edited.kind==='linear')edited.axisAngle%=360;check3DResources([edited],[entityId]);const before=snapshot();state.entities=state.entities.map(entity=>entity.id===entityId?edited:entity);return result(true,'Dimension properties updated.',record(before));
+        const edited={...clone(source),...patch};
+        if(Object.hasOwn(patch,'textMidpoint')){
+          if(patch.textMidpoint===null)delete edited.textMidpoint;
+          else edited.textMidpoint=point(patch.textMidpoint);
+        }
+        const style=state.dimStyles.find(style=>style.name===edited.style);
+        if(edited.textMidpoint&&(style?.textMovement??0)===0){
+          if(Object.hasOwn(patch,'textMidpoint')&&!Object.hasOwn(patch,'placement')){
+            edited.placement=projectAlongDimensionNormal(edited,point(edited.placement),edited.textMidpoint);
+          }else if(!Object.hasOwn(patch,'textMidpoint')&&['placement','axisAngle','p1','p2'].some(key=>Object.hasOwn(patch,key))){
+            edited.textMidpoint=projectAlongDimensionNormal(edited,edited.textMidpoint,point(edited.placement));
+          }
+        }
+        validateDimension(edited,state);if(edited.kind==='linear')edited.axisAngle%=360;check3DResources([edited],[entityId]);const before=snapshot();state.entities=state.entities.map(entity=>entity.id===entityId?edited:entity);return result(true,'Dimension properties updated.',record(before));
       }catch(error){return result(false,error.message);}
     },
     setLeaderProperties(entityId,patch){
@@ -3016,7 +4548,8 @@ export function createEditor(initialState = {}) {
     setAdvancedProperties(entityId,patch){
       if(state.command)return result(false,'Finish or cancel the active command before editing geometry properties.');
       try{const source=state.entities.find(entity=>entity.id===entityId);if(!source||!editable(source)||!['ELLIPSE','SPLINE','HATCH','INSERT'].includes(source.type))throw new Error('Choose an editable ellipse, spline, hatch or block reference.');
-        const allowed=({ELLIPSE:['center','major','ratio'],SPLINE:['controlPoints'],HATCH:['pattern','angle','spacing','origin','boundary'],INSERT:['blockName','position','scale','rotation']})[source.type];if(!patch||typeof patch!=='object'||Array.isArray(patch)||Object.keys(patch).some(key=>!allowed.includes(key)))throw new Error('Unsupported advanced geometry property.');
+        const allowed=({ELLIPSE:SCRIPT_ELLIPSE_FIELDS,SPLINE:['controlPoints'],HATCH:['pattern','angle','spacing','origin','boundary'],INSERT:['blockName','position','scale','rotation']})[source.type];if(!patch||typeof patch!=='object'||Array.isArray(patch)||Object.keys(patch).some(key=>!allowed.includes(key)))throw new Error('Unsupported advanced geometry property.');
+        if(source.type==='ELLIPSE'){validateEllipsePropertyPatch(patch);if(source.sweepParam===undefined&&(Object.hasOwn(patch,'startParam')||Object.hasOwn(patch,'sweepParam')))throw Error('Arc parameters require an existing elliptical arc.');}
         const proposal={...clone(source),...patch},proposedEntities=state.entities.map(entity=>entity.id===entityId?proposal:entity);validateExpandedResources({entities:proposedEntities,blocks:state.blocks,dimStyles:state.dimStyles});const normalized=normalizeDocument({...snapshot(),entities:proposedEntities.filter(entity=>!architecturalEntity(entity)),viewport:state.viewport,camera3d:state.camera3d,workspace:state.workspace}).entities.find(entity=>entity.id===entityId),before=snapshot();state.entities=state.entities.map(entity=>entity.id===entityId?normalized:entity);return result(true,'Geometry properties updated.',record(before));
       }catch(error){return result(false,error.message);}
     },
@@ -3097,7 +4630,7 @@ export function createEditor(initialState = {}) {
           if (properties.layer != null) entity.layer = properties.layer;
           if (Object.hasOwn(properties, 'color')) { if (properties.color == null || properties.color === 'BYLAYER') {delete entity.color;delete entity.colorSource;} else {entity.color = properties.color;if(entity.colorSource!==undefined)entity.colorSource='true-color';} }
           if (Object.hasOwn(properties, 'lineweight')) { if (properties.lineweight == null || properties.lineweight === 'BYLAYER') delete entity.lineweight; else entity.lineweight = properties.lineweight; }
-          if(Object.hasOwn(properties,'linetype')){if(properties.linetype==null||properties.linetype==='BYLAYER')delete entity.linetype;else entity.linetype=properties.linetype;}return entity;});
+          if(Object.hasOwn(properties,'linetype')){delete entity.dxfLinetype;if(properties.linetype==null||properties.linetype==='BYLAYER')delete entity.linetype;else entity.linetype=properties.linetype;}return entity;});
         commitObjects(proposals,proposals.map(entity=>entity.id));
         const changed = record(before); validateSelection(); return result(true, 'Object properties updated.', changed);
       } catch (error) { return result(false, error.message); }
@@ -3106,6 +4639,10 @@ export function createEditor(initialState = {}) {
       if (state.command) return result(false, 'Finish or cancel the active command before adding a layer.');
       try {
         const layer = normalizeLayer({ ...properties, name });
+        if(layer.dxfLinetype!==undefined){
+          const definitions=new Map(state.dxfLinetypes.map(definition=>[definition.name.toUpperCase(),definition]));
+          layer.dxfLinetype=resolveDXFLinetypeReference(layer.dxfLinetype,layer.linetype,definitions);
+        }
         if (state.layers.some(item => item.name === name)) return result(false, 'Layer name already exists.');
         const before = snapshot(); state.layers.push(layer); record(before); return result(true, `Layer ${name} added.`, true);
       } catch (error) { return result(false, error.message); }
@@ -3118,7 +4655,14 @@ export function createEditor(initialState = {}) {
         if(!properties||typeof properties!=='object'||Array.isArray(properties)||Object.keys(properties).some(key=>!['name','color','visible','locked','lineweight','modelVisible','paperVisible','linetype','plot'].includes(key)))return result(false,'Unsupported layer property.');
         const nextName=Object.hasOwn(properties,'name')?properties.name:name;
         if(nextName!==name&&(name==='0'||state.layers.some(layer=>layer.name===nextName)))return result(false,name==='0'?'Layer 0 cannot be renamed.':'Target layer name already exists.');
-        const layer = normalizeLayer({ ...state.layers[index], ...properties, ...(Object.hasOwn(properties,'color')&&state.layers[index].colorSource!==undefined?{colorSource:'true-color'}:{}), name:nextName });
+        const previous=state.layers[index];
+        const next={...previous,...properties,name:nextName};
+        if(Object.hasOwn(properties,'linetype'))delete next.dxfLinetype;
+        if(Object.hasOwn(properties,'color')){
+          if(previous.colorSource!==undefined||previous.dxfColorIndex!==undefined)next.colorSource='true-color';
+          delete next.dxfColorIndex;
+        }
+        const layer=normalizeLayer(next);
         const before = snapshot(); state.layers[index] = layer;
         if(nextName!==name){for(const entity of state.entities)if(entity.layer===name)entity.layer=nextName;for(const block of state.blocks)for(const entity of block.entities)if(entity.layer===name)entity.layer=nextName;for(const layout of state.layouts)for(const view of layout.viewports){if(view.layer===name)view.layer=nextName;view.frozenLayers=view.frozenLayers.map(layer=>layer===name?nextName:layer);}if(state.currentLayer===name)state.currentLayer=nextName;}
         const changed = record(before); validateSelection();
@@ -3149,7 +4693,7 @@ export function createEditor(initialState = {}) {
     getActiveEntities(){stampScopes();return state.entities.filter(activeOwned);},
     getActiveObjects(){return allObjects().filter(activeOwned);},
     getPaperObjects(layoutId=state.activeLayoutId){return allObjects().filter(object=>object.layoutId===layoutId);},
-    getSelectionObjects(){validateSelection();const objects=new Map(allObjects().map(object=>[object.id,object]));return state.selectionIds.map(id=>objects.get(id));},
+    getSelectionObjects(){if(!custodyAuthority)validateSelection();const objects=new Map(allObjects().map(object=>[object.id,object]));return state.selectionIds.map(id=>objects.get(id)).filter(Boolean);},
     getModelEntities(){stampScopes();return state.entities.filter(entity=>!entity.layoutId);},
     getPaperEntities(layoutId=state.activeLayoutId){stampScopes();return state.entities.filter(entity=>entity.layoutId===layoutId);},
     getActiveViewport(){return state.layouts.find(layout=>layout.id===state.activeLayoutId)?.viewports.find(view=>view.id===state.activeViewportId)??null;},
@@ -3229,31 +4773,246 @@ export function createEditor(initialState = {}) {
     setWorkspace(mode){if(!['2d','3d'].includes(mode))return result(false,'Workspace must be 2d or 3d.');if(state.activeSpace==='paper'&&mode==='3d')return result(false,'Paper geometry uses 2D sheet coordinates; choose a model viewport for 3D.');if(state.activeViewportId)return editor.updateViewport(state.activeLayoutId,state.activeViewportId,{workspace:mode});state.workspace=mode;return result(true,`${mode.toUpperCase()} workspace active.`);},
     set3DView(patch){try{if(!patch||typeof patch!=='object'||Array.isArray(patch)||Object.keys(patch).some(key=>!Object.hasOwn(DEFAULT_CAMERA3D,key)))throw new Error('Unsupported 3D view property.');const camera3d=normalizeCamera3D({...state.camera3d,...patch});if(state.activeViewportId)return editor.updateViewport(state.activeLayoutId,state.activeViewportId,{camera3d,modelCenter:camera3d.target},{navigation:true});state.camera3d=camera3d;return result(true,'3D view updated.');}catch(error){return result(false,error.message);}},
     getModelView(){return clone(state.activeLayoutId?modelView:{viewport:state.viewport,workspace:state.workspace,camera3d:state.camera3d});},
-    serialize() { const data=snapshot(),view=editor.getModelView();if(!data.sheetSets.length)delete data.sheetSets;if(!data.imageResources.length)delete data.imageResources;if(data.rasterSettings===undefined)delete data.rasterSettings;data.layouts=data.layouts.map(layout=>({...layout,entities:data.entities.filter(entity=>entity.layoutId===layout.id).map(({layoutId,...entity})=>entity)}));data.entities=data.entities.filter(entity=>!entity.layoutId);return JSON.stringify({ format: state.architecture?'Linecraft/2':'Linecraft/1', ...data, ...view,activeSpace:state.activeSpace,activeLayoutId:state.activeLayoutId,activeViewportId:state.activeViewportId,paperViewport:clone(state.paperViewport) }, null, 2); },
+    getDXFCustodyStatus(){const custody=custodyAuthority?.native.dxfCustody;return custody?{mode:'preserved-only',inputVersion:custody.inputVersion,projectionEquivalence:'unverified',graphAdmission:'blocked'}:null;},
+    recoverDXFOriginal(){
+      const custody=custodyAuthority?.native.dxfCustody;
+      if(!custody){const error=new Error('This drawing has no preserved DXF source.');error.name='DXFCustodyError';error.code='DXF_CUSTODY_ABSENT';throw error;}
+      return {format:'LinecraftRecoveredDXFSource/1',kind:'unmodified-decoded-original',inputVersion:custody.inputVersion,source:custody.capture.source};
+    },
+    serialize() { if(custodyAuthority)return custodyAuthority.text;const data=snapshot(),view=editor.getModelView();return JSON.stringify(documentEnvelope(data,view,state),null,2); },
     importJSON(source) {
-      if (state.command) return result(false, 'Finish or cancel the active command before importing.');
+      return replaceDocument(()=>{
       try {
-        const imported = normalizeDocument(typeof source === 'string' ? JSON.parse(source) : source);
+        const boundary=source&&typeof source==='object'?captureImportBoundary():null;
+        const input=typeof source==='string'?JSON.parse(source):source;
+        const format=input&&typeof input==='object'?Object.getOwnPropertyDescriptor(input,'format'):null;
+        const hasCustody=input&&typeof input==='object'&&Object.getOwnPropertyDescriptor(input,'dxfCustody');
+        if(custodyAuthority||hasCustody||format&&Object.hasOwn(format,'value')&&format.value==='Linecraft/3')return importCustodyDocument(input,boundary);
+        if (state.command) return result(false, 'Finish or cancel the active command before importing.');
+        const imported = normalizeDocument(input);
         imported.entities.forEach(entity=>allocatedIds.add(entity.id));
         const before = snapshot(); Object.assign(state, imported);reserveSheetIds(); state.selectionIds = []; state.lastPoint = { x: 0, y: 0 };
         modelView={viewport:clone(imported.viewport),workspace:imported.workspace,camera3d:clone(imported.camera3d)};applyActiveView();
         const changed = record(before); return result(true, `Loaded ${state.entities.length} objects.`, changed);
-      } catch (error) { return result(false, `Import rejected: ${error.message}`); }
+      } catch (error) { return custodyAuthority?custodyRefusal('DXF_CUSTODY_INVALID'):state.command?result(false,'Finish or cancel the active command before importing.'):result(false, `Import rejected: ${error.message}`); }
+      });
     },
     exportDXF() {
       return writeDXF(state);
     },
-    getExportWarnings(){const warnings=[...dxfUnitFormat(state.settings).warnings];const unresolved=new Set(state.entities.filter(entity=>entity.type==='IMAGE'&&!state.imageResources.find(resource=>resource.id===entity.resourceId)?.dataURL).map(entity=>entity.resourceId));if(unresolved.size)warnings.push(`${unresolved.size} raster image resource(s) are unresolved; resolve them before export to retain the actual image.`);if(state.sheetSets.length)warnings.push('Named sheet-set definitions are retained in Linecraft native files; DXF preserves layouts but does not retain these publication sets.');if(state.architecture)warnings.push('DXF flattens current architectural derivatives to ordinary geometry and does not retain walls, rooms, roof associations or constraints. Failed geometric roofs are excluded. Explicit review-only roof surfaces retain their unapproved status.');if(state.settings.angularFormat==='dms'&&state.dimStyles.some(style=>(style.angularPrecision??style.precision)>4)&&!warnings.some(warning=>warning.includes('four decimal places')))warnings.push('Native DXF DMS dimension precision is limited to four decimal places of seconds; original labels retain the selected precision as explicit text.');if(state.layers.some(layer=>layer.modelVisible===false))warnings.push('DXF preserves global layer visibility; independent Model-tab visibility is retained in Linecraft and PDF.');if(state.layouts.some(layout=>layout.viewports.some(view=>view.plotBorder)&&layout.viewports.some(view=>!view.plotBorder)))warnings.push('DXF maps mixed viewport-border plotting choices to one layout border flag; Linecraft and PDF retain each viewport choice.');return warnings;},
+    getExportWarnings(){const warnings=[...dxfUnitFormat(state.settings).warnings];if([...state.entities,...state.blocks.flatMap(block=>block.entities)].some(entity=>entity.type==='DIMENSION'&&entity.kind!=='angular'&&state.dimStyles.some(style=>style.name===entity.style&&style.arrowType==='architectural-tick'&&style.tickWidth!==undefined)))warnings.push('DXF does not retain independent model-scaled architectural tick width. Keep the Linecraft native file and PDF for the declared appearance.');const unresolved=new Set(state.entities.filter(entity=>entity.type==='IMAGE'&&!state.imageResources.find(resource=>resource.id===entity.resourceId)?.dataURL).map(entity=>entity.resourceId));if(unresolved.size)warnings.push(`${unresolved.size} raster image resource(s) are unresolved; resolve them before export to retain the actual image.`);if(state.sheetSets.length)warnings.push('Named sheet-set definitions are retained in Linecraft native files; DXF preserves layouts but does not retain these publication sets.');if(state.architecture)warnings.push('DXF flattens current architectural derivatives to ordinary geometry and does not retain walls, rooms, roof associations or constraints. Failed geometric roofs are excluded. Explicit review-only roof surfaces retain their unapproved status.');if(state.settings.angularFormat==='dms'&&state.dimStyles.some(style=>(style.angularPrecision??style.precision)>4)&&!warnings.some(warning=>warning.includes('four decimal places')))warnings.push('Native DXF DMS dimension precision is limited to four decimal places of seconds; original labels retain the selected precision as explicit text.');if(state.layers.some(layer=>layer.modelVisible===false))warnings.push('DXF preserves global layer visibility; independent Model-tab visibility is retained in Linecraft and PDF.');if(state.layouts.some(layout=>layout.viewports.some(view=>view.plotBorder)&&layout.viewports.some(view=>!view.plotBorder)))warnings.push('DXF maps mixed viewport-border plotting choices to one layout border flag; Linecraft and PDF retain each viewport choice.');return warnings;},
     get canUndo() {
       if(state.command==='SPLINE')return state.commandPoints.length>0;
       if(state.command==='PEDIT')return editingSteps.length>0;
       if(['LINE','PLINE','3DPOLY'].includes(state.command))return transactionIds.length>0;
       if(state.command==='COPY'&&state.commandPhase==='target')return copyBatches.length>0;
+      if(DIM_CHAIN_COMMANDS.has(state.command))return (state.commandData.chainSteps?.length??0)>0;
       if(REPEATED_EDITS.has(state.command)&&state.commandPhase!=='selection')return editingSteps.length>0;
       return !state.command&&undoStack.length>0;
     },
     get canRedo() { return !state.command && redoStack.length > 0; },
   };
+  const publicationFields=[...Object.keys(document),'selectionIds','lastPoint','revision','message'];
+  const publicationReady=(handover=false)=>{
+    const alias=Object.getOwnPropertyDescriptor(editor,'state');
+    if(!alias||!alias.enumerable||!Object.hasOwn(alias,'value')||alias.value!==exposedState||handover&&!alias.writable||!Object.isExtensible(state))return false;
+    for(const key of publicationFields){const d=Object.getOwnPropertyDescriptor(state,key);if(!d||!d.enumerable||!Object.hasOwn(d,'value')||!d.writable)return false;}
+    const revision=Object.getOwnPropertyDescriptor(state,'revision').value;
+    return Number.isSafeInteger(revision)&&revision>=0&&Number.isSafeInteger(revision+1);
+  };
+  const privateAnchors=()=>[state,exposedState,custodyAuthority,modelView,undoStack,redoStack,allocatedIds,allocatedLayoutIds,allocatedSheetSetIds,allocatedViewportIds,objectOrder,nextObjectOrder,entityScopes,nextId,clipboard,transactionBefore,transactionIds,transformSources,extrusionSurfacePlans,copyBatches,editingSteps,pendingCut];
+  // Every allocation and fallible derivation is completed before publication.
+  const stagePublication=(native,nextUndo,nextRedo,message)=>{
+    const data=restorableNativeDocument(native),nextModel={viewport:clone(data.viewport),workspace:data.workspace,camera3d:clone(data.camera3d)};
+    const active=data.layouts.find(layout=>layout.id===data.activeLayoutId)?.viewports.find(view=>view.id===data.activeViewportId);
+    if(active){data.workspace=active.workspace;data.camera3d=clone(active.camera3d);}else if(data.activeSpace==='paper')data.workspace='2d';
+    const ids=new Set(allocatedIds),layouts=new Set(allocatedLayoutIds),sets=new Set(allocatedSheetSetIds),viewports=new Set(allocatedViewportIds),order=new Map(objectOrder);let nextOrder=nextObjectOrder;
+    data.entities.forEach(entity=>ids.add(entity.id));data.layouts.forEach(layout=>{layouts.add(layout.id);layout.viewports.forEach(view=>viewports.add(view.id));});
+    data.sheetSets.forEach(set=>{sets.add(set.id);set.entries.forEach(entry=>layouts.add(entry.layoutId));});
+    const objects=[...data.entities,...data.layouts.flatMap(layout=>layout.viewports.map(view=>viewportAsObject(view,layout.id,{entityIds:ids,settings:data.settings})))];
+    for(const object of objects)if(!order.has(object.id))order.set(object.id,nextOrder++);
+    const nextCustody=native.format==='Linecraft/3'?{native:clone(native),text:JSON.stringify(native,null,2)}:null;
+    const fields={...data,selectionIds:[],lastPoint:{x:0,y:0},revision:state.revision+1,message};
+    const handover=!!(custodyAuthority||nextCustody),root=handover?Object.assign(copyCustodyData(state,true),fields):null;
+    const exposure=root?(nextCustody?custodyFacade(root):root):null;
+    return {fields,root,exposure,custody:nextCustody,handover,modelView:nextModel,ids,layouts,sets,viewports,order,nextOrder,scopes:new Map(),undo:nextUndo,redo:nextRedo,epoch:{},response:{ok:true,message,changed:true}};
+  };
+  const publishDocument=plan=>{
+    if(plan.handover){state=plan.root;exposedState=plan.exposure;editor.state=exposedState;}else Object.assign(state,plan.fields);
+    custodyAuthority=plan.custody;modelView=plan.modelView;
+    allocatedIds=plan.ids;allocatedLayoutIds=plan.layouts;allocatedSheetSetIds=plan.sets;allocatedViewportIds=plan.viewports;
+    objectOrder=plan.order;nextObjectOrder=plan.nextOrder;entityScopes=plan.scopes;undoStack=plan.undo;redoStack=plan.redo;mutationEpoch=plan.epoch;stagedReplacement=null;
+    editorLayoutReservations.set(editor,allocatedLayoutIds);editorSheetSetReservations.set(editor,allocatedSheetSetIds);
+    return plan.response;
+  };
+  const restoreReplacementEntry=direction=>{
+    const epoch=mutationEpoch,generation=documentGeneration.value,anchors=privateAnchors();
+    const stable=()=>epoch===mutationEpoch&&generation===documentGeneration.value&&privateAnchors().every((value,i)=>value===anchors[i]);
+    try{
+      if(!publicationReady())return custodyRefusal('DXF_CUSTODY_INVALID');
+      copyCustodyData(state,true);
+      if(!stable())return custodyRefusal('DXF_CUSTODY_INVALID');
+      const entry=(direction==='undo'?undoStack:redoStack).at(-1),native=copyCustodyData(entry[direction==='undo'?'before':'after']);
+      const nextUndo=direction==='undo'?undoStack.slice(0,-1):[...undoStack,entry],nextRedo=direction==='undo'?[...redoStack,entry]:redoStack.slice(0,-1);
+      const plan=stagePublication(native,nextUndo,nextRedo,direction==='undo'?'Undo completed.':'Redo completed.');
+      if(!publicationReady(plan.handover)||!stable())return custodyRefusal('DXF_CUSTODY_INVALID');
+      return publishDocument(plan);
+    }catch{return custodyRefusal('DXF_CUSTODY_INVALID');}
+  };
+  // Root descriptor routing can itself invoke a proxy callback. Capture its boundary
+  // before inspecting the candidate; this is a bounded reflective observation.
+  const captureImportBoundary=()=>{
+    if(ordinaryOperationDepth>1||preparing||committing||replacementsInProgress>1||transactionBefore!==null||pendingCut!==null||transactionIds.length||transformSources.length||extrusionSurfacePlans.length||copyBatches.length||editingSteps.length)return {refusal:'DXF_CUSTODY_BUSY'};
+    try{
+      if(!publicationReady(true))return {refusal:'DXF_CUSTODY_INVALID'};
+      for(const key of ['command','commandPhase']){const d=Object.getOwnPropertyDescriptor(state,key);if(!d||!d.enumerable||!Object.hasOwn(d,'value'))return {refusal:'DXF_CUSTODY_INVALID'};if(d.value!==null)return {refusal:'DXF_CUSTODY_BUSY'};}
+      const generation=documentGeneration.value,anchors=privateAnchors();
+      try{return {generation,anchors,guard:captureDocumentGuard([editor,state,undoStack,redoStack,modelView])};}
+      catch{return {generation,anchors,invalid:true};}
+    }catch{return {invalid:true};}
+  };
+  // Existing-editor import stages complete custody history; reservation remains separate.
+  const importCustodyDocument=(input,boundary)=>{
+    if(boundary?.refusal)return custodyRefusal(boundary.refusal);
+    if(boundary?.invalid)return custodyRefusal('DXF_CUSTODY_INVALID');
+    const generation=boundary?boundary.generation:documentGeneration.value,anchors=boundary?boundary.anchors:privateAnchors();
+    const stable=()=>generation===documentGeneration.value&&privateAnchors().every((value,i)=>value===anchors[i]);
+    try{
+      if(boundary&&(!stable()||!matchesDocumentGuard(boundary.guard)||!stable()))return staleDocumentReservation();
+      if(ordinaryOperationDepth>1||preparing||committing||replacementsInProgress>1||transactionBefore!==null||pendingCut!==null||transactionIds.length||transformSources.length||extrusionSurfacePlans.length||copyBatches.length||editingSteps.length)return custodyRefusal('DXF_CUSTODY_BUSY');
+      if(!publicationReady(true))return custodyRefusal('DXF_CUSTODY_INVALID');
+      for(const key of ['command','commandPhase']){
+        const d=Object.getOwnPropertyDescriptor(state,key);
+        if(!d||!d.enumerable||!Object.hasOwn(d,'value'))return custodyRefusal('DXF_CUSTODY_INVALID');
+        if(d.value!==null)return custodyRefusal('DXF_CUSTODY_BUSY');
+      }
+      const guard=boundary?boundary.guard:captureDocumentGuard([editor,state,undoStack,redoStack,modelView]);
+      if(!stable())return staleDocumentReservation();
+      const current=copyCustodyData(state,true),view=copyCustodyData(current.activeLayoutId?modelView:{viewport:current.viewport,workspace:current.workspace,camera3d:current.camera3d},true);
+      for(const entity of current.entities)if(entityScopes.has(entity.id)){const layoutId=entityScopes.get(entity.id);if(layoutId)entity.layoutId=layoutId;else delete entity.layoutId;}
+      const beforeNative=custodyAuthority?clone(custodyAuthority.native):documentEnvelope(documentSnapshot(current),view,current);
+      const history=copyCustodyData([undoStack,redoStack],true);
+      const copied=copyCustodyData(input);let candidate,text;
+      if(copied?.format==='Linecraft/3'||copied&&Object.hasOwn(copied,'dxfCustody')){
+        try{({native:candidate,text}=validateDXFNativeEnvelope(copied,{maxNativeBytes:custodyLimits.maxNativeBytes}));if(sameNativeData(candidate,copied)){candidate=copied;text=JSON.stringify(candidate,null,2);}}
+        catch(error){if(!stable()||!matchesDocumentGuard(guard))return staleDocumentReservation();return custodyRefusal(error.code==='DXF_CUSTODY_NATIVE_LIMIT'?'DXF_CUSTODY_NATIVE_LIMIT':'DXF_CUSTODY_INVALID');}
+      }else{
+        if(!copied||typeof copied!=='object'||Array.isArray(copied)||Object.keys(copied).some(key=>!custodyNativeFields.has(key)))return custodyRefusal('DXF_CUSTODY_INVALID');
+        const normalized=normalizeDocument(copied);candidate=documentEnvelope(documentSnapshot(normalized),{viewport:normalized.viewport,workspace:normalized.workspace,camera3d:normalized.camera3d},normalized);text=JSON.stringify(candidate,null,2);
+      }
+      if(!stable()||!matchesDocumentGuard(guard)||!stable())return staleDocumentReservation();
+      if(new TextEncoder().encode(text).length>custodyLimits.maxNativeBytes)return custodyRefusal('DXF_CUSTODY_NATIVE_LIMIT');
+      if(history[0].length+history[1].length+1>custodyLimits.maxHistoryEntries)return custodyRefusal('DXF_CUSTODY_HISTORY_LIMIT');
+      let bytes=2*(JSON.stringify(beforeNative).length+JSON.stringify(candidate).length);
+      for(const entries of history)for(const entry of entries){bytes+=2*(JSON.stringify(entry.before).length+JSON.stringify(entry.after).length);if(bytes>custodyLimits.maxHistoryBytes)return custodyRefusal('DXF_CUSTODY_HISTORY_LIMIT');}
+      if(bytes>custodyLimits.maxHistoryBytes)return custodyRefusal('DXF_CUSTODY_HISTORY_LIMIT');
+      restorableNativeDocument(beforeNative);
+      const entry={before:clone(beforeNative),after:clone(candidate),bytes:2*(JSON.stringify(beforeNative).length+JSON.stringify(candidate).length),documentReplacement:true};
+      const plan=stagePublication(candidate,[...undoStack,entry],[],`Loaded ${candidate.entities.length} objects.`);
+      if(!publicationReady(true))return custodyRefusal('DXF_CUSTODY_INVALID');
+      if(!stable()||!matchesDocumentGuard(guard)||!stable())return staleDocumentReservation();
+      return publishDocument(plan);
+    }catch{return custodyRefusal('DXF_CUSTODY_INVALID');}
+  };
+  let preparing=false,committing=false,preparationTicket=null,preparationKind=null;
+  const prepareReplacement=(native,commitAuthority=false)=>{
+      if(committing||commitAuthority&&ordinaryOperationDepth||preparing||preparationTicket||replacementsInProgress||transactionBefore!==null||pendingCut!==null||transactionIds.length||transformSources.length||extrusionSurfacePlans.length||copyBatches.length||editingSteps.length)return custodyRefusal('DXF_CUSTODY_BUSY');
+      if(documentGeneration.value>=Number.MAX_SAFE_INTEGER)return exhaustedDocumentGeneration();
+      preparing=true;const startingEpoch=mutationEpoch,startingGeneration=documentGeneration.value,startingAnchors=privateAnchors();
+      const stable=()=>startingEpoch===mutationEpoch&&startingGeneration===documentGeneration.value&&privateAnchors().every((value,i)=>value===startingAnchors[i]);
+      let initialGuard;
+      try{
+        const alias=Object.getOwnPropertyDescriptor(editor,'state');
+        if(!alias||!alias.enumerable||!Object.hasOwn(alias,'value')||alias.value!==exposedState)return custodyRefusal('DXF_CUSTODY_INVALID');
+        // Read command descriptors without invoking getters, before candidate inspection.
+        for(const key of ['command','commandPhase']){
+          const d=Object.getOwnPropertyDescriptor(state,key);
+          if(!d||!d.enumerable||!Object.hasOwn(d,'value'))return custodyRefusal('DXF_CUSTODY_INVALID');
+          if(d.value!==null)return custodyRefusal('DXF_CUSTODY_BUSY');
+        }
+        if(commitAuthority&&!publicationReady(!!custodyAuthority))return custodyRefusal('DXF_CUSTODY_INVALID');
+        if(commitAuthority){initialGuard=captureDocumentGuard([editor,state,undoStack,redoStack,modelView]);if(!stable()||!matchesDocumentGuard(initialGuard)||!stable())return custodyRefusal('DXF_CUSTODY_INVALID');}
+        const input=copyCustodyData(typeof native==='string'?JSON.parse(native):native);
+        if(commitAuthority&&(!stable()||!matchesDocumentGuard(initialGuard)||!stable()))return custodyRefusal('DXF_CUSTODY_INVALID');
+        if(!input||typeof input!=='object'||Array.isArray(input))return custodyRefusal('DXF_CUSTODY_INVALID');
+        let candidate,text;
+        if(Object.hasOwn(input,'format')&&input.format==='Linecraft/3'){
+          // Both routes validate complete native custody; only reserve stages publication.
+          try{({native:candidate,text}=validateDXFNativeEnvelope(input,{maxNativeBytes:custodyLimits.maxNativeBytes}));if(commitAuthority&&sameNativeData(candidate,input)){candidate=input;text=JSON.stringify(candidate,null,2);}}
+          catch(error){const code=Object.getOwnPropertyDescriptor(error,'code');return custodyRefusal(code&&Object.hasOwn(code,'value')&&code.value==='DXF_CUSTODY_NATIVE_LIMIT'?'DXF_CUSTODY_NATIVE_LIMIT':'DXF_CUSTODY_INVALID');}
+        }else{
+          if(Object.keys(input).some(key=>!custodyNativeFields.has(key)))return custodyRefusal('DXF_CUSTODY_INVALID');
+          const normalized=normalizeDocument(input);
+          candidate=documentEnvelope(documentSnapshot(normalized),{viewport:normalized.viewport,workspace:normalized.workspace,camera3d:normalized.camera3d},normalized);text=JSON.stringify(candidate,null,2);
+        }
+        if(new TextEncoder().encode(text).length>custodyLimits.maxNativeBytes)return custodyRefusal('DXF_CUSTODY_NATIVE_LIMIT');
+        const current=copyCustodyData(state,true),view=copyCustodyData(current.activeLayoutId?modelView:{viewport:current.viewport,workspace:current.workspace,camera3d:current.camera3d},true);
+        for(const entity of current.entities)if(entityScopes.has(entity.id)){const layoutId=entityScopes.get(entity.id);if(layoutId)entity.layoutId=layoutId;else delete entity.layoutId;}
+        const history=copyCustodyData([undoStack,redoStack],true);
+        if(history[0].length+history[1].length+1>custodyLimits.maxHistoryEntries)return custodyRefusal('DXF_CUSTODY_HISTORY_LIMIT');
+        if(commitAuthority&&(!stable()||!matchesDocumentGuard(initialGuard)||!stable()))return custodyRefusal('DXF_CUSTODY_INVALID');
+        const beforeNative=custodyAuthority?clone(custodyAuthority.native):documentEnvelope(documentSnapshot(current),view,current);
+        let bytes=2*(JSON.stringify(beforeNative).length+JSON.stringify(candidate).length);
+        for(const entries of history)for(const entry of entries){bytes+=2*(JSON.stringify(entry.before).length+JSON.stringify(entry.after).length);if(bytes>custodyLimits.maxHistoryBytes)return custodyRefusal('DXF_CUSTODY_HISTORY_LIMIT');}
+        if(bytes>custodyLimits.maxHistoryBytes)return custodyRefusal('DXF_CUSTODY_HISTORY_LIMIT');
+        if(commitAuthority){
+          restorableNativeDocument(beforeNative);
+          const entry={before:clone(beforeNative),after:clone(candidate),bytes:2*(JSON.stringify(beforeNative).length+JSON.stringify(candidate).length),documentReplacement:true};
+          const plan=stagePublication(candidate,[...undoStack,entry],[],'Prepared document replacement committed.');
+          if(!stable()||!matchesDocumentGuard(initialGuard)||!publicationReady(plan.handover)||!stable())return custodyRefusal('DXF_CUSTODY_INVALID');
+          stagedReplacement={plan,guard:initialGuard,anchors:startingAnchors,epoch:startingEpoch,generation:startingGeneration};
+        }
+        preparationKind=commitAuthority?'commit':'release';preparationTicket=Object.freeze({});return {ok:true,changed:false,reservation:preparationTicket,text};
+      }catch{return custodyRefusal('DXF_CUSTODY_INVALID');}
+      finally{preparing=false;}
+  };
+  editorDocumentPreparations.set(editor,{
+    prepare:native=>prepareReplacement(native),
+    reserve:native=>prepareReplacement(native,true),
+    commit(reservation){
+      if(!preparationTicket||reservation!==preparationTicket||preparationKind!=='commit')return custodyRefusal('DXF_CUSTODY_INVALID');
+      const saved=stagedReplacement;preparationTicket=null;preparationKind=null;stagedReplacement=null;
+      const stable=()=>saved&&saved.epoch===mutationEpoch&&saved.generation===documentGeneration.value&&privateAnchors().every((value,i)=>value===saved.anchors[i]);
+      try{
+        if(ordinaryOperationDepth||preparing||committing||replacementsInProgress||!stable())return staleDocumentReservation();
+        committing=true;
+        if(!matchesDocumentGuard(saved.guard)||!publicationReady(saved.plan.handover)||!stable())return staleDocumentReservation();
+        return replaceDocument(()=>publishDocument(saved.plan));
+      }catch{return staleDocumentReservation();}
+      finally{committing=false;}
+    },
+    release(reservation){
+      if(!preparationTicket||reservation!==preparationTicket)return custodyRefusal('DXF_CUSTODY_INVALID');
+      preparationTicket=null;preparationKind=null;stagedReplacement=null;return {ok:true,changed:false};
+    }
+  });
+  const custodyUnsafeMethods=new Set(["setTrimProjectionView","trimPick","trimFence","applyRevision","applyArchitecture","addRoomSection","detachArchitectureSelection","execute","submitPoint","setStretchWindow","submitObject","submitText","updateDrawingSettings","updateDraftingSettings","updateTextStyle","updateDimensionStyle","setTextProperties","setDimensionProperties","setLeaderProperties","setImageProperties","updateRasterSettings","updateImageResource","setAdvancedProperties","getDXFImageAssets","setClipboard","copySelection","cutSelection","finishClipboardCut","deleteSelected","moveGrip","setCircleRadius","setSelectionProperties","addLayer","updateLayer","renameLayer","deleteLayer","setCurrentLayer","createSheetSet","updateSheetSet","deleteSheetSet","addLayout","updateLayout","deleteLayout","addViewport","updateViewport","deleteViewport","freezeViewportLayer","submitFace","setUCS","setUCSFromFace","moveMeshVertices","exportDXF"]);
+  const custodyReadMethods=new Set(["getTrimState","getScriptingLayerCapabilities","getScriptingLayoutCapabilities","getScriptingViewportCapabilities","getScriptingSheetSetCapabilities","getScriptingAnnotationStyleCapabilities","getArchitectureOwner","getArchitectureReport","getClipboard","getActiveEntities","getActiveObjects","getPaperObjects","getSelectionObjects","getModelEntities","getPaperEntities","getActiveViewport","getDrawingSettings","listSheetSets","inspectSheetSet","resolveSheetSet","getConstructionPlane","getModelView","serialize","getExportWarnings"]);
+  const retainedCustody=()=>[...undoStack,...redoStack].some(entry=>entry.documentReplacement&&(entry.before.format==='Linecraft/3'||entry.after.format==='Linecraft/3'));
+  // Guard original entries before exposure, including retained method references.
+  for(const name of Reflect.ownKeys(editor)){
+    const descriptor=Object.getOwnPropertyDescriptor(editor,name);
+    if(typeof descriptor.value==='function'){
+      const original=descriptor.value;
+      const wrapped={[name](...args){
+        if(custodyAuthority&&(custodyUnsafeMethods.has(name)||state.activeViewportId&&['setWorkspace','set3DView','fitView'].includes(name))||!custodyAuthority&&(name==='updateDraftingSettings'||name==='updateViewport'&&state.command)&&retainedCustody()){
+          if(name==='exportDXF'||name==='getDXFImageAssets'){const error=new Error(custodyReadOnly().message);error.name='DXFCustodyError';error.code='DXF_CUSTODY_READ_ONLY';throw error;}
+          return custodyReadOnly();
+        }
+        if(custodyAuthority&&['previewCommand','previewScalar','previewObject'].includes(name))return [];
+        ordinaryOperationDepth++;if(documentMutationMethods.has(name))invalidateReplacement();
+        try{const response=original.apply(this,args);return custodyAuthority&&custodyReadMethods.has(name)?detached(response):response;}finally{ordinaryOperationDepth--;}
+      }}[name];
+      Object.defineProperties(wrapped,{name:Object.getOwnPropertyDescriptor(original,'name'),length:Object.getOwnPropertyDescriptor(original,'length')});
+      Object.defineProperty(editor,name,{...descriptor,value:wrapped});
+    }else if(descriptor.get){
+      const original=descriptor.get;
+      const wrapped={[name](){ordinaryOperationDepth++;try{return original.call(this);}finally{ordinaryOperationDepth--;}}}[name];
+      Object.defineProperties(wrapped,{name:Object.getOwnPropertyDescriptor(original,'name'),length:Object.getOwnPropertyDescriptor(original,'length')});
+      Object.defineProperty(editor,name,{...descriptor,get:wrapped});
+    }
+  }
+  editorDocumentGenerations.set(editor,documentGeneration);
   editorLayoutReservations.set(editor,allocatedLayoutIds);
   editorSheetSetReservations.set(editor,allocatedSheetSetIds);
   return editor;

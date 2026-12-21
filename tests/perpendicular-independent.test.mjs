@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {perpendicularSnapCandidates as candidates} from '../object-snaps.mjs';
+import {perpendicularSnapCandidates as candidates,nearestSnapCandidate} from '../object-snaps.mjs';
 const close=(actual,expected,tolerance=1e-11)=>assert.ok(Math.abs(actual-expected)<=tolerance*Math.max(1,Math.abs(expected)),`${actual} != ${expected}`);
 const point=(actual,expected)=>{for(const axis of['x','y','z'])close(actual[axis]??0,expected[axis]??0);};
 const normal=(anchor,foot,tangent)=>{const delta={x:anchor.x-foot.x,y:anchor.y-foot.y,z:(anchor.z??0)-(foot.z??0)};close(delta.x*tangent.x+delta.y*tangent.y+delta.z*(tangent.z??0),0);};
@@ -61,4 +61,31 @@ test('Small and large finite line coordinates retain dimensional accuracy',()=>{
 });
 test('Candidate calculation neither mutates source nor invents editor state',()=>{
   const entity={type:'ARC',id:'retained-id',center:{x:0,y:0},radius:5,startAngle:0,sweepAngle:180,layer:'unchanged'},anchor={x:9,y:12};const before=JSON.stringify({entity,anchor});Object.freeze(entity.center);Object.freeze(entity);Object.freeze(anchor);const hits=candidates(entity,anchor);assert.equal(JSON.stringify({entity,anchor}),before);assert.equal(hits.length,1);assert.notEqual(hits[0].point,entity.center);
+});
+
+test('a radial anchor at a planar arc endpoint survives angle conversion without extending the arc',()=>{
+  for(const radius of [1,7,11]){
+    const angle=Math.PI/6,expected={x:radius*Math.cos(angle),y:radius*Math.sin(angle)};
+    for(const [startAngle,sweepAngle] of [[30,45],[390,45],[75,-45]]){
+      const arc={type:'ARC',center:{x:0,y:0},radius,startAngle,sweepAngle};
+      for(const sign of [1,-1]){
+        const base={x:sign*2*expected.x,y:sign*2*expected.y};
+        const hits=candidates(arc,base);
+        assert.equal(hits.length,1);
+        point(hits[0].point,expected);
+        normal(base,hits[0].point,{x:-expected.y,y:expected.x});
+      }
+    }
+  }
+  const short={type:'ARC',center:{x:0,y:0},radius:1e12,startAngle:0,sweepAngle:90-5e-12};
+  assert.deepEqual(candidates(short,{x:.001,y:2e12}),[]);
+});
+
+test('malformed arc angles cannot qualify through the endpoint fallback',()=>{
+  const anchor={x:2,y:0};
+  for(const [startAngle,sweepAngle] of [[0,0],[0,361],[0,-370],[0,NaN],[Infinity,30]]){
+    const arc={type:'ARC',center:{x:0,y:0},radius:1,startAngle,sweepAngle};
+    assert.deepEqual(candidates(arc,anchor),[]);
+    assert.equal(nearestSnapCandidate(arc,anchor),null);
+  }
 });

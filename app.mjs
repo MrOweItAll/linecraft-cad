@@ -1,3 +1,6 @@
+import {installParentTextDispatch} from './parent-text-dispatch.mjs';
+import {createLayerNameField,createAnnotationField,createReferenceSearchField,createLayoutNameField,createViewportScaleField,createTextStyleNameField,createDimStyleNameField,createDimPrefixField,createDimSuffixField,createDimTickWidthField,createDimArrowSizeField,createDimGapField,createDimExtensionOffsetField,createDimExtensionOvershootField,createDimScaleField,createDimPrecisionField,createDimTextHeightField,createTextStyleHeightField,createTextStyleRotationField,createTextStyleWidthField,createGridSpacingField,createLinearPrecisionField,createAngularPrecisionField,createStructuralLabelField,createStructuralAreaField,createAssignmentAreaField,createAssignmentLabelField,createDeadLoadLabelField,createDeadLoadPsfField,createBoundaryXField,createBoundaryYField,createArchWallThicknessField,createArchWallBaseField,createArchWallBearingField,createArchWallStartXField,createArchWallStartYField,createArchWallEndXField,createArchWallEndYField,createArchNodeXField,createArchNodeYField,createArchOpeningStationField,createArchOpeningWidthField,createArchOpeningSillField,createArchOpeningHeadField,createArchSpanValueField,createArchRoomLabelField,createArchRoomCeilingField,createArchRoomTargetField,createArchRoofMinXField} from './layer-name-field.mjs';
+import {createCommandField} from './command-field.mjs';
 import * as geometry from './core.mjs';
 import {createScriptingAPI} from './linecraft-scripting.mjs';
 import * as view3d from './3d-view.mjs';
@@ -14,23 +17,41 @@ import {listStructuralRoofRegions,createStructuralRoofExport,validateStructuralR
 import {createStructuralRoofAssignmentExport,validateStructuralRoofAssignmentExport,validateStructuralRoofAssignmentResult} from './architecture/structural-assignments.mjs';
 import {createStructuralRoofBoundaryExport,validateStructuralRoofBoundaryExport,validateStructuralRoofBoundaryResult,inspectStructuralTributaryBoundaries,getStructuralTributaryFaceMaximum} from './architecture/structural-boundaries.mjs';
 import {previewRoofGroup,createArchitectureAlternativeSearch,architectureInputHash,buildArchitectureAlternativeReport} from './architecture/editor-adapter.mjs';
-const {createEditor,worldToScreen,screenToWorld,zoomAt,pan,zoomExtents,hitTest,entitiesInBox,findSnap}=geometry;
+const {getEditorDocumentGeneration,reserveEditorDocumentReplacement,commitEditorDocumentReplacement,releaseEditorDocumentReplacement,createEditor,worldToScreen,screenToWorld,zoomAt,pan,zoomExtents,hitTest,entitiesInBox,findSnap}=geometry;
 
-const $ = id => document.getElementById(id);
+let isolatedCommandField=null;
+const $ = id => id==='command-suggestions'&&isolatedCommandField?isolatedCommandField.suggestions:document.getElementById(id);
 const canvas = $('drawing-canvas');
 const ctx = canvas.getContext('2d');
-const input = $('command-input');
+let input = $('command-input');
 let editor = createEditor();
+const pickAddStorageKey='linecraft.pickadd';
+try{const stored=localStorage.getItem(pickAddStorageKey);if(stored!==null)geometry.setPickAdd(stored);}catch{}
+function persistPickAdd(){try{localStorage.setItem(pickAddStorageKey,String(geometry.getPickAdd()));}catch{}}
 let width = 1, height = 1, dpr = 1;
 let pointer = null, rawPointer = null, snap = null, drag = null, acquiredGrip=null;
 let ordinaryGripStage=null,ordinaryGripConsumedUp=null;
 let gridEnabled = true, snapEnabled = true, orthoEnabled = false, panTool = false;
 let documentName = 'Untitled drawing';
 const desktop = window.linecraftDesktop || null;
+if(desktop?.adoptDocument){
+  const original=input;original.disabled=true;
+  try{
+    isolatedCommandField=await createCommandField({host:$('command-input-host'),onAction:action=>runAction(action),
+      onKey:event=>{trimKeyDown(event);commandInputKeyDown(event);if(!event.defaultPrevented)globalKeyDown(event);},onKeyUp:trimKeyUp,onPointerMove:trackCompletionPointer,onDismissSuggestions:hideCompletion});
+    input=isolatedCommandField.element;original.remove();document.getElementById('command-suggestions').remove();
+  }catch{original.placeholder='Command editor unavailable — reopen this drawing window.';$('command-field-status').textContent='The command editor could not load. Keep the drawing open; command text editing is unavailable.';}
+}
+
 const developmentMode = Boolean(desktop&&window.linecraftDevelopment===true);
-let savedFingerprint = null, documentActionBusy = false, pendingDevelopmentReload = false, closingApplication = false;
+let savedFingerprint = null, documentActionBusy = false, documentActionLease = null, pendingDevelopmentReload = false, closingApplication = false;
+// Dormant until a binding-aware acquisition/output bridge is attached.
+let documentBinding=null,documentTransportBinding=null,documentBindingAcceptedEditor=null,documentBindingAcceptedGeneration=null,documentBindingAcceptedText=null;
+let documentBindingEpoch=0,documentBindingSequence=0,documentBindingPromise=null,documentBindingFailure=null,documentBindingPending=false,documentAdoptionPending=false;
+let documentBootstrapReady=!(desktop&&typeof desktop.adoptDocument==='function'),documentBootstrapPromise=null,documentBootstrapOperation=null,documentBootstrapFailure=null;
+let clipboardReadPending=0,scriptingPending=0;
 const fileOpenState={ready:false,status:'idle',pending:null,deferredReason:null,lastResult:null};
-let fileOpenTimer=null,fileOpenChecking=false,fileOpenNotified=false,fileOpenDeferredId=null;
+let fileOpenTimer=null,fileOpenChecking=false,fileOpenNotified=false,fileOpenDeferredId=null,fileOpenOperation=null;
 let importedAwaitingSave=false;
 let commandRecall = [], recallIndex = 0;
 let lastMiddleClick = null;
@@ -63,99 +84,104 @@ let architectureAlternativeDefaults='';
 let structuralBridge={editor:null,snapshot:null,catalog:null,exportRecord:null,result:null,status:'idle',message:'',busy:false,focus:null,assignments:[],assignmentOwner:null,assignmentPreview:null,nextAssignmentId:1,loadedSelection:null,assignmentProtocol:2,boundaryInspection:null};
 let structuralBoundaryDraft=null;
 const commandCatalog=[
-  {name:'STRUCTURALBRIDGE',aliases:[],group:'Architecture',icon:'box',summary:'Export a selected roof region for an optional external roof-live comparison.',options:'Accepted roof group/component/face · Explicit member tributary area in SF · Native JSON export · Import a matching external result',limits:'Read-only exchange. Each face retains its own pitch; the same explicitly entered member area is compared at every selected pitch. No member sizing, capacity, load-path allocation or code-compliance approval.',example:'STRUCTURALBRIDGE → choose accepted roof faces → enter member tributary SF → Export request'},
-  {name:'ARCHITECTURE',aliases:[],group:'Architecture',icon:'box',summary:'Edit semantic walls, rooms, hip/gable roofs and bounded ceiling-space alternatives.',options:'Walls & openings · Rooms · Roof · Space study · Alternatives · Report & status',limits:'Bounded orthogonal HIP/GABLE roofs without enclosed holes. Unsupported delayed-height contacts and consumed supports are rejected. Declared clearance envelopes do not certify engineered framing.',example:'ARCHITECTURE → Walls & openings'},
-  {name:'WALL',aliases:[],group:'Architecture',icon:'line',summary:'Add an architectural wall with exact local coordinates.',options:'Building-local start/end XY · Thickness · Center/left/right reference · Base and bearing elevations · Support role',limits:'Opens the Architecture wall tool. Uses existing drawing length input. Structural bearing is a user declaration, not engineering approval.',example:'WALL → Start 0,0 → End 20\',0 → Add straight wall'},
-  {name:'WALLFROM',aliases:[],group:'Architecture',icon:'polyline',summary:'Create architectural walls from a confirmed vector path.',options:'Select one horizontal model LINE, polyline or rectangle · Choose reference face and thickness',limits:'Captures the selected geometry as semantic source and retains the original drafting path. Later drafting-path edits do not edit the walls. Unsupported geometry is rejected rather than approximated.',example:'Select a closed PLINE → WALLFROM → Convert selected path to walls'},
-  {name:'WALLHEIGHT',aliases:[],group:'Architecture',icon:'line',summary:'Edit an architectural wall bearing/top elevation.',options:'Select existing wall in Architecture · Base and bearing/top elevations · Support role',limits:'Room ceiling elevation remains a separate control. Linked roof support conflicts and unsupported height contacts reject the source edit.',example:'WALLHEIGHT → choose wall → edit bearing elevation → Apply'},
-  {name:'ROOM',aliases:[],group:'Architecture',icon:'rectangle',summary:'Recognize wall-enclosed rooms and store ceiling intent.',options:'Recognize rooms · Label · Current/target ceiling elevation',limits:'Ceiling intent is separate from bearing. Use ROOFSPACE for a mathematical fixed-roof study with optional thickness and reservation envelopes.',example:'ROOM → Recognize rooms → choose room → Apply room intent'},
-  {name:'ROOFSPACE',aliases:[],group:'Architecture',icon:'measure',summary:'Calculate usable finished ceiling space beneath a fixed roof.',options:'Room · Zero thickness by default · Optional roof and ceiling thickness · Reservation boxes · Headroom · Flat ceiling or rectangular tray proposal',limits:'One flat ceiling or one rectangular tray under a single validated roof. Roof geometry remains fixed. Thickness offsets can be added anytime.',example:'ROOFSPACE → choose room → save study intent'},
-  {name:'ROOFOPTIMIZE',aliases:[],group:'Architecture',icon:'measure',summary:'Compare a bounded grid of ceiling and optional roof alternatives.',options:'Fixed roof by default · Explicit co-design · Unit-aware ceiling elevations and tray insets · Permitted pitches and uniform bearing offsets · Bounded search · Review one row before Apply',limits:'Partial physical quantity comparison and capped target-space benefit. No global optimum, complete cost, framing verification or supplier approval is claimed. Incomplete searches cannot be applied.',example:'ROOFOPTIMIZE → choose a room and roof → Search → inspect a row → confirm review → Apply'},
-  {name:'ROOFSECTION',aliases:[],group:'Architecture',icon:'measure',summary:'Add a dimensioned snapshot section through a fixed-roof room study.',options:'Space study · Along building X/Y · Crossing coordinate · Model-space drawing origin',limits:'Ordinary geometry and measured labels are a snapshot, not an associative structural detail. Requires a supported clearance study.',example:'ROOFSECTION → section axis and crossing coordinate → Add section to model space'},
-  {name:'ROOF',aliases:[],group:'Architecture',icon:'box',summary:'Generate a HIP or GABLE roof from an orthogonal footprint and declared bearing elevations.',options:'Selected closed path or wall perimeter · 23 group-default pitches · Per-edge pitch overrides · Eave/rake overhang · Explicit terminal gable ends · Per-edge bearing overrides',limits:'One simple orthogonal coverage loop. Pitch, bearing and gable drafts require confirmation. Mixed pitches are bounded to supported rectangular roofs. Unsupported height contacts and consumed supports reject the edit; framing remains unverified.',example:'ROOF → inspect bearing edges → enter and confirm elevations → confirm gable ends → Apply'},
-  {name:'ROOFGABLE',aliases:[],group:'Architecture',icon:'box',summary:'Assign and confirm terminal gable ends on an orthogonal roof.',options:'HIP/GABLE selector · Explicit/All gable policy · Geometric edge keys · Bounded assignment suggestions',limits:'Unsupported or unresolved assignments produce diagnostics. Vertical gable closures are separate zero-thickness surfaces.',example:'ROOFGABLE → choose roof → inspect ends → confirm selected gable ends'},
-  {name:'ROOFPITCH',aliases:[],group:'Architecture',icon:'box',summary:'Set group-default and per-edge roof pitches in half-rise increments.',options:'1:12 through 12:12 in 0.5-rise increments · Inspect named coordinate edges · Enable overrides such as rear 6:12 and front 8:12',limits:'Mixed pitches are bounded to supported rectangular HIP/GABLE roofs. Confirm pitch, bearing and gable drafts before Apply; accepted source and generated geometry change as one Undo group.',example:'ROOFPITCH → choose 4.5:12 → Apply roof parameters'},
-  {name:'ROOFUPDATE',aliases:[],group:'Architecture',icon:'box',summary:'Regenerate architectural geometry from accepted source.',options:'Current walls, rooms and roof groups',limits:'Validation diagnostics remain visible; unsuccessful geometry is not reported current.',example:'ROOFUPDATE'},
-  {name:'ROOFREPORT',aliases:[],group:'Architecture',icon:'measure',summary:'Inspect architectural quantities, status and assumptions.',options:'Source revision · Accepted alternative ID · Geometry/drainage status · Quantities and unverified framing',limits:'No complete material cost, supplier approval or ceiling-space certification. Truss design/manufacturing complexity surcharge is zero.',example:'ROOFREPORT'},
-  {name:'ROOFDETACH',aliases:[],group:'Architecture',icon:'copy',summary:'Copy selected generated architecture to ordinary editable geometry.',options:'Select generated walls, room boundaries or roof surfaces · ROOFDETACH · Undo restores the previous drawing',limits:'The copies lose architectural association. The original architectural source and its generated geometry remain authoritative; copied geometry is outside architectural quantity reports.',example:'Select a generated roof → ROOFDETACH'},
-  {name:'LINE',aliases:['L'],group:'Draw',icon:'line',summary:'Draw connected individual line segments.',options:'Successive points or direct lengths after the first point · Undo (U) · Close (C) · Enter to finish',limits:'Straight planar or spatial paths on the active UCS plane. A direct length follows the eligible pointer direction; without one it follows the previous segment or the UCS X axis.',example:'L → 0,0 → @100,0 → @0,60 → Enter'},
-  {name:'PLINE',aliases:['PL'],group:'Draw',icon:'polyline',summary:'Draw one polyline with straight segments.',options:'Successive vertices or direct lengths after the first point · Undo (U) · Close (C) · Enter to finish',limits:'Arc segments, width and bulges are unavailable. Direct lengths use the pointer direction, previous segment, or +X.',example:'PL → 0,0 → 80,0 → 80,40 → C'},
-  {name:'ARC',aliases:['A'],group:'Draw',icon:'arc',summary:'Draw a circular arc through three points.',options:'Start point · Point on the arc · End point',limits:'Three-point construction only. Center, angle, direction, length and tangent construction modes are unavailable.',example:'A → 0,0 → 50,50 → 100,0'},
-  {name:'RECTANG',aliases:['REC'],group:'Draw',icon:'rectangle',summary:'Draw a rectangle from opposite corners.',options:'Two opposite corners',limits:'Opposite corners define a rectangle in the active UCS plane. Non-world planes are stored as exact spatial paths. Chamfer, fillet and thickness construction options are unavailable.',example:'REC → 0,0 → 100,60'},
-  {name:'CIRCLE',aliases:['C'],group:'Draw',icon:'circle',summary:'Draw a circle from a center and size.',options:'Center + radius · Diameter (D)',limits:'2P, 3P and tangent constructions are unavailable.',example:'C → 50,30 → D → 20'},
+  {name:'STRUCTURALBRIDGE',aliases:geometry.commandAliasesFor('STRUCTURALBRIDGE'),group:'Architecture',icon:'box',summary:'Export a selected roof region for an optional external roof-live comparison.',options:'Accepted roof group/component/face · Explicit member tributary area in SF · Native JSON export · Import a matching external result',limits:'Read-only exchange. Each face retains its own pitch; the same explicitly entered member area is compared at every selected pitch. No member sizing, capacity, load-path allocation or code-compliance approval.',example:'STRUCTURALBRIDGE → choose accepted roof faces → enter member tributary SF → Export request'},
+  {name:'ARCHITECTURE',aliases:geometry.commandAliasesFor('ARCHITECTURE'),group:'Architecture',icon:'box',summary:'Edit semantic walls, rooms, hip/gable roofs and bounded ceiling-space alternatives.',options:'Walls & openings · Rooms · Roof · Space study · Alternatives · Report & status',limits:'Bounded orthogonal HIP/GABLE roofs without enclosed holes. Unsupported delayed-height contacts and consumed supports are rejected. Declared clearance envelopes do not certify engineered framing.',example:'ARCHITECTURE → Walls & openings'},
+  {name:'WALL',aliases:geometry.commandAliasesFor('WALL'),group:'Architecture',icon:'line',summary:'Add an architectural wall with exact local coordinates.',options:'Building-local start/end XY · Thickness · Center/left/right reference · Base and bearing elevations · Support role',limits:'Opens the Architecture wall tool. Uses existing drawing length input. Structural bearing is a user declaration, not engineering approval.',example:'WALL → Start 0,0 → End 20\',0 → Add straight wall'},
+  {name:'WALLFROM',aliases:geometry.commandAliasesFor('WALLFROM'),group:'Architecture',icon:'polyline',summary:'Create architectural walls from a confirmed vector path.',options:'Select one horizontal model LINE, polyline or rectangle · Choose reference face and thickness',limits:'Captures the selected geometry as semantic source and retains the original drafting path. Later drafting-path edits do not edit the walls. Unsupported geometry is rejected rather than approximated.',example:'Select a closed PLINE → WALLFROM → Convert selected path to walls'},
+  {name:'WALLHEIGHT',aliases:geometry.commandAliasesFor('WALLHEIGHT'),group:'Architecture',icon:'line',summary:'Edit an architectural wall bearing/top elevation.',options:'Select existing wall in Architecture · Base and bearing/top elevations · Support role',limits:'Room ceiling elevation remains a separate control. Linked roof support conflicts and unsupported height contacts reject the source edit.',example:'WALLHEIGHT → choose wall → edit bearing elevation → Apply'},
+  {name:'ROOM',aliases:geometry.commandAliasesFor('ROOM'),group:'Architecture',icon:'rectangle',summary:'Recognize wall-enclosed rooms and store ceiling intent.',options:'Recognize rooms · Label · Current/target ceiling elevation',limits:'Ceiling intent is separate from bearing. Use ROOFSPACE for a mathematical fixed-roof study with optional thickness and reservation envelopes.',example:'ROOM → Recognize rooms → choose room → Apply room intent'},
+  {name:'ROOFSPACE',aliases:geometry.commandAliasesFor('ROOFSPACE'),group:'Architecture',icon:'measure',summary:'Calculate usable finished ceiling space beneath a fixed roof.',options:'Room · Zero thickness by default · Optional roof and ceiling thickness · Reservation boxes · Headroom · Flat ceiling or rectangular tray proposal',limits:'One flat ceiling or one rectangular tray under a single validated roof. Roof geometry remains fixed. Thickness offsets can be added anytime.',example:'ROOFSPACE → choose room → save study intent'},
+  {name:'ROOFOPTIMIZE',aliases:geometry.commandAliasesFor('ROOFOPTIMIZE'),group:'Architecture',icon:'measure',summary:'Compare a bounded grid of ceiling and optional roof alternatives.',options:'Fixed roof by default · Explicit co-design · Unit-aware ceiling elevations and tray insets · Permitted pitches and uniform bearing offsets · Bounded search · Review one row before Apply',limits:'Partial physical quantity comparison and capped target-space benefit. No global optimum, complete cost, framing verification or supplier approval is claimed. Incomplete searches cannot be applied.',example:'ROOFOPTIMIZE → choose a room and roof → Search → inspect a row → confirm review → Apply'},
+  {name:'ROOFSECTION',aliases:geometry.commandAliasesFor('ROOFSECTION'),group:'Architecture',icon:'measure',summary:'Add a dimensioned snapshot section through a fixed-roof room study.',options:'Space study · Along building X/Y · Crossing coordinate · Model-space drawing origin',limits:'Ordinary geometry and measured labels are a snapshot, not an associative structural detail. Requires a supported clearance study.',example:'ROOFSECTION → section axis and crossing coordinate → Add section to model space'},
+  {name:'ROOF',aliases:geometry.commandAliasesFor('ROOF'),group:'Architecture',icon:'box',summary:'Generate a HIP or GABLE roof from an orthogonal footprint and declared bearing elevations.',options:'Selected closed path or wall perimeter · 23 group-default pitches · Per-edge pitch overrides · Eave/rake overhang · Explicit terminal gable ends · Per-edge bearing overrides',limits:'One simple orthogonal coverage loop. Pitch, bearing and gable drafts require confirmation. Mixed pitches are bounded to supported rectangular roofs. Unsupported height contacts and consumed supports reject the edit; framing remains unverified.',example:'ROOF → inspect bearing edges → enter and confirm elevations → confirm gable ends → Apply'},
+  {name:'ROOFGABLE',aliases:geometry.commandAliasesFor('ROOFGABLE'),group:'Architecture',icon:'box',summary:'Assign and confirm terminal gable ends on an orthogonal roof.',options:'HIP/GABLE selector · Explicit/All gable policy · Geometric edge keys · Bounded assignment suggestions',limits:'Unsupported or unresolved assignments produce diagnostics. Vertical gable closures are separate zero-thickness surfaces.',example:'ROOFGABLE → choose roof → inspect ends → confirm selected gable ends'},
+  {name:'ROOFPITCH',aliases:geometry.commandAliasesFor('ROOFPITCH'),group:'Architecture',icon:'box',summary:'Set group-default and per-edge roof pitches in half-rise increments.',options:'1:12 through 12:12 in 0.5-rise increments · Inspect named coordinate edges · Enable overrides such as rear 6:12 and front 8:12',limits:'Mixed pitches are bounded to supported rectangular HIP/GABLE roofs. Confirm pitch, bearing and gable drafts before Apply; accepted source and generated geometry change as one Undo group.',example:'ROOFPITCH → choose 4.5:12 → Apply roof parameters'},
+  {name:'ROOFUPDATE',aliases:geometry.commandAliasesFor('ROOFUPDATE'),group:'Architecture',icon:'box',summary:'Regenerate architectural geometry from accepted source.',options:'Current walls, rooms and roof groups',limits:'Validation diagnostics remain visible; unsuccessful geometry is not reported current.',example:'ROOFUPDATE'},
+  {name:'ROOFREPORT',aliases:geometry.commandAliasesFor('ROOFREPORT'),group:'Architecture',icon:'measure',summary:'Inspect architectural quantities, status and assumptions.',options:'Source revision · Accepted alternative ID · Geometry/drainage status · Quantities and unverified framing',limits:'No complete material cost, supplier approval or ceiling-space certification. Truss design/manufacturing complexity surcharge is zero.',example:'ROOFREPORT'},
+  {name:'ROOFDETACH',aliases:geometry.commandAliasesFor('ROOFDETACH'),group:'Architecture',icon:'copy',summary:'Copy selected generated architecture to ordinary editable geometry.',options:'Select generated walls, room boundaries or roof surfaces · ROOFDETACH · Undo restores the previous drawing',limits:'The copies lose architectural association. The original architectural source and its generated geometry remain authoritative; copied geometry is outside architectural quantity reports.',example:'Select a generated roof → ROOFDETACH'},
+  {name:'LINE',aliases:geometry.commandAliasesFor('LINE'),group:'Draw',icon:'line',summary:'Draw connected individual line segments.',options:'Successive points or direct lengths after the first point · Undo (U) · Close (C) · Enter to finish',limits:'Straight planar or spatial paths on the active UCS plane. A direct length follows the eligible pointer direction; without one it follows the previous segment or the UCS X axis.',example:'L → 0,0 → @100,0 → @0,60 → Enter'},
+  {name:'PLINE',aliases:geometry.commandAliasesFor('PLINE'),group:'Draw',icon:'polyline',summary:'Draw one polyline of straight and arc segments.',options:'Next point or direct distance · Arc (A): endpoint tangent to the last segment, Angle, CEnter, CLose, Direction, Radius, Second pt, Line · Close (C) · Halfwidth (H) / Width (W) · Length (L) · Undo (U) · Enter to finish',limits:'One constant width applies to the whole polyline; tapered segments are unavailable. Arc, Width and Length work on the World XY plane; 3D paths stay straight. OFFSET, TRIM targets, JOIN, EXTRUDE and MVIEW Object need straight polylines; EXPLODE turns arc segments into ARCs.',example:'PL → 0,0 → 100,0 → A → 100,50 → L → 0,50 → C'},
+  {name:'ARC',aliases:geometry.commandAliasesFor('ARC'),group:'Draw',icon:'arc',summary:'Draw a circular arc through three points.',options:'Start point · Point on the arc · End point',limits:'Three-point construction only. Center, angle, direction, length and tangent construction modes are unavailable.',example:'A → 0,0 → 50,50 → 100,0'},
+  {name:'RECTANG',aliases:geometry.commandAliasesFor('RECTANG'),group:'Draw',icon:'rectangle',summary:'Draw a rectangle from opposite corners.',options:'Two opposite corners',limits:'Opposite corners define a rectangle in the active UCS plane. Non-world planes are stored as exact spatial paths. Chamfer, fillet and thickness construction options are unavailable.',example:'REC → 0,0 → 100,60'},
+  {name:'CIRCLE',aliases:geometry.commandAliasesFor('CIRCLE'),group:'Draw',icon:'circle',summary:'Draw a circle from a center and size.',options:'Center + radius · Diameter (D)',limits:'2P, 3P and tangent constructions are unavailable.',example:'C → 50,30 → D → 20'},
   ...[
-    {name:'ELLIPSE',aliases:['EL'],group:'Draw',icon:'ellipse',summary:'Draw a full analytic ellipse from two axes.',options:'Two first-axis endpoints, or Center (C) + first-axis endpoint · Other-axis distance or point',limits:'Full planar ellipse only. Elliptical arcs, isocircles and rotation-based axis construction are unavailable. Either axis may be the longer one.',example:'EL → 0,0 → 40,0 → 10'},
-    {name:'SPLINE',aliases:['SPL'],group:'Draw',icon:'spline',summary:'Construct an open cubic B-spline with control vertices.',options:'4–1024 control vertices · Method: CV · Local Undo (U) · Enter to finish',limits:'Stored degree-three clamped B-spline geometry. Fit-point interpolation, periodic closing, other degrees and rational weights are unavailable; intermediate control vertices need not lie on the curve.',example:'SPL → 0,0 → 0,40 → 40,40 → 40,0 → Enter'},
-    {name:'HATCH',aliases:['H','BH'],group:'Draw',icon:'hatch',summary:'Fill one closed boundary with a solid or parallel-line pattern.',options:'Solid or Parallel · Parallel angle and positive spacing · Pick a closed boundary edge',limits:'One rectangle, closed straight polyline, circle or ellipse; the boundary is captured without association. Islands, multiple loops and native pattern libraries are unavailable. Pattern and aggregate geometry limits prevent excessive fills.',example:'H → Parallel → 45 → 5 → pick a rectangle edge'},
-    {name:'DIMANGULAR',aliases:['DAN'],group:'Annotate',icon:'arc',summary:'Measure an angle between two independently defined rays.',options:'Vertex · First ray point · Second ray point · Placement chooses minor or reflex sector',limits:'Three-point planar angular dimension with drawing style and editable definitions. Source-object association and direct line/arc/circle selection modes are unavailable.',example:'DAN → 0,0 → 40,0 → 0,40 → 20,20'},
-    {name:'BLOCK',aliases:['B'],group:'Blocks',icon:'block',summary:'Define named reusable planar geometry and replace sources with one reference.',options:'Name · Base point · Select source objects · Enter',limits:'Flat 2D definitions saved with the drawing. Sources become an INSERT reference; nested references, 3D blocks, redefinition and external references are unavailable.',example:'B → Panel → 0,0 → select objects → Enter'},
-    {name:'INSERT',aliases:['I'],group:'Blocks',icon:'insert',summary:'Place a reference to a named definition in this drawing.',options:'Existing block name · Insertion point · Positive uniform scale · Rotation',limits:'Internal flat planar blocks only; nonuniform scales, external drawings and attribute prompts are unavailable. Definitions travel with geometry clipboard content.',example:'I → Panel → 100,0 → 2 → 30'},
-    {name:'ARRAYRECT',aliases:['AR'],group:'Modify',icon:'array',summary:'Create a rectangular grid of ordinary copies.',options:'Select sources · Rows · Columns · Signed row and column spacing',limits:'Nonassociative copies, with 1–100 rows/columns, at most 1000 cells and 10000 new objects. Array editing handles, levels and associative array resources are unavailable.',example:'AR → select objects → Enter → 2 → 3 → 20 → 30'},
-    {name:'FILLET',aliases:['F'],group:'Modify',icon:'fillet',summary:'Trim or extend two line sides and connect them with a real circular arc.',options:'Nonnegative radius · Pick first and second LINE near each retained side · Radius (R) may be changed',limits:'Two editable nonparallel LINEs; zero radius creates a sharp meeting corner. Polyline, circle, ellipse, spline and 3D edge filleting are unavailable.',example:'F → 10 → pick first line side → pick second line side'},
-    {name:'CHAMFER',aliases:['CHA'],group:'Modify',icon:'chamfer',summary:'Trim or extend two line sides and add a beveled connector.',options:'Two nonnegative setback distances · Pick each LINE near the side to retain',limits:'Two editable nonparallel LINEs. Angle, polyline and 3D edge modes are unavailable. Setbacks cannot consume the retained line.',example:'CHA → 10 → 20 → pick first line side → pick second line side'},
-    {name:'STRETCH',aliases:['S'],group:'Modify',icon:'stretch',summary:'Move enclosed vertices while keeping outside vertices in place.',options:'Two crossing-window corners · Base point · Destination',limits:'Partial LINE, straight PLINE, RECTANG and SPLINE control vertices stretch; fully enclosed planar objects move whole. A stretched rectangle becomes PLINE. Partial circles, ellipses and block references stay unchanged; partial other types or crossed 3D geometry reject the edit.',example:'S → 30,-5 → 50,25 → 0,0 → @10,5'},
-    {name:'PEDIT',aliases:['PE'],group:'Modify',icon:'pedit',summary:'Convert and edit one straight polyline path.',options:'Select LINE / PLINE / RECTANG · Convert LINE · Open / Close / Join / Reverse / local Undo · Enter to finish',limits:'Straight segments only. Join requires exact connected endpoints; widths, bulges, fit/spline conversion and tolerance joining are unavailable. Rectangle edits convert it to PLINE.',example:'PE → select line → Enter → Yes → Join → select connected paths → Enter → Enter'},
+    {name:'ELLIPSE',aliases:geometry.commandAliasesFor('ELLIPSE'),group:'Draw',icon:'ellipse',summary:'Draw an analytic ellipse or elliptical arc from two axes.',options:'Arc (A) at the first prompt · Axis endpoints or Center (C) · Other-axis distance · Arc start/end Angle or Parameter; endpoint-ray points also accepted',limits:'World XY. Arc angle and parameter input start at the original first construction axis, even when it is the shorter axis. Positive counterclockwise spans below one turn. Rotation, Isocircle and Included Angle are unavailable.',example:'EL → A → C → 0,0 → 10,0 → 5 → 45 → 135'},
+    {name:'SPLINE',aliases:geometry.commandAliasesFor('SPLINE'),group:'Draw',icon:'spline',summary:'Construct an open cubic B-spline with control vertices.',options:'4–1024 control vertices · Method: CV · Local Undo (U) · Enter to finish',limits:'Stored degree-three clamped B-spline geometry. Fit-point interpolation, periodic closing, other degrees and rational weights are unavailable; intermediate control vertices need not lie on the curve.',example:'SPL → 0,0 → 0,40 → 40,40 → 40,0 → Enter'},
+    {name:'HATCH',aliases:geometry.commandAliasesFor('HATCH'),group:'Draw',icon:'hatch',summary:'Fill one closed boundary with a solid or parallel-line pattern.',options:'Solid or Parallel · Parallel angle and positive spacing · Pick a closed boundary edge',limits:'One rectangle, closed straight polyline, circle or ellipse; the boundary is captured without association. Islands, multiple loops and native pattern libraries are unavailable. Pattern and aggregate geometry limits prevent excessive fills.',example:'H → Parallel → 45 → 5 → pick a rectangle edge'},
+    {name:'DIMANGULAR',aliases:geometry.commandAliasesFor('DIMANGULAR'),group:'Annotate',icon:'arc',summary:'Measure an angle between two independently defined rays.',options:'Vertex · First ray point · Second ray point · Placement chooses minor or reflex sector',limits:'Three-point planar angular dimension with drawing style and editable definitions. Source-object association and direct line/arc/circle selection modes are unavailable.',example:'DAN → 0,0 → 40,0 → 0,40 → 20,20'},
+    {name:'BLOCK',aliases:geometry.commandAliasesFor('BLOCK'),group:'Blocks',icon:'block',summary:'Define named reusable planar geometry and replace sources with one reference.',options:'Name · Base point · Select source objects · Enter',limits:'Flat 2D definitions saved with the drawing. Sources become an INSERT reference; nested references, 3D blocks, redefinition and external references are unavailable.',example:'B → Panel → 0,0 → select objects → Enter'},
+    {name:'INSERT',aliases:geometry.commandAliasesFor('INSERT'),group:'Blocks',icon:'insert',summary:'Place a reference to a named definition in this drawing.',options:'Existing block name · Insertion point · Positive uniform scale · Rotation',limits:'Internal flat planar blocks only; nonuniform scales, external drawings and attribute prompts are unavailable. Definitions travel with geometry clipboard content.',example:'I → Panel → 100,0 → 2 → 30'},
+    {name:'ARRAYRECT',aliases:geometry.commandAliasesFor('ARRAYRECT'),group:'Modify',icon:'array',summary:'Create a rectangular grid of ordinary copies.',options:'Select sources · Rows · Columns · Signed row and column spacing',limits:'Nonassociative copies, with 1–100 rows/columns, at most 1000 cells and 10000 new objects. Array editing handles, levels and associative array resources are unavailable.',example:'AR → select objects → Enter → 2 → 3 → 20 → 30'},
+    {name:'FILLET',aliases:geometry.commandAliasesFor('FILLET'),group:'Modify',icon:'fillet',summary:'Trim or extend two line sides and connect them with a real circular arc.',options:'Nonnegative radius · Pick first and second LINE near each retained side · Radius (R) may be changed',limits:'Two editable nonparallel LINEs; zero radius creates a sharp meeting corner. Polyline, circle, ellipse, spline and 3D edge filleting are unavailable.',example:'F → 10 → pick first line side → pick second line side'},
+    {name:'CHAMFER',aliases:geometry.commandAliasesFor('CHAMFER'),group:'Modify',icon:'chamfer',summary:'Trim or extend two line sides and add a beveled connector.',options:'Two nonnegative setback distances · Pick each LINE near the side to retain',limits:'Two editable nonparallel LINEs. Angle, polyline and 3D edge modes are unavailable. Setbacks cannot consume the retained line.',example:'CHA → 10 → 20 → pick first line side → pick second line side'},
+    {name:'STRETCH',aliases:geometry.commandAliasesFor('STRETCH'),group:'Modify',icon:'stretch',summary:'Move enclosed vertices while keeping outside vertices in place.',options:'Two crossing-window corners · Base point or Displacement (D) · Destination, or a length along the cursor direction',limits:'Partial LINE, straight PLINE, RECTANG and SPLINE control vertices stretch; fully enclosed planar objects move whole. A stretched rectangle becomes PLINE. Partial circles, ellipses and block references stay unchanged; partial other types or crossed 3D geometry reject the edit.',example:'S → 30,-5 → 50,25 → 0,0 → @10,5'},
+    {name:'PEDIT',aliases:geometry.commandAliasesFor('PEDIT'),group:'Modify',icon:'pedit',summary:'Convert and edit one straight polyline path.',options:'Select LINE / PLINE / RECTANG · Convert LINE · Open / Close / Join / Reverse / local Undo · Enter to finish',limits:'Straight segments only. Join requires exact connected endpoints; widths, bulges, fit/spline conversion and tolerance joining are unavailable. Rectangle edits convert it to PLINE.',example:'PE → select line → Enter → Yes → Join → select connected paths → Enter → Enter'},
   ].filter(command=>geometry.ADVANCED_COMMANDS?.includes(command.name)),
-  {name:'BOX',aliases:[],group:'Model',icon:'box',summary:'Create a faceted box with exact XYZ vertices.',options:'First corner X,Y,Z · Opposite XY corner · Signed nonzero height',limits:'Polygon mesh geometry; native ACIS solid options and Boolean operations are unavailable.',example:'BOX → 0,0,0 → 40,30,0 → 20'},
-  {name:'CYLINDER',aliases:['CYL'],group:'Model',icon:'cylinder',summary:'Create a faceted cylinder along the active plane normal.',options:'Center X,Y,Z · Positive radius · Signed nonzero height',limits:'A 32-sided polygon mesh along the UCS plane normal. Elliptical cylinders and native solid construction options are unavailable.',example:'CYLINDER → 60,0,0 → 10 → 30'},
-  {name:'SPHERE',aliases:[],group:'Model',icon:'sphere',summary:'Create a faceted sphere around an exact center.',options:'Center X,Y,Z · Positive radius',limits:'A polygon mesh with 16 latitude and 32 longitude divisions. Native analytic solid/B-rep geometry is unavailable.',example:'SPHERE → 100,0,20 → 15'},
-  {name:'EXTRUDE',aliases:['EXT'],group:'Model',icon:'extrude',summary:'Extrude a closed planar profile into a mesh.',options:'Select closed RECTANG / PLINE / planar POLY3D / circle · Enter · Signed height',limits:'Extrusion follows the profile normal and retains source profiles. Circle extrusion is a 32-sided mesh. Taper, path and native solid association are unavailable.',example:'Select rectangle → EXTRUDE → 25'},
-  {name:'3DPOLY',aliases:[],group:'Model',icon:'polyline',summary:'Draw connected vertices in full XYZ space.',options:'X,Y,Z or @offset · Successive points · U · C · Enter',limits:'Straight 3D segments only. Pointer points lie on the labeled active plane or a snapped feature; typed UCS XYZ is authoritative.',example:'3DPOLY → 0,0,0 → 40,0,20 → 40,40,40 → Enter'},
-  {name:'ROTATE3D',aliases:[],group:'Model',icon:'rotate',summary:'Rotate selected meshes or 3D paths around a world axis.',options:'Selection · X / Y / Z axis · Base X,Y,Z · Signed angle',limits:'World-axis rotation only. Arbitrary two-point axes and native gizmos are unavailable.',example:'Select box → ROTATE3D → Z → 0,0,0 → 45'},
-  {name:'3DORBIT',aliases:['ORBIT'],group:'Model',icon:'orbit',summary:'Orbit the camera while retaining world Z as up.',options:'Left drag in Orbit mode · Shift + middle drag transient orbit · Enter / Esc exits',limits:'Auto Target uses selected or visible geometry; disabling it acquires a click target. Navigation changes view only.',example:'3DORBIT → drag left/right or up/down → Esc'},
-  {name:'3DFORBIT',aliases:[],group:'Model',icon:'orbit',summary:'Orbit freely with an original arcball, including roll.',options:'Drag inside arcball for free rotation · Outside for roll · Ctrl + Shift + middle drag',limits:'Changes the camera rather than object coordinates. Object editing resumes after leaving orbit mode.',example:'3DFORBIT → drag around the arcball → Esc'},
-  {name:'3DORBITCTR',aliases:[],group:'Model',icon:'orbit',summary:'Specify the center used for orbiting.',options:'Center X,Y,Z · Constrained orbit around that stationary point',limits:'The rotation pivot is separate from the camera look-at point. An off-screen center retains the default orbit center.',example:'3DORBITCTR → 20,15,10 → drag → Esc'},
-  {name:'VPOINT',aliases:[],group:'Model',icon:'orbit',summary:'Set a 3D view from an exact direction vector.',options:'Nonzero X,Y,Z viewing vector',limits:'World direction vectors only; native compass dialogs and spherical entry are unavailable.',example:'VPOINT → 1,-1,1'},
-  {name:'PLAN',aliases:[],group:'Model',icon:'fit',summary:'Align the view to the current UCS or World XY plane.',options:'Current UCS (Enter) / World (W)',limits:'Changes view direction only; the UCS origin and axes remain unchanged.',example:'PLAN → Enter'},
-  {name:'LAYOUT',aliases:['LO'],group:'Settings',icon:'rectangle',summary:'Create and manage named paper layouts.',options:'New / Set / Delete / Rename · Paper layout tabs',limits:'Page size is assigned separately in Page setup. Paper objects use millimeters and model geometry remains in its model units.',example:'LAYOUT → New → Sheet 1'},
-  {name:'PAGESETUP',aliases:[],group:'Settings',icon:'settings',summary:'Assign paper size and orientation to a layout.',options:'Preset paper sizes · Portrait / Landscape · Layout name',limits:'One validated edit with Undo. Existing viewport frames retain their paper coordinates when page size changes. Frames may extend beyond the paper and are clipped when plotted.',example:'PAGESETUP → A3 landscape → Apply'},
-  {name:'LAYER',aliases:['LA'],group:'Settings',icon:'settings',summary:'Manage drawing layers and per-viewport visibility.',options:'On / Lock / Color / Lineweight / Linetype / Model / Paper / Plot / VP Freeze',limits:'Paper visibility governs both paper annotations and model content projected through sheet viewports. VP Freeze applies to the selected viewport.',example:'LA → edit a layer cell'},
-  {name:'PAN',aliases:['P'],group:'Navigate',icon:'pan',summary:'Move the current drawing view without changing object coordinates.',options:'Left drag in Pan mode · Middle drag without starting a command · Enter / Esc exits',limits:'Uses the existing model, sheet or viewport navigation controls. Locked viewport behavior and viewport scale rules remain unchanged.',example:'P → drag the view → Enter'},
-  {name:'MVIEW',aliases:['MV'],group:'Navigate',icon:'rectangle',summary:'Create a rectangular or closed polygon model viewport on paper.',options:'Two opposite paper corners · Polygonal (P) vertices + Close · Object (O) closed polyline / rectangle · Frame grips / scale / view / lock',limits:'Simple straight boundaries, up to 64 polygon vertices. Source boundaries remain separate. Frame edits and ratios do not rescale model objects; new viewports are unlocked.',example:'MVIEW → 10,10 → 200,140'},
-  {name:'MSPACE',aliases:['MS'],group:'Navigate',icon:'select',summary:'Edit model geometry through a paper viewport.',options:'Double-click inside a viewport or enter MSPACE',limits:'A locked viewport keeps its view and ratio; wheel and middle drag navigate the sheet while model space stays active.',example:'Double-click inside a viewport'},
-  {name:'PSPACE',aliases:['PS'],group:'Navigate',icon:'select',summary:'Return to editing paper annotations and viewport frames.',options:'Double-click outside an active viewport or enter PSPACE',limits:'Paper coordinates use millimeters independently of the model units.',example:'PSPACE'},
-  {name:'MODEL',aliases:[],group:'Navigate',icon:'select',summary:'Return to the standalone model drawing.',options:'Model tab or MODEL',limits:'Preserves paper layouts and saved viewport views.',example:'MODEL'},
-  {name:'UCS',aliases:[],group:'Model',icon:'orbit',summary:'Choose the coordinate system used for construction.',options:'World / XY / XZ / YZ · 3point in world coordinates · Planar mesh face',limits:'Typed spatial coordinates use this UCS; pointer acquisition stays in the labeled construction plane. View presets and PLAN do not change the UCS.',example:'UCS → 3 → 0,0,0 → 1,0,0 → 0,0,1'},
-  {name:'TEXT',aliases:['DT'],group:'Annotate',icon:'text',summary:'Place one line of drawing text.',options:'Insertion point · Height · Rotation · Text content · Named text style',limits:'One line per object, up to 2048 encoded exchange bytes. Supported registered font profiles provide measured text metrics when available; legacy styles retain their original metrics. Inspect font availability in STYLE. Native justification and fields are unavailable.',example:'TEXT → 0,0 → 5 → 0 → Entrance'},
-  {name:'MTEXT',aliases:['T','MT'],group:'Annotate',icon:'mtext',summary:'Place multiline text or edit retained formatted source.',options:'Two opposite text-box corners · Height (H) · Multiline editor · Imported source fonts, heights, widths, tracking, paragraphs and decorations',limits:'New objects use plain text, top-left insertion and a positive width. Imported rich MTEXT retains editable formatting source and attachment; supported controls use shared layout and measured profiles. Unsupported controls produce diagnostics. Fields, columns and full native MTEXT compatibility are unavailable.',example:'MTEXT → 0,50 → 80,10 → enter multiline text'},
-  {name:'LEADER',aliases:['LE'],group:'Annotate',icon:'leader',summary:'Place an editable leader with a text landing.',options:'Arrow point · Additional vertices · Enter · Text',limits:'Bounded straight XY leader with one text label. Use Properties for text, style, arrow and exact vertices; unsupported MLEADER options are not implied.',example:'LEADER → 0,0 → 10,10 → 25,10 → Enter → Note'},
-  {name:'IMAGEFRAME',aliases:[],group:'Settings',icon:'settings',summary:'Set drawing-wide raster image frame display and plotting.',options:'0 Hidden · 1 Display and plot · 2 Display only',limits:'Applies to every raster image in this drawing. Image pixels and physical placement remain unchanged. Older drawings without a frame setting retain hidden frames.',example:'IMAGEFRAME → 1'},
-  {name:'TEXTEDIT',aliases:['ED'],group:'Annotate',icon:'text',summary:'Edit the content of one text object.',options:'Select TEXT or MTEXT · Enter · Edit and apply',limits:'One text object at a time. Properties controls also edit height, rotation, style and multiline width.',example:'TEXTEDIT → select text → Enter → apply edited content'},
-  {name:'DIMLINEAR',aliases:['DLI'],group:'Annotate',icon:'dimension',summary:'Measure a horizontal or vertical span.',options:'First origin · Second origin · Dimension placement · H / V axis choice',limits:'Definition points are independent of source objects. Measurements update from those points; automatic source-object association is unavailable.',example:'DIMLINEAR → 0,0 → 100,50 → 50,70'},
-  {name:'DIMALIGNED',aliases:['DAL'],group:'Annotate',icon:'aligned',summary:'Measure the distance along two definition points.',options:'First origin · Second origin · Dimension placement',limits:'Straight aligned measurement with the chosen dimension style; definition points are independently editable.',example:'DIMALIGNED → 0,0 → 80,60 → 40,50'},
-  {name:'DIMRADIUS',aliases:['DRA'],group:'Annotate',icon:'radius',summary:'Label the radius of a selected circle.',options:'Select circle · Label placement',limits:'A snapshot of the selected center/radius is stored; changing the source circle does not automatically change this dimension.',example:'DIMRADIUS → pick circle → place label'},
-  {name:'DIMDIAMETER',aliases:['DDI'],group:'Annotate',icon:'diameter',summary:'Label the diameter of a selected circle.',options:'Select circle · Label placement',limits:'Circle sources only. The stored center and radius are independent of the source; automatic association is unavailable.',example:'DIMDIAMETER → pick circle → place label'},
-  {name:'STYLE',aliases:['ST'],group:'Settings',icon:'settings',summary:'Choose and edit named drawing text styles.',options:'Font · Default height/rotation · Width factor · Create named style',limits:'Opens the original settings dialog. Choose the supported installed families and inspect availability. Font files and SHX assets are not included.',example:'STYLE → edit the text style → Apply settings'},
-  {name:'DIMSTYLE',aliases:['D'],group:'Settings',icon:'dimension',summary:'Choose and edit named dimension styles.',options:'Text style/height · Closed filled arrow or architectural tick · Arrow/tick size · Gap · Measurement precision',limits:'Opens the original settings dialog. Each setting has a bounded validated value; full native dimension variable grammar is unavailable.',example:'DIMSTYLE → edit dimension style → Apply settings'},
-  {name:'UNITS',aliases:['UN'],group:'Settings',icon:'settings',summary:'Choose drawing-specific linear and angular units.',options:'Architectural / Surveyor / Engineering / Custom presets · Model unit · Linear format and precision · Angular input unit, format and precision',limits:'Changes formatting and document metadata without rescaling existing coordinates. Explicit length and angle suffixes override bare-input units. Surveyor uses feet + decimal inches and DMS; bearings are unavailable.',example:'UNITS → Drawing units → choose a preset or edit Linear / Angular → Apply settings'},
-  {name:'DIST',aliases:['DI'],group:'Measure',icon:'dimension',summary:'Inspect the distance between two points.',options:'First point · Second point',limits:'Reports a 2D measurement without creating drawing geometry.',example:'DIST → 0,0 → 100,50'},
-  {name:'ID',aliases:[],group:'Measure',icon:'select',summary:'Inspect an exact drawing coordinate.',options:'Point input or pointer acquisition',limits:'Reports XY coordinates; Z remains zero.',example:'ID → 25.5,40'},
-  {name:'AREA',aliases:['AA'],group:'Measure',icon:'rectangle',summary:'Inspect the area and perimeter of a point polygon.',options:'Successive polygon points · Close or Enter to finish · Local Undo',limits:'Straight point polygons only; object, Add and Subtract options are unavailable.',example:'AREA → 0,0 → 100,0 → 100,50 → 0,50 → Enter'},
-  {name:'MOVE',aliases:['M'],group:'Modify',icon:'move',summary:'Translate selected geometry without changing its size.',options:'Select objects · Base point · Destination',limits:'The displacement shortcut is unavailable.',example:'M → select objects → Enter → 0,0 → @20,10'},
-  {name:'COPY',aliases:['CO','CP'],group:'Modify',icon:'copy',summary:'Copy geometry to one or several destinations.',options:'Base + destinations · Mode: Single / Multiple · Undo (U) · Enter / Exit to finish',limits:'Every @destination is relative to the original base. Array is unavailable; mode applies to this command.',example:'CO → select objects → Enter → 0,0 → @20,0 → @40,0 → Enter'},
-  {name:'ROTATE',aliases:['RO'],group:'Modify',icon:'rotate',summary:'Rotate geometry about a base point.',options:'Base point · Signed angle in the drawing input unit, explicit angle suffix, or picked direction',limits:'Reference and Copy options are unavailable.',example:'RO → select objects → Enter → 0,0 → 30deg'},
-  {name:'SCALE',aliases:['SC'],group:'Modify',icon:'scale',summary:'Scale selected geometry uniformly about a base.',options:'Base point · Positive scale factor',limits:'Reference and Copy options are unavailable.',example:'SC → select objects → Enter → 0,0 → 2'},
-  {name:'MIRROR',aliases:['MI'],group:'Modify',icon:'mirror',summary:'Reflect geometry across a two-point mirror line.',options:'Two mirror-line points · Delete source: Yes / No',limits:'MESH, POLY3D and INSERT selections are rejected. Mirror-line points must be distinct; the default retains source objects.',example:'MI → select objects → Enter → 0,0 → 0,100 → N'},
-  {name:'OFFSET',aliases:['O'],group:'Modify',icon:'offset',summary:'Create parallel or concentric geometry at a distance.',options:'Positive distance · Source object · Side point · Repeat with same distance · Undo (U) · Enter to finish',limits:'Line, circle and rectangle sources only. Through, erase-source and layer options are unavailable.',example:'O → 10 → pick source → pick side → Enter'},
-  {name:'TRIM',aliases:['TR'],group:'Modify',icon:'trim',summary:'Trim unwanted portions to cutting boundaries; Quick uses all eligible edges.',options:'Quick / Standard · cuTting edges · Fence / Crossing / Quick freehand · Shift extends · Project · Edge (Standard) · eRase · Undo · Enter to finish',limits:'Quick is the default and erases an ordinary supported target when it cannot be trimmed. Use Mode → Standard to select boundaries explicitly. Analytic LINE, ARC, CIRCLE, straight PLINE/RECTANG/POLY3D targets; unsupported curves, hatch targets and generated architecture reject. View projection and bulk fences require orthographic views.',example:'TR → pick unwanted portion → Shift+pick to extend → U to undo locally → Enter'},
-  {name:'EXTEND',aliases:['EX'],group:'Modify',icon:'extend',summary:'Extend an ordinary open path to a boundary; Shift trims instead.',options:'Quick / Standard · cuTting edges · Fence / Crossing · Shift trims · Project · Edge (Standard) · Undo · Enter to finish',limits:'Open LINE, ARC and straight polyline targets. Closed paths cannot be extended. Generated architecture, unsupported curves and perspective bulk selections reject without approximation.',example:'EX → pick near the endpoint to extend → Shift+pick to trim → Enter'},
-  {name:'TRIMEXTENDMODE',aliases:[],group:'Settings',icon:'settings',summary:'Set this drawing to Standard (0) or Quick (1) trim/extend behavior.',options:'0 Standard · 1 Quick',limits:'Saved per drawing. Quick trimming can erase an untrimmable supported target; Standard first selects cutting boundaries.',example:'TRIMEXTENDMODE → 0'},
-  {name:'EDGEMODE',aliases:[],group:'Settings',icon:'settings',summary:'Choose actual (0) or implied extended (1) cutting edges.',options:'0 No extend · 1 Extend',limits:'The implied edge setting applies to Standard trim/extend; unsupported natural-path extrapolation is rejected.',example:'EDGEMODE → 1'},
-  {name:'PROJMODE',aliases:[],group:'Settings',icon:'settings',summary:'Choose trim/extend intersection projection for this drawing.',options:'0 None / true 3D · 1 UCS XY · 2 View',limits:'View uses an orthographic basis. Perspective View and perspective bulk selections are explicitly unsupported.',example:'PROJMODE → 1'},
-  {name:'BREAK',aliases:['BR'],group:'Modify',icon:'break',summary:'Remove a portion between two points on a line.',options:'Select a line · First break point · Second break point',limits:'Straight LINE targets only. Input points are projected onto the selected line; both projected positions must lie within its segment.',example:'BR → select a line → first point → second point'},
-  {name:'JOIN',aliases:['J'],group:'Modify',icon:'join',summary:'Join connected lines and open polylines into one polyline.',options:'Select connected lines / open polylines · Enter · Connected loops become closed polylines',limits:'Shared endpoints must coincide exactly; the chain cannot branch or be disconnected. Arcs, circles and already closed polylines cannot be joined.',example:'J → select connected lines → Enter'},
-  {name:'EXPLODE',aliases:['X'],group:'Modify',icon:'explode',summary:'Convert rectangles or polylines into separate line segments.',options:'Select rectangles / polylines · Enter',limits:'Select only rectangles and polylines. Other selected types reject the edit; each resulting segment inherits the source properties.',example:'X → select a rectangle or polyline → Enter'},
-  {name:'ERASE',aliases:['E'],group:'Modify',icon:'delete',summary:'Erase selected unlocked objects.',options:'Preselect objects, or select then Enter',limits:'Hidden and locked geometry cannot be erased.',example:'E → select objects → Enter'},
-  {name:'COPYCLIP',aliases:[],group:'Clipboard',icon:'copy',shortcut:'Ctrl+C',summary:'Copy selected geometry to the drawing clipboard.',options:'Select objects · Enter',limits:'Native clipboard contains Linecraft geometry. Text fields use their normal copy behavior.',example:'Select objects → COPYCLIP'},
-  {name:'CUTCLIP',aliases:[],group:'Clipboard',icon:'delete',shortcut:'Ctrl+X',summary:'Copy geometry, then remove it after a successful clipboard write.',options:'Select objects · Enter',limits:'A failed clipboard write retains the source geometry. Undo restores a completed cut.',example:'Select objects → CUTCLIP'},
-  {name:'COPYBASE',aliases:[],group:'Clipboard',icon:'clipboard',shortcut:'Ctrl+Shift+C',summary:'Copy geometry with a specific placement base.',options:'Base point · Select objects · Enter; preselected objects are retained',limits:'The clipboard base is fixed for subsequent paste placement.',example:'COPYBASE → 0,0 → select objects → Enter'},
-  {name:'PASTECLIP',aliases:[],group:'Clipboard',icon:'clipboard',shortcut:'Ctrl+V',summary:'Place geometry from the drawing clipboard.',options:'Destination point · Placement preview',limits:'Native paste reads recognized Linecraft geometry only. Browser mode keeps an internal drawing clipboard.',example:'PASTECLIP → 100,40'},
-  {name:'PLOT',aliases:['PRINT'],group:'Output',icon:'plot',summary:'Produce a vector PDF from the current drawing.',options:'Current space / Model extents / One paper layout / Ordered paper layouts · Per-page preview · Color / grayscale / monochrome · Lineweights',limits:'Paper layouts retain their physical page sizes and saved viewport scales. Model extents support fit or exact scale. 3D views use projected wireframe. Physical printer jobs and native plot-style tables are unavailable.',example:'PLOT → Selected paper layouts → select and order sheets → Save ordered PDF'},
-  {name:'PUBLISH',aliases:[],group:'Output',icon:'publish',summary:'Publish reusable sheet sets, temporary layout selections or saved drawings as one PDF.',options:'Current drawing: select and order up to 32 paper layouts; save up to 32 named sets · Per-page preview · Saved drawings: native picker for up to 20 files',limits:'Saved sets belong to this drawing and use exact layout IDs. Missing layouts and unsaved named selections block output until explicitly repaired or used as temporary. Set edits are drawing changes with Undo; publishing is read-only. Cross-document sets and batch DWG/DXF publishing are unavailable.',example:'PUBLISH → Current drawing layouts → choose saved set → review pages → Save ordered PDF'},
-  {name:'UNDO',aliases:['U'],group:'Navigate',icon:'undo',shortcut:'Ctrl+Z',summary:'Undo the previous completed edit.',options:'Undo the latest edit or the active command’s supported local step',limits:'A finished multi-destination COPY is one undo group.',example:'U'},
-  {name:'REDO',aliases:[],group:'Navigate',icon:'redo',shortcut:'Ctrl+Y',summary:'Restore the last undone completed edit.',options:'Redo latest undone edit',limits:'A new edit clears redo history.',example:'REDO'},
-  {name:'ZOOM',aliases:['Z'],group:'Navigate',icon:'fit',summary:'Fit visible geometry or set an unlocked viewport scale.',options:'Extents (E) · Positive factorXP in an unlocked model viewport · Wheel zoom anchored at cursor',limits:'XP means paper millimeters per model coordinate unit. For an inch model, 25.4/96XP sets 1/8 inch per foot. General X zoom and a scale-list editor are unavailable. View scale is bounded; tiny or extreme geometry may remain below screen resolution.',example:'Z → E; inch-model viewport: Z → 25.4/96XP'},
-  {name:'HELP',aliases:['?'],group:'Navigate',icon:'help',summary:'Search this command reference.',options:'Search by name, alias or task',limits:'The reference describes this application’s implemented scope.',example:'HELP'},
+  {name:'BOX',aliases:geometry.commandAliasesFor('BOX'),group:'Model',icon:'box',summary:'Create a faceted box with exact XYZ vertices.',options:'First corner X,Y,Z · Opposite XY corner · Signed nonzero height',limits:'Polygon mesh geometry; native ACIS solid options and Boolean operations are unavailable.',example:'BOX → 0,0,0 → 40,30,0 → 20'},
+  {name:'CYLINDER',aliases:geometry.commandAliasesFor('CYLINDER'),group:'Model',icon:'cylinder',summary:'Create a faceted cylinder along the active plane normal.',options:'Center X,Y,Z · Positive radius · Signed nonzero height',limits:'A 32-sided polygon mesh along the UCS plane normal. Elliptical cylinders and native solid construction options are unavailable.',example:'CYLINDER → 60,0,0 → 10 → 30'},
+  {name:'SPHERE',aliases:geometry.commandAliasesFor('SPHERE'),group:'Model',icon:'sphere',summary:'Create a faceted sphere around an exact center.',options:'Center X,Y,Z · Positive radius',limits:'A polygon mesh with 16 latitude and 32 longitude divisions. Native analytic solid/B-rep geometry is unavailable.',example:'SPHERE → 100,0,20 → 15'},
+  {name:'EXTRUDE',aliases:geometry.commandAliasesFor('EXTRUDE'),group:'Model',icon:'extrude',summary:'Extrude a planar surface or closed profile into a mesh.',options:'Select planar MESH / closed RECTANG / PLINE / POLY3D / circle · Enter · Signed height',limits:'Extrusion follows the surface or profile normal and retains the source. Mesh surfaces require one simple boundary without holes or overlaps. Circle extrusion is a 32-sided mesh. Taper, path and native solid association are unavailable.',example:'Select rectangle → EXTRUDE → 25'},
+  {name:'3DPOLY',aliases:geometry.commandAliasesFor('3DPOLY'),group:'Model',icon:'polyline',summary:'Draw a 3D outline; Close creates a surface when it is planar.',options:'X,Y,Z or @offset · Successive points · U · C · Enter',limits:'Close creates one editable mesh from a simple planar outline of up to 4096 vertices, preserving XYZ. Open, nonplanar or unsupported outlines stay paths. Existing saved paths remain paths. Pointer points use the labeled active plane or a snapped feature.',example:'3DPOLY → 0,0,0 → 40,0,0 → 40,40,0 → C → EXTRUDE'},
+  {name:'ROTATE3D',aliases:geometry.commandAliasesFor('ROTATE3D'),group:'Model',icon:'rotate',summary:'Rotate selected meshes or 3D paths around a world axis.',options:'Selection · X / Y / Z axis · Base X,Y,Z · Signed angle',limits:'World-axis rotation only. Arbitrary two-point axes and native gizmos are unavailable.',example:'Select box → ROTATE3D → Z → 0,0,0 → 45'},
+  {name:'3DORBIT',aliases:geometry.commandAliasesFor('3DORBIT'),group:'Model',icon:'orbit',summary:'Orbit the camera while retaining world Z as up.',options:'Left drag in Orbit mode · Shift + middle drag transient orbit · Enter / Esc exits',limits:'Auto Target uses selected or visible geometry; disabling it acquires a click target. Navigation changes view only.',example:'3DORBIT → drag left/right or up/down → Esc'},
+  {name:'3DFORBIT',aliases:geometry.commandAliasesFor('3DFORBIT'),group:'Model',icon:'orbit',summary:'Orbit freely with an original arcball, including roll.',options:'Drag inside arcball for free rotation · Outside for roll · Ctrl + Shift + middle drag',limits:'Changes the camera rather than object coordinates. Object editing resumes after leaving orbit mode.',example:'3DFORBIT → drag around the arcball → Esc'},
+  {name:'3DORBITCTR',aliases:geometry.commandAliasesFor('3DORBITCTR'),group:'Model',icon:'orbit',summary:'Specify the center used for orbiting.',options:'Center X,Y,Z · Constrained orbit around that stationary point',limits:'The rotation pivot is separate from the camera look-at point. An off-screen center retains the default orbit center.',example:'3DORBITCTR → 20,15,10 → drag → Esc'},
+  {name:'VPOINT',aliases:geometry.commandAliasesFor('VPOINT'),group:'Model',icon:'orbit',summary:'Set a 3D view from an exact direction vector.',options:'Nonzero X,Y,Z viewing vector',limits:'World direction vectors only; native compass dialogs and spherical entry are unavailable.',example:'VPOINT → 1,-1,1'},
+  {name:'PLAN',aliases:geometry.commandAliasesFor('PLAN'),group:'Model',icon:'fit',summary:'Align the view to the current UCS or World XY plane.',options:'Current UCS (Enter) / World (W)',limits:'Changes view direction only; the UCS origin and axes remain unchanged.',example:'PLAN → Enter'},
+  {name:'LAYOUT',aliases:geometry.commandAliasesFor('LAYOUT'),group:'Settings',icon:'rectangle',summary:'Create and manage named paper layouts.',options:'New / Set / Delete / Rename · Paper layout tabs',limits:'Page size is assigned separately in Page setup. Paper objects use millimeters and model geometry remains in its model units.',example:'LAYOUT → New → Sheet 1'},
+  {name:'PAGESETUP',aliases:geometry.commandAliasesFor('PAGESETUP'),group:'Settings',icon:'settings',summary:'Assign paper size and orientation to a layout.',options:'Preset paper sizes · Portrait / Landscape · Layout name',limits:'One validated edit with Undo. Existing viewport frames retain their paper coordinates when page size changes. Frames may extend beyond the paper and are clipped when plotted.',example:'PAGESETUP → A3 landscape → Apply'},
+  {name:'LAYER',aliases:geometry.commandAliasesFor('LAYER'),group:'Settings',icon:'settings',summary:'Manage drawing layers and per-viewport visibility.',options:'On / Lock / Color / Lineweight / Linetype / Model / Paper / Plot / VP Freeze',limits:'Paper visibility governs both paper annotations and model content projected through sheet viewports. VP Freeze applies to the selected viewport.',example:'LA → edit a layer cell'},
+  {name:'PAN',aliases:geometry.commandAliasesFor('PAN'),group:'Navigate',icon:'pan',summary:'Move the current drawing view without changing object coordinates.',options:'Left drag in Pan mode · Middle drag without starting a command · Enter / Esc exits',limits:'Uses the existing model, sheet or viewport navigation controls. Locked viewport behavior and viewport scale rules remain unchanged.',example:'P → drag the view → Enter'},
+  {name:'MVIEW',aliases:geometry.commandAliasesFor('MVIEW'),group:'Navigate',icon:'rectangle',summary:'Create a rectangular or closed polygon model viewport on paper.',options:'Two opposite paper corners · Polygonal (P) vertices + Close · Object (O) closed polyline / rectangle · Frame grips / scale / view / lock',limits:'Simple straight boundaries, up to 64 polygon vertices. Source boundaries remain separate. Frame edits and ratios do not rescale model objects; new viewports are unlocked.',example:'MVIEW → 10,10 → 200,140'},
+  {name:'MSPACE',aliases:geometry.commandAliasesFor('MSPACE'),group:'Navigate',icon:'select',summary:'Edit model geometry through a paper viewport.',options:'Double-click inside a viewport or enter MSPACE',limits:'A locked viewport keeps its view and ratio; wheel and middle drag navigate the sheet while model space stays active.',example:'Double-click inside a viewport'},
+  {name:'PSPACE',aliases:geometry.commandAliasesFor('PSPACE'),group:'Navigate',icon:'select',summary:'Return to editing paper annotations and viewport frames.',options:'Double-click outside an active viewport or enter PSPACE',limits:'Paper coordinates use millimeters independently of the model units.',example:'PSPACE'},
+  {name:'MODEL',aliases:geometry.commandAliasesFor('MODEL'),group:'Navigate',icon:'select',summary:'Return to the standalone model drawing.',options:'Model tab or MODEL',limits:'Preserves paper layouts and saved viewport views.',example:'MODEL'},
+  {name:'UCS',aliases:geometry.commandAliasesFor('UCS'),group:'Model',icon:'orbit',summary:'Choose the coordinate system used for construction.',options:'World / XY / XZ / YZ · 3point in world coordinates · Planar mesh face',limits:'Typed spatial coordinates use this UCS; pointer acquisition stays in the labeled construction plane. View presets and PLAN do not change the UCS.',example:'UCS → 3 → 0,0,0 → 1,0,0 → 0,0,1'},
+  {name:'TEXT',aliases:geometry.commandAliasesFor('TEXT'),group:'Annotate',icon:'text',summary:'Place one line of drawing text.',options:'Insertion point · Height · Rotation · Text content · Named text style',limits:'One line per object, up to 2048 encoded exchange bytes. Supported registered font profiles provide measured text metrics when available; legacy styles retain their original metrics. Inspect font availability in STYLE. Native justification and fields are unavailable.',example:'TEXT → 0,0 → 5 → 0 → Entrance'},
+  {name:'MTEXT',aliases:geometry.commandAliasesFor('MTEXT'),group:'Annotate',icon:'mtext',summary:'Place multiline text or edit retained formatted source.',options:'Two opposite text-box corners · Height (H) · Multiline editor · Imported source fonts, heights, widths, tracking, paragraphs and decorations',limits:'New objects use plain text, top-left insertion and a positive width. Imported rich MTEXT retains editable formatting source and attachment; supported controls use shared layout and measured profiles. Unsupported controls produce diagnostics. Fields, columns and full native MTEXT compatibility are unavailable.',example:'MTEXT → 0,50 → 80,10 → enter multiline text'},
+  {name:'LEADER',aliases:geometry.commandAliasesFor('LEADER'),group:'Annotate',icon:'leader',summary:'Place an editable leader with a text landing.',options:'Arrow point · Additional vertices · Enter · Text',limits:'Bounded straight XY leader with one text label. Use Properties for text, style, arrow and exact vertices; unsupported MLEADER options are not implied.',example:'LEADER → 0,0 → 10,10 → 25,10 → Enter → Note'},
+  {name:'IMAGEFRAME',aliases:geometry.commandAliasesFor('IMAGEFRAME'),group:'Settings',icon:'settings',summary:'Set drawing-wide raster image frame display and plotting.',options:'0 Hidden · 1 Display and plot · 2 Display only',limits:'Applies to every raster image in this drawing. Image pixels and physical placement remain unchanged. Older drawings without a frame setting retain hidden frames.',example:'IMAGEFRAME → 1'},
+  {name:'TEXTEDIT',aliases:geometry.commandAliasesFor('TEXTEDIT'),group:'Annotate',icon:'text',summary:'Edit the content of one text object.',options:'Select TEXT or MTEXT · Enter · Edit and apply',limits:'One text object at a time. Properties controls also edit height, rotation, style and multiline width.',example:'TEXTEDIT → select text → Enter → apply edited content'},
+  {name:'DIMLINEAR',aliases:geometry.commandAliasesFor('DIMLINEAR'),group:'Annotate',icon:'dimension',summary:'Measure a horizontal or vertical span.',options:'First origin · Second origin · Dimension placement · H / V axis choice',limits:'Definition points are independent of source objects. Measurements update from those points; automatic source-object association is unavailable.',example:'DIMLINEAR → 0,0 → 100,50 → 50,70'},
+  {name:'DIMALIGNED',aliases:geometry.commandAliasesFor('DIMALIGNED'),group:'Annotate',icon:'aligned',summary:'Measure the distance along two definition points.',options:'First origin · Second origin · Dimension placement',limits:'Straight aligned measurement with the chosen dimension style; definition points are independently editable.',example:'DIMALIGNED → 0,0 → 80,60 → 40,50'},
+  {name:'DIMCONTINUE',aliases:geometry.commandAliasesFor('DIMCONTINUE'),group:'Annotate',icon:'dimension',summary:'Add a chain of dimensions end to end along one dimension line.',options:'Continues from the last linear or aligned dimension · Second extension line origin, repeated · Select (S or Enter) another base; the nearer extension line is used · Undo (U) · Enter at Select to finish',limits:'Linear and aligned bases only; an aligned base gives rotated linear dimensions at its angle. Angular and ordinate chains are unavailable. The whole command is one Undo step.',example:'DLI → 0,0 → 100,0 → 50,20 → DCO → 250,0 → 400,0 → Enter → Enter'},
+  {name:'DIMBASELINE',aliases:geometry.commandAliasesFor('DIMBASELINE'),group:'Annotate',icon:'dimension',summary:'Add dimensions that all measure from one baseline origin.',options:'Builds from the last linear or aligned dimension · Second extension line origin, repeated; each dimension line steps out by 1.5 text heights · Select (S or Enter) another base; the nearer extension line becomes the baseline · Undo (U) · Enter at Select to finish',limits:'Linear and aligned bases only; spacing follows the dimension style text height and scale (no separate DIMDLI setting). Angular and ordinate baselines are unavailable. The whole command is one Undo step.',example:'DLI → 0,0 → 100,0 → 50,20 → DBA → 250,0 → 400,0 → Enter → Enter'},
+  {name:'DIMRADIUS',aliases:geometry.commandAliasesFor('DIMRADIUS'),group:'Annotate',icon:'radius',summary:'Label the radius of a selected circle.',options:'Select circle · Label placement',limits:'A snapshot of the selected center/radius is stored; changing the source circle does not automatically change this dimension.',example:'DIMRADIUS → pick circle → place label'},
+  {name:'DIMDIAMETER',aliases:geometry.commandAliasesFor('DIMDIAMETER'),group:'Annotate',icon:'diameter',summary:'Label the diameter of a selected circle.',options:'Select circle · Label placement',limits:'Circle sources only. The stored center and radius are independent of the source; automatic association is unavailable.',example:'DIMDIAMETER → pick circle → place label'},
+  {name:'STYLE',aliases:geometry.commandAliasesFor('STYLE'),group:'Settings',icon:'settings',summary:'Choose and edit named drawing text styles.',options:'Font · Default height/rotation · Width factor · Create named style',limits:'Opens the original settings dialog. Choose the supported installed families and inspect availability. Font files and SHX assets are not included.',example:'STYLE → edit the text style → Apply settings'},
+  {name:'DIMSTYLE',aliases:geometry.commandAliasesFor('DIMSTYLE'),group:'Settings',icon:'dimension',summary:'Choose and edit named dimension styles.',options:'Text style/height · Closed filled arrow or architectural tick · Arrow/tick size · Gap · Measurement precision',limits:'Opens the original settings dialog. Each setting has a bounded validated value; full native dimension variable grammar is unavailable.',example:'DIMSTYLE → edit dimension style → Apply settings'},
+  {name:'UNITS',aliases:geometry.commandAliasesFor('UNITS'),group:'Settings',icon:'settings',summary:'Choose drawing-specific linear and angular units.',options:'Architectural / Surveyor / Engineering / Custom presets · Model unit · Linear format and precision · Angular input unit, format and precision',limits:'Changes formatting and document metadata without rescaling existing coordinates. Explicit length and angle suffixes override bare-input units. Surveyor uses feet + decimal inches and DMS; bearings are unavailable.',example:'UNITS → Drawing units → choose a preset or edit Linear / Angular → Apply settings'},
+  {name:'DIST',aliases:geometry.commandAliasesFor('DIST'),group:'Measure',icon:'dimension',summary:'Inspect the distance between two points.',options:'First point · Second point',limits:'Reports a 2D measurement without creating drawing geometry.',example:'DIST → 0,0 → 100,50'},
+  {name:'ID',aliases:geometry.commandAliasesFor('ID'),group:'Measure',icon:'select',summary:'Inspect an exact drawing coordinate.',options:'Point input or pointer acquisition',limits:'Reports XY coordinates; Z remains zero.',example:'ID → 25.5,40'},
+  {name:'AREA',aliases:geometry.commandAliasesFor('AREA'),group:'Measure',icon:'rectangle',summary:'Inspect the area and perimeter of a point polygon.',options:'Successive polygon points · Close or Enter to finish · Local Undo',limits:'Straight point polygons only; object, Add and Subtract options are unavailable.',example:'AREA → 0,0 → 100,0 → 100,50 → 0,50 → Enter'},
+  {name:'MOVE',aliases:geometry.commandAliasesFor('MOVE'),group:'Modify',icon:'move',summary:'Translate selected geometry without changing its size.',options:'Select objects · Base point or Displacement (D) · Destination, or a length along the cursor direction · Enter uses the base point as displacement',limits:'Displacement accepts X,Y or distance<angle.',example:'M → select objects → Enter → 0,0 → @20,10'},
+  {name:'COPY',aliases:geometry.commandAliasesFor('COPY'),group:'Modify',icon:'copy',summary:'Copy geometry to one or several destinations.',options:'Base or Displacement (D) · Destinations, or lengths along the cursor direction · Mode: Single / Multiple · Undo (U) · Enter / Exit to finish',limits:'Every @destination and length is relative to the original base. Enter before the first copy uses the base point as displacement. Array is unavailable; mode applies to this command.',example:'CO → select objects → Enter → 0,0 → @20,0 → @40,0 → Enter'},
+  {name:'ROTATE',aliases:geometry.commandAliasesFor('ROTATE'),group:'Modify',icon:'rotate',summary:'Rotate geometry about a base point.',options:'Base point · Signed angle in the drawing input unit, explicit angle suffix, or picked direction · Copy (C) · Reference (R): reference angle typed or by two points, then new angle typed, picked or by Points (P)',limits:'Planar rotation about the base point.',example:'RO → select objects → Enter → 0,0 → 30deg'},
+  {name:'SCALE',aliases:geometry.commandAliasesFor('SCALE'),group:'Modify',icon:'scale',summary:'Scale selected geometry uniformly about a base.',options:'Base point · Positive scale factor · Copy (C) · Reference (R): reference length typed or by two points, then new length typed, picked or by Points (P)',limits:'Uniform scaling; lengths must be positive.',example:'SC → select objects → Enter → 0,0 → 2'},
+  {name:'MIRROR',aliases:geometry.commandAliasesFor('MIRROR'),group:'Modify',icon:'mirror',summary:'Reflect geometry across a two-point mirror line.',options:'Two mirror-line points · Delete source: Yes / No',limits:'MESH, POLY3D and INSERT selections are rejected. Mirror-line points must be distinct; the default retains source objects.',example:'MI → select objects → Enter → 0,0 → 0,100 → N'},
+  {name:'OFFSET',aliases:geometry.commandAliasesFor('OFFSET'),group:'Modify',icon:'offset',summary:'Create parallel or concentric geometry at a distance.',options:'Positive distance, Enter for the last one, or Through (T) · Source object · Side point or through point · Repeat · Undo (U) · Enter to finish',limits:'Line, arc, circle, rectangle and straight polyline sources. Polyline corners are mitred; an offset that would fold a polyline back is refused. Erase-source and layer options are unavailable.',example:'O → 10 → pick source → pick side → Enter'},
+  {name:'TRIM',aliases:geometry.commandAliasesFor('TRIM'),group:'Modify',icon:'trim',summary:'Trim unwanted portions to cutting boundaries; Quick uses all eligible edges.',options:'Quick / Standard · cuTting edges · Fence / Crossing / Quick freehand · Shift extends · Project · Edge (Standard) · eRase · Undo · Enter to finish',limits:'Quick is the default and erases an ordinary supported target when it cannot be trimmed. Use Mode → Standard to select boundaries explicitly. Analytic LINE, ARC, CIRCLE, straight PLINE/RECTANG/POLY3D targets; unsupported curves, hatch targets and generated architecture reject. View projection and bulk fences require orthographic views.',example:'TR → pick unwanted portion → Shift+pick to extend → U to undo locally → Enter'},
+  {name:'EXTEND',aliases:geometry.commandAliasesFor('EXTEND'),group:'Modify',icon:'extend',summary:'Extend an ordinary open path to a boundary; Shift trims instead.',options:'Quick / Standard · cuTting edges · Fence / Crossing · Shift trims · Project · Edge (Standard) · Undo · Enter to finish',limits:'Open LINE, ARC and straight polyline targets. Closed paths cannot be extended. Generated architecture, unsupported curves and perspective bulk selections reject without approximation.',example:'EX → pick near the endpoint to extend → Shift+pick to trim → Enter'},
+  {name:'PICKADD',aliases:geometry.commandAliasesFor('PICKADD'),group:'Settings',icon:'settings',summary:'Choose whether picks add to the selection.',options:'0 Each pick or window replaces the selection; Shift toggles · 1 or 2 Picks and windows add; Shift removes',limits:'A user preference shared by every drawing and kept between sessions, not saved in drawing files. Esc clears the selection.',example:'PICKADD → 2'},
+  {name:'TRIMEXTENDMODE',aliases:geometry.commandAliasesFor('TRIMEXTENDMODE'),group:'Settings',icon:'settings',summary:'Set this drawing to Standard (0) or Quick (1) trim/extend behavior.',options:'0 Standard · 1 Quick',limits:'Saved per drawing. Quick trimming can erase an untrimmable supported target; Standard first selects cutting boundaries.',example:'TRIMEXTENDMODE → 0'},
+  {name:'EDGEMODE',aliases:geometry.commandAliasesFor('EDGEMODE'),group:'Settings',icon:'settings',summary:'Choose actual (0) or implied extended (1) cutting edges.',options:'0 No extend · 1 Extend',limits:'The implied edge setting applies to Standard trim/extend; unsupported natural-path extrapolation is rejected.',example:'EDGEMODE → 1'},
+  {name:'PROJMODE',aliases:geometry.commandAliasesFor('PROJMODE'),group:'Settings',icon:'settings',summary:'Choose trim/extend intersection projection for this drawing.',options:'0 None / true 3D · 1 UCS XY · 2 View',limits:'View uses an orthographic basis. Perspective View and perspective bulk selections are explicitly unsupported.',example:'PROJMODE → 1'},
+  {name:'BREAK',aliases:geometry.commandAliasesFor('BREAK'),group:'Modify',icon:'break',summary:'Remove a portion between two points on a line.',options:'Select a line · First break point · Second break point',limits:'Straight LINE targets only. Input points are projected onto the selected line; both projected positions must lie within its segment.',example:'BR → select a line → first point → second point'},
+  {name:'JOIN',aliases:geometry.commandAliasesFor('JOIN'),group:'Modify',icon:'join',summary:'Join connected lines and open polylines into one polyline.',options:'Select connected lines / open polylines · Enter · Connected loops become closed polylines',limits:'Shared endpoints must coincide exactly; the chain cannot branch or be disconnected. Arcs, circles and already closed polylines cannot be joined.',example:'J → select connected lines → Enter'},
+  {name:'EXPLODE',aliases:geometry.commandAliasesFor('EXPLODE'),group:'Modify',icon:'explode',summary:'Convert rectangles or polylines into separate line segments.',options:'Select rectangles / polylines · Enter',limits:'Select only rectangles and polylines. Other selected types reject the edit; each resulting segment inherits the source properties.',example:'X → select a rectangle or polyline → Enter'},
+  {name:'MATCHPROP',aliases:geometry.commandAliasesFor('MATCHPROP'),group:'Modify',icon:'copy',summary:'Copy layer, color, linetype, lineweight, text and dimension style from one object to others.',options:'Source object (a single preselected object is used) · Destination picks, each applied at once · Settings (S): toggle Color / LAyer / LType / LWeight / Text / Dim · Enter to finish',limits:'Destinations are picked one at a time; window selection of destinations is unavailable. The whole command is one Undo step. Text matches style and height; Dim matches dimension style.',example:'MA → pick source → pick destinations → Enter'},
+  {name:'PROPERTIES',aliases:geometry.commandAliasesFor('PROPERTIES'),group:'Modify',icon:'settings',shortcut:'Ctrl+1',summary:'Inspect and edit the selection in the Properties inspector.',options:'Select objects, then edit layer, color, lineweight, linetype and geometry in the inspector',limits:'The inspector stays docked; this focuses it.',example:'PR'},
+  {name:'ERASE',aliases:geometry.commandAliasesFor('ERASE'),group:'Modify',icon:'delete',summary:'Erase selected unlocked objects.',options:'Preselect objects, or select then Enter',limits:'Hidden and locked geometry cannot be erased.',example:'E → select objects → Enter'},
+  {name:'COPYCLIP',aliases:geometry.commandAliasesFor('COPYCLIP'),group:'Clipboard',icon:'copy',shortcut:'Ctrl+C',summary:'Copy selected geometry to the drawing clipboard.',options:'Select objects · Enter',limits:'Native clipboard contains Linecraft geometry. Text fields use their normal copy behavior.',example:'Select objects → COPYCLIP'},
+  {name:'CUTCLIP',aliases:geometry.commandAliasesFor('CUTCLIP'),group:'Clipboard',icon:'delete',shortcut:'Ctrl+X',summary:'Copy geometry, then remove it after a successful clipboard write.',options:'Select objects · Enter',limits:'A failed clipboard write retains the source geometry. Undo restores a completed cut.',example:'Select objects → CUTCLIP'},
+  {name:'COPYBASE',aliases:geometry.commandAliasesFor('COPYBASE'),group:'Clipboard',icon:'clipboard',shortcut:'Ctrl+Shift+C',summary:'Copy geometry with a specific placement base.',options:'Base point · Select objects · Enter; preselected objects are retained',limits:'The clipboard base is fixed for subsequent paste placement.',example:'COPYBASE → 0,0 → select objects → Enter'},
+  {name:'PASTECLIP',aliases:geometry.commandAliasesFor('PASTECLIP'),group:'Clipboard',icon:'clipboard',shortcut:'Ctrl+V',summary:'Place geometry from the drawing clipboard.',options:'Destination point · Placement preview',limits:'Native paste reads recognized Linecraft geometry only. Browser mode keeps an internal drawing clipboard.',example:'PASTECLIP → 100,40'},
+  {name:'PLOT',aliases:geometry.commandAliasesFor('PLOT'),group:'Output',icon:'plot',summary:'Produce a vector PDF from the current drawing.',options:'Current space / Model extents / One paper layout / Ordered paper layouts · Per-page preview · Color / grayscale / monochrome · Lineweights',limits:'Paper layouts retain their physical page sizes and saved viewport scales. Model extents support fit or exact scale. 3D views use projected wireframe. Physical printer jobs and native plot-style tables are unavailable.',example:'PLOT → Selected paper layouts → select and order sheets → Save ordered PDF'},
+  {name:'PUBLISH',aliases:geometry.commandAliasesFor('PUBLISH'),group:'Output',icon:'publish',summary:'Publish reusable sheet sets, temporary layout selections or saved drawings as one PDF.',options:'Current drawing: select and order up to 32 paper layouts; save up to 32 named sets · Per-page preview · Saved drawings: native picker for up to 20 files',limits:'Saved sets belong to this drawing and use exact layout IDs. Missing layouts and unsaved named selections block output until explicitly repaired or used as temporary. Set edits are drawing changes with Undo; publishing is read-only. Cross-document sets and batch DWG/DXF publishing are unavailable.',example:'PUBLISH → Current drawing layouts → choose saved set → review pages → Save ordered PDF'},
+  {name:'UNDO',aliases:geometry.commandAliasesFor('UNDO'),group:'Navigate',icon:'undo',shortcut:'Ctrl+Z',summary:'Undo the previous completed edit.',options:'Undo the latest edit or the active command’s supported local step',limits:'A finished multi-destination COPY is one undo group.',example:'U'},
+  {name:'REDO',aliases:geometry.commandAliasesFor('REDO'),group:'Navigate',icon:'redo',shortcut:'Ctrl+Y',summary:'Restore the last undone completed edit.',options:'Redo latest undone edit',limits:'A new edit clears redo history.',example:'REDO'},
+  {name:'ZOOM',aliases:geometry.commandAliasesFor('ZOOM'),group:'Navigate',icon:'fit',summary:'Fit visible geometry or set an unlocked viewport scale.',options:'Extents (E) · Positive factorXP in an unlocked model viewport · Wheel zoom anchored at cursor',limits:'XP means paper millimeters per model coordinate unit. For an inch model, 25.4/96XP sets 1/8 inch per foot. General X zoom and a scale-list editor are unavailable. View scale is bounded; tiny or extreme geometry may remain below screen resolution.',example:'Z → E; inch-model viewport: Z → 25.4/96XP'},
+  {name:'HELP',aliases:geometry.commandAliasesFor('HELP'),group:'Navigate',icon:'help',summary:'Search this command reference.',options:'Search by name, alias or task',limits:'The reference describes this application’s implemented scope.',example:'HELP'},
 ];
 const unavailableCatalog=[
   ['HATCH','Fill closed regions with a hatch pattern.','Regions remain outlines; patterned and solid fills are unavailable.'],
@@ -165,7 +191,7 @@ const unavailableCatalog=[
   ['ARRAYRECT','Create a rectangular pattern of repeated objects.','COPY supports individual repeated destinations; rectangular array objects are unavailable.'],
   ['FILLET','Connect edges with a rounding arc.','Automatic fillet construction and edge trimming are unavailable.'],
   ['CHAMFER','Create a beveled corner between edges.','Automatic chamfer construction is unavailable.'],
-  ['ELLIPSE','Draw an ellipse or elliptical arc.','Circular circles and arcs are supported; elliptical geometry is unavailable.'],
+  ['ELLIPSE','Draw an analytic ellipse or elliptical arc.','Use Arc at the initial prompt; arbitrary planes, Isocircle, Rotation and Included Angle are unavailable.'],
   ['SPLINE','Draw a smooth curve through control points.','Spline geometry and curve fitting are unavailable.'],
   ['STRETCH','Stretch parts of selected geometry.','Edit individual blue grips or move complete objects; crossing-window stretch is unavailable.'],
   ['PEDIT','Edit polyline segments and options.','Polyline vertex grips, JOIN and EXPLODE are available; the PEDIT command is unavailable.'],
@@ -215,7 +241,8 @@ function camera3D(){const viewport=renderingViewport();if(!viewport)return state
 const toScreen = point => {const viewport=renderingViewport();if(viewport&&geometry.viewportModelToPaper){try{const projected=geometry.viewportModelToPaper(point,viewport,state().settings);return{...paperToScreen(projected),depth:projected.depth,clipped:false};}catch{return{x:NaN,y:NaN,depth:NaN,clipped:true};}}return paperSpace()&&!renderContext||renderContext?.space==='paper'?paperToScreen(point):modelWorkspace()?view3d.projectPoint(point,camera3D(),width,height):worldToScreen(point,state().viewport,width,height);};
 const toWorld = point => {if(paperSpace())return screenToPaper(point);if(modelWorkspace()){const ray=view3d.screenRay(point,camera3D(),width,height);return geometry.intersectPlaneRay?geometry.intersectPlaneRay(ray,activePlane()):view3d.intersectConstructionPlane(ray,state().settings?.constructionElevation??0);}const viewport=currentViewport();return viewport&&geometry.viewportPaperToModel?geometry.viewportPaperToModel(screenToPaper(point),viewport,state().settings):screenToWorld(point,state().viewport,width,height);};
 const viewScale=()=>renderingViewport()?paperView().scale*geometry.modelUnitMillimeters(state().settings)/renderingViewport().scaleDenominator:paperSpace()||renderContext?.space==='paper'?paperView().scale:state().viewport.scale;
-function inkFor(entity,color){const layer=layerFor(entity),ink=color||entity.color||layer?.color||'#dce5e9',source=entity.color!==undefined?entity.colorSource:layer?.colorSource;if(color)return color;if(source==='aci-7')return currentLayout()?'#000000':'#ffffff';if(source==='true-color'||!currentLayout())return ink;const rgb=/^#[a-f\d]{6}$/i.test(ink)?[1,3,5].map(index=>parseInt(ink.slice(index,index+2),16)):null;return rgb&&rgb.every(value=>value>190)?'#263742':ink;}
+function aci7Ink(){return currentLayout()?'#000000':'#ffffff';}
+function inkFor(entity,color){const layer=layerFor(entity),ink=color||entity.color||layer?.color||'#dce5e9',source=entity.color!==undefined?entity.colorSource:layer?.colorSource;if(color)return color;if(source==='aci-7')return aci7Ink();if(source==='true-color'||!currentLayout())return ink;const rgb=/^#[a-f\d]{6}$/i.test(ink)?[1,3,5].map(index=>parseInt(ink.slice(index,index+2),16)):null;return rgb&&rgb.every(value=>value>190)?'#263742':ink;}
 const is3DEntity=entity=>['MESH','POLY3D'].includes(entity.type);
 const spatialCurve=entity=>['CIRCLE3D','ARC3D'].includes(entity.type);
 const modalIds=['annotation-dialog','settings-dialog','plot-dialog','page-setup-dialog','viewport-scale-dialog','layer-manager-dialog','architecture-dialog','structural-bridge-dialog','structural-boundary-dialog'];
@@ -240,7 +267,7 @@ function projectionEdges(entity){
   return geometry.entityEdges?geometry.entityEdges(entity,state()):entity.type==='LINE'?[[entity.start,entity.end]]:[];
 }
 function projectionFills(entity){if(entity.type==='MESH'||!geometry.entityDisplayPrimitives)return[];if(entity.type==='INSERT')return displayInsertChildren(entity).flatMap(projectionFills);if(entity.type==='HATCH'&&entity.pattern==='solid'&&['CIRCLE','ELLIPSE'].includes(entity.boundary.type))return[curveDisplayPoints(entity.boundary)];const primitive=geometry.entityDisplayPrimitives(entity,drawingContext());return(primitive.fills||[]).map(fill=>Array.isArray(fill)?fill:fill.points).filter(points=>points?.length>=3);}
-function modelPoints(entities=visibleEntities()){return entities.flatMap(entity=>{if(entity.type==='INSERT')return modelPoints(displayInsertChildren(entity));const points=[...geometry.entityPoints(entity,drawingContext())];if(entity.type==='HATCH')points.push(...modelPoints([entity.boundary]));else if(['CIRCLE','ELLIPSE'].includes(entity.type)){const major=entity.type==='CIRCLE'?{x:entity.radius,y:0}:entity.major,ratio=entity.type==='CIRCLE'?1:entity.ratio;points.push(...view3d.planarCurveExtrema(entity.center,major,ratio,camera3D()));if(camera3D().projection==='perspective')points.push(...curveDisplayPoints(entity));}else if(entity.type==='SPLINE'){points.push(...geometry.splineBezierSegments(entity).flat(),...geometry.sampleCurve(entity,Math.min(4096,Math.max(256,entity.controlPoints.length*8))));}else if(entity.type==='ARC'||spatialCurve(entity))points.push(...curveDisplayPoints(entity));return points;});}
+function modelPoints(entities=visibleEntities()){return entities.flatMap(entity=>{if(entity.type==='INSERT')return modelPoints(displayInsertChildren(entity));const points=[...geometry.entityPoints(entity,drawingContext())];if(entity.type==='HATCH')points.push(...modelPoints([entity.boundary]));else if(['CIRCLE','ELLIPSE'].includes(entity.type)&&entity.sweepParam===undefined){const major=entity.type==='CIRCLE'?{x:entity.radius,y:0}:entity.major,ratio=entity.type==='CIRCLE'?1:entity.ratio;points.push(...view3d.planarCurveExtrema(entity.center,major,ratio,camera3D()));if(camera3D().projection==='perspective')points.push(...curveDisplayPoints(entity));}else if(entity.type==='ELLIPSE'){points.push(...curveDisplayPoints(entity));}else if(entity.type==='SPLINE'){points.push(...geometry.splineBezierSegments(entity).flat(),...geometry.sampleCurve(entity,Math.min(4096,Math.max(256,entity.controlPoints.length*8))));}else if(entity.type==='ARC'||spatialCurve(entity))points.push(...curveDisplayPoints(entity));return points;});}
 function projectedPick(screen,entities=selectableEntities()){if(!insideActiveViewport(screen))return null;return view3d.pickProjected(entities,screen,camera3D(),width,height,8,currentViewport()?viewportWorldEdges:projectionEdges,projectionFills);}
 function insideScreenPolygon(point,polygon){if(!finiteScreenPoint(point)||polygon.length<3)return false;let inside=false;for(let i=0,j=polygon.length-1;i<polygon.length;j=i++){const a=polygon[j],b=polygon[i],dx=b.x-a.x,dy=b.y-a.y,cross=(point.x-a.x)*dy-(point.y-a.y)*dx;if(Math.abs(cross)<=1e-7*Math.max(1,Math.abs(dx),Math.abs(dy))&&point.x>=Math.min(a.x,b.x)-1e-7&&point.x<=Math.max(a.x,b.x)+1e-7&&point.y>=Math.min(a.y,b.y)-1e-7&&point.y<=Math.max(a.y,b.y)+1e-7)return true;if((a.y>point.y)!==(b.y>point.y)&&point.x<(b.x-a.x)*(point.y-a.y)/(b.y-a.y)+a.x)inside=!inside;}return inside;}
 function activeViewportMask(){const viewport=currentViewport();return viewport?viewportBoundary(viewport).map(paperToScreen):null;}
@@ -291,7 +318,15 @@ function projectedSnap(screen,{excludeRoofGroupId=null,modes=state().settings?.s
     const candidates=geometry.snapCandidates?geometry.snapCandidates(entity,drawingContext(),{anchor:modes.includes('perpendicular')?anchor:null}):entity.type==='CIRCLE'||entity.type==='ARC'?[{point:entity.center,type:'center'},...(entity.type==='CIRCLE'?geometry.entityPoints(entity,drawingContext()).map(point=>({point,type:'quadrant'})):[{point:geometry.arcPoint(entity,0),type:'endpoint'},{point:geometry.arcPoint(entity,1),type:'endpoint'},{point:geometry.arcPoint(entity,.5),type:'midpoint'}])]:pointsOf(entity).map(point=>({point,type:'endpoint'}));
     if(!geometry.snapCandidates&&!['TEXT','MTEXT','DIMENSION','CIRCLE','ARC'].includes(entity.type))for(const[a,b]of projectionEdges(entity))candidates.push({point:{x:a.x+(b.x-a.x)/2,y:a.y+(b.y-a.y)/2,z:(a.z??0)+((b.z??0)-(a.z??0))/2},type:'midpoint'});
     for(const candidate of candidates){if(!modes.includes(candidate.type)||ordinaryGripStage&&!ordinaryGripPointOnPlane(candidate.point,ordinaryGripStage.plane))continue;const p=toScreen(candidate.point),distance=Math.hypot(p.x-screen.x,p.y-screen.y);if(p.clipped||!insideActiveViewport(p)||distance>10||modelWorkspace()&&camera3D().renderMode==='shaded'&&view3d.pointOccluded(candidate.point,meshes,camera3D(),width,height))continue;if(!winner||distance<winner.distance-1e-6||Math.abs(distance-winner.distance)<1e-6&&candidate.type==='endpoint')winner={...candidate,point:{...candidate.point,z:candidate.point.z??0},distance,entityId:entity.id};}
-  }return winner;
+  }
+  // Intersection and Nearest are planar World XY constructions found around the
+  // cursor's world point; the same 10-pixel screen aperture then accepts them.
+  const curveModes=modes.filter(mode=>['intersection','nearest'].includes(mode)),scale=viewScale();
+  if(curveModes.length&&pointer&&Number.isFinite(scale)&&scale>0&&(!winner||curveModes.includes('intersection'))){
+    const curves=entities.filter(e=>e.id!==drag?.entityId&&e.id!==ordinaryGripStage?.entityId),found=geometry.curveSnap(curves,pointer,10/scale,winner?['intersection']:curveModes,drawingContext());
+    if(found){const p=toScreen({...found.point,z:0}),distance=Math.hypot(p.x-screen.x,p.y-screen.y);if(!p.clipped&&insideActiveViewport(p)&&distance<=10&&(!winner||distance<winner.distance-1e-6))winner={point:{...found.point,z:0},type:found.type,distance,entityId:found.entityId};}
+  }
+  return winner;
 }
 
 // Document content, rather than an edit counter or camera state, determines unsaved work.
@@ -304,16 +339,2411 @@ function documentFingerprint() {
   return contentFingerprint(editorDocument());
 }
 function editorDocument(source=editor){const value=source.serialize();return typeof value==='string'?JSON.parse(value):value;}
-function contentFingerprint(value){return JSON.stringify(canonicalContent({entities:value.entities,layers:value.layers,currentLayer:value.currentLayer,settings:value.settings,textStyles:value.textStyles,dimStyles:value.dimStyles,currentTextStyle:value.currentTextStyle,currentDimStyle:value.currentDimStyle,blocks:value.blocks||[],layouts:value.layouts||[],sheetSets:value.sheetSets||[],imageResources:value.imageResources||[],rasterSettings:value.rasterSettings,ucs:value.ucs,architecture:value.architecture||null}));}
+function contentFingerprint(value){if(value.format==='Linecraft/3')return JSON.stringify(canonicalContent(value));return JSON.stringify(canonicalContent({entities:value.entities,layers:value.layers,currentLayer:value.currentLayer,settings:value.settings,textStyles:value.textStyles,dimStyles:value.dimStyles,currentTextStyle:value.currentTextStyle,currentDimStyle:value.currentDimStyle,blocks:value.blocks||[],layouts:value.layouts||[],sheetSets:value.sheetSets||[],imageResources:value.imageResources||[],rasterSettings:value.rasterSettings,ucs:value.ucs,architecture:value.architecture||null,...(value.dxfMetadata==null?{}:{dxfMetadata:value.dxfMetadata})}));}
 function isDirty() {return importedAwaitingSave||documentFingerprint() !== savedFingerprint;}
 function serializedDrawing() {
   const value=editor.serialize();return typeof value==='string'?value:JSON.stringify(value,null,2);
 }
-function documentInfo() {return {dirty:isDirty(),name:documentName,text:serializedDrawing()};}
-function syncDesktop() {if(desktop)desktop.setDocumentState(documentInfo());}
+function documentInfo() {
+  const info={dirty:isDirty(),name:documentName,text:serializedDrawing()};
+  if(desktop?.adoptDocument&&documentBinding&&documentBindingAcceptedEditor===editor&&documentBindingAcceptedGeneration===getEditorDocumentGeneration(editor)&&documentBindingAcceptedText===info.text)info.binding={...documentBinding};
+  return info;
+}
+function syncDesktop() {
+  if(!desktop)return;
+  if(typeof desktop.adoptDocument==='function'){if(documentBootstrapReady)void synchronizeDocumentBinding(true);return;}
+  desktop.setDocumentState(documentInfo());
+}
+function documentBindingRefusal(code='DOCUMENT_GENERATION_STALE') {
+  return {ok:false,changed:false,code,message:code==='DXF_CUSTODY_BUSY'?'Finish the current document operation before continuing.':'The document could not be acknowledged. Keep the current drawing open.'};
+}
+function rendererExactRecord(value,keys) {
+  if(!value||typeof value!=='object'||Array.isArray(value)||![Object.prototype,null].includes(Object.getPrototypeOf(value)))return false;
+  const own=Reflect.ownKeys(value);
+  return own.length===keys.length&&own.every(key=>typeof key==='string'&&keys.includes(key)&&Object.getOwnPropertyDescriptor(value,key)?.enumerable&&Object.hasOwn(Object.getOwnPropertyDescriptor(value,key),'value'));
+}
+function acceptedReplyBinding(reply,expected) {
+  if(!rendererExactRecord(reply,['ok','binding'])||reply.ok!==true)return null;
+  const b=reply.binding;
+  if(!rendererExactRecord(b,['format','generation','token'])||b.format!=='LinecraftDocumentBinding/1'||!Number.isSafeInteger(b.generation)||b.generation<=0||typeof b.token!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(b.token))return null;
+  if(expected&&(b.generation<=expected.generation||b.token===expected.token))return null;
+  return Object.freeze(structuredClone(b));
+}
+function bindingSnapshot() {
+  return {editor,generation:getEditorDocumentGeneration(editor),text:serializedDrawing()};
+}
+function bindingSnapshotMatches(snapshot) {
+  return editor===snapshot.editor&&getEditorDocumentGeneration(editor)===snapshot.generation&&serializedDrawing()===snapshot.text;
+}
+function exposeDocumentBinding(binding,snapshot) {
+  documentBindingAcceptedEditor=snapshot.editor;documentBindingAcceptedGeneration=snapshot.generation;documentBindingAcceptedText=snapshot.text;documentBinding=binding;
+}
+function sendBoundDocumentMetadata() {
+  if(documentReloadPreparation||documentResumeArmed||documentPDFOperation||(documentClipboardOperation||documentImageOperation||documentTextOperation||documentStructuralLoadOperation||documentStructuralExportOperation||documentStructuralImportOperation)&&documentAdoptionPending)return;
+  try{desktop.setDocumentState(documentInfo());}catch{} // Display failure cannot revoke accepted authority.
+}
+async function synchronizeDocumentBinding(automatic=false) {
+  if(documentAcquisitionIntent||documentResumeArmed||documentReloadPreparation)return documentBindingRefusal();
+  const bootstrap=arguments[1]??null;
+  if(desktop?.adoptDocument&&!documentBootstrapReady&&(!bootstrap||bootstrap!==documentBootstrapOperation))return documentBindingRefusal('DXF_CUSTODY_BUSY');
+  if(!desktop||typeof desktop.adoptDocument!=='function')return documentBindingRefusal();
+  if(documentAdoptionPending)return documentBindingRefusal('DXF_CUSTODY_BUSY');
+  if(documentBindingPromise)return documentBindingPromise;
+  if(documentBindingFailure){
+    if(documentBindingFailure!=='local-conflict'||automatic)return documentBindingRefusal();
+    documentBindingFailure=null; // Explicit reconciliation can use a known accepted cursor.
+  }
+  let snapshot;
+  try{snapshot=bindingSnapshot();}catch{documentBinding=null;documentBindingFailure='snapshot';return documentBindingRefusal();}
+  if(documentBinding&&documentBindingAcceptedEditor===snapshot.editor&&documentBindingAcceptedGeneration===snapshot.generation&&documentBindingAcceptedText===snapshot.text){sendBoundDocumentMetadata();return {ok:true,changed:false};}
+  const epoch=documentBindingEpoch,sequence=++documentBindingSequence;
+  documentBinding=null;documentBindingPending=true;
+  const operation=Promise.resolve().then(async()=>{
+    const owns=()=>documentBindingEpoch===epoch&&documentBindingSequence===sequence&&documentBindingPromise===operation&&(!bootstrap||documentBootstrapOperation===bootstrap);
+    try{
+      while(owns()){
+        if(bootstrap&&(bootstrap!==documentBootstrapOperation||bootstrap.editor!==editor)){documentBindingFailure='local-conflict';return documentBindingRefusal();}
+        snapshot=bindingSnapshot();const expected=documentTransportBinding;
+        let reply;
+        try{reply=await desktop.adoptDocument({version:1,expectedBinding:expected?structuredClone(expected):null,text:snapshot.text});}
+        catch{if(owns())documentBindingFailure='unknown-delivery';return documentBindingRefusal();}
+        if(!owns())return documentBindingRefusal();
+        const binding=acceptedReplyBinding(reply,expected);
+        if(!binding){documentBindingFailure='unacknowledged';return documentBindingRefusal();}
+        documentTransportBinding=binding;
+        if(bootstrap&&(bootstrap!==documentBootstrapOperation||bootstrap.editor!==editor)){documentBindingFailure='local-conflict';return documentBindingRefusal();}
+        if(!bindingSnapshotMatches(snapshot))continue;
+        exposeDocumentBinding(binding,snapshot);sendBoundDocumentMetadata();return {ok:true,changed:false};
+      }
+      return documentBindingRefusal();
+    }catch{if(owns()){documentBinding=null;documentBindingFailure='unacknowledged';}return documentBindingRefusal();}
+    finally{if(owns()){documentBindingPending=false;documentBindingPromise=null;}}
+  });
+  documentBindingPromise=operation;return operation;
+}
+function custodyAdmissionBusy(actionLease=null) {
+  return fileOpenDeferralReason(actionLease)||viewportNavigationTimer!==null||viewportFrameRequest!==null||clipboardReadPending||clipboardCutPending||scriptingPending||documentAdoptionPending||documentBindingPending;
+}
+async function admitDXFNativeCustody(native) {
+  if(desktop?.adoptDocument&&!documentBootstrapReady)return documentBindingRefusal('DXF_CUSTODY_BUSY');
+  if(custodyAdmissionBusy())return documentBindingRefusal('DXF_CUSTODY_BUSY');
+  if(!desktop||typeof desktop.adoptDocument!=='function'||documentBindingFailure)return documentBindingRefusal();
+  const owner=editor,prepared=reserveEditorDocumentReplacement(owner,native);
+  if(!prepared.ok)return prepared;
+  const epoch=documentBindingEpoch,sequence=++documentBindingSequence,expected=documentTransportBinding;
+  const owns=()=>documentBindingEpoch===epoch&&documentBindingSequence===sequence;
+  let consumed=false;
+  documentAdoptionPending=true;documentBindingPending=true;documentBinding=null;
+  try{
+    let reply;
+    try{reply=await desktop.adoptDocument({version:1,expectedBinding:expected?structuredClone(expected):null,text:prepared.text});}
+    catch{if(owns())documentBindingFailure='unknown-delivery';return documentBindingRefusal();}
+    if(!owns())return documentBindingRefusal();
+    const binding=acceptedReplyBinding(reply,expected);
+    if(!binding){documentBindingFailure='unacknowledged';return documentBindingRefusal();}
+    documentTransportBinding=binding;
+    if(owner!==editor){documentBindingFailure='local-conflict';return documentBindingRefusal();}
+    const committed=commitEditorDocumentReplacement(owner,prepared.reservation);consumed=true;
+    if(!committed.ok){documentBindingFailure='local-conflict';return committed;}
+    const snapshot=bindingSnapshot();
+    if(snapshot.text!==prepared.text){documentBindingFailure='local-conflict';return documentBindingRefusal();}
+    exposeDocumentBinding(binding,snapshot);sendBoundDocumentMetadata();
+    try{update();}catch{} // UI refresh cannot turn a synchronous accepted commit into a refusal.
+    return committed;
+  }catch{if(owns()){documentBinding=null;documentBindingFailure='unacknowledged';}return documentBindingRefusal();}
+  finally{
+    if(!consumed)releaseEditorDocumentReplacement(owner,prepared.reservation);
+    if(owns()){documentAdoptionPending=false;documentBindingPending=false;}
+  }
+}
+function bootstrapBoundDesktopDocument() {
+  if(!desktop||typeof desktop.adoptDocument!=='function'||documentBootstrapReady)return Promise.resolve(true);
+  if(documentBootstrapPromise)return documentBootstrapPromise;
+  const operation=Object.freeze({editor,epoch:documentBindingEpoch,sequence:documentBindingSequence});
+  documentBootstrapOperation=operation;
+  const owns=()=>documentBootstrapOperation===operation&&editor===operation.editor&&documentBindingEpoch===operation.epoch;
+  const task=Promise.resolve().then(async()=>{
+    try{
+      if(!owns()||developmentState.restoreError){if(owns())documentBootstrapFailure='checkpoint';return false;}
+      if(documentBinding||documentTransportBinding||documentBindingPromise||documentBindingFailure||documentAdoptionPending||documentBindingPending){documentBootstrapFailure='authority';return false;}
+      if(developmentMode){
+        const witness=readDocumentResumeWitness();
+        if(witness!==null){
+          if(!witness){documentBootstrapFailure='resume-invalid';return false;}
+          const record=Object.freeze({witness,before:Object.freeze(bindingSnapshot()),metadata:Object.freeze(acquisitionLocalMetadata()),epoch:documentBindingEpoch,sequence:documentBindingSequence});
+          documentResumeRecovery=record;return await performDocumentResume(operation,record);
+        }
+        await negotiateDevelopmentRecovery();
+        if(!owns())return false;
+        const receipt=developmentNegotiationReceipt;
+        if(!receipt||receipt.epoch!==developmentNegotiationEpoch||receipt.binding!==developmentBinding){documentBootstrapFailure='recovery-unknown';return false;}
+      }
+      if(!owns()||documentBindingSequence!==operation.sequence||documentBinding||documentTransportBinding||documentBindingFailure)return false;
+      const adopted=await synchronizeDocumentBinding(false,operation);
+      if(!owns())return false;
+      if(!adopted.ok||documentBindingFailure||!documentBinding||documentBindingAcceptedEditor!==editor||documentBindingAcceptedGeneration!==getEditorDocumentGeneration(editor)||documentBindingAcceptedText!==serializedDrawing()){documentBootstrapFailure='adoption';return false;}
+      documentBootstrapReady=true;documentBootstrapFailure=null;try{update();}catch{}scheduleFileOpen();return true;
+    }catch{if(owns())documentBootstrapFailure='unknown';return false;}
+    finally{if(owns()){documentBootstrapOperation=null;updateDocumentResumeControl();}}
+  });
+  documentBootstrapPromise=task;return task;
+}
+let documentAcquisitionRecovery=null,documentAcquisitionIntent=null;
+function validAcquisitionTicket(value) {
+  return typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+function validDXFOpenReport(report){
+  const count=value=>Number.isSafeInteger(value)&&value>=0;
+  const rows=(value,valid)=>Array.isArray(value)&&value.length<=24&&Reflect.ownKeys(value).length===value.length+1&&
+    Array.from({length:value.length},(_,index)=>Object.getOwnPropertyDescriptor(value,String(index)))
+      .every(entry=>entry?.enumerable&&Object.hasOwn(entry,'value')&&valid(entry.value));
+  return rendererExactRecord(report,['supportedEntities','modelViewports','unsupportedEntities','unsupportedTypes','warnings','detailsOmitted'])&&
+    count(report.supportedEntities)&&count(report.modelViewports)&&report.modelViewports<=512&&
+    count(report.unsupportedEntities)&&typeof report.detailsOmitted==='boolean'&&
+    rows(report.unsupportedTypes,row=>rendererExactRecord(row,['type','count'])&&typeof row.type==='string'&&/^[A-Z0-9_]{1,48}$/.test(row.type)&&
+      count(row.count)&&row.count>0&&row.count<=report.unsupportedEntities)&&
+    rows(report.warnings,row=>rendererExactRecord(row,['message','count'])&&typeof row.message==='string'&&row.message.length>0&&
+      row.message.length<=240&&!/[\x00-\x1f\x7f]/.test(row.message)&&count(row.count)&&row.count>0)&&
+    new Set(report.unsupportedTypes.map(row=>row.type)).size===report.unsupportedTypes.length&&
+    report.unsupportedTypes.reduce((sum,row)=>sum+row.count,0)<=report.unsupportedEntities&&
+    (report.unsupportedEntities>0||report.warnings.length>0);
+}
+function validAcquisitionCandidate(candidate,keys,kind){
+  return rendererExactRecord(candidate,keys)||(kind==='open'&&rendererExactRecord(candidate,[...keys,'projectionReport'])&&
+    candidate.imported===true&&validDXFOpenReport(candidate.projectionReport));
+}
+function presentBoundDXFReport(report){
+  if(report)try{showImportReport(report,true);}catch{} // Notice rendering cannot revoke an accepted drawing.
+}
+async function acquireDesktopDocument(actionLease=null,kind='open',requestId=null) {
+  if(desktop?.adoptDocument&&!documentBootstrapReady)return documentBindingRefusal('DXF_CUSTODY_BUSY');
+  if((actionLease!==null&&actionLease!==documentActionLease)||!['open','new','request'].includes(kind)||(kind==='request'&&!validOpenRequestId(requestId))||custodyAdmissionBusy(actionLease))return documentBindingRefusal('DXF_CUSTODY_BUSY');
+  if(!desktop||typeof desktop.acquireDocument!=='function'||documentBindingFailure)return documentBindingRefusal();
+  const before=bindingSnapshot(),beforeEpoch=documentBindingEpoch,beforeBinding=documentBinding,beforeTransport=documentTransportBinding;
+  const decision={canceled:false},discard=await canDiscard(actionLease,decision);
+  if(documentBindingEpoch!==beforeEpoch||documentBinding!==beforeBinding||documentTransportBinding!==beforeTransport||custodyAdmissionBusy(actionLease)||!bindingSnapshotMatches(before))return documentBindingRefusal('DXF_CUSTODY_BUSY');
+  if(!discard)return {ok:false,canceled:kind==='request'?decision.canceled:true};
+  let intent;try{intent=crypto.randomUUID();if(!validAcquisitionTicket(intent))return documentBindingRefusal();}catch{return documentBindingRefusal();}
+  const epoch=++documentBindingEpoch,sequence=++documentBindingSequence,expected=documentTransportBinding,previousBinding=documentBinding;
+  const owns=()=>documentBindingEpoch===epoch&&documentBindingSequence===sequence&&(!actionLease||documentActionLease===actionLease),outerBusy=documentActionBusy;
+  let ticket=null,reservation=null,consumed=false,committed=false,known=true;
+  const intentRecord=Object.freeze({intent,before:Object.freeze(before),metadata:Object.freeze(acquisitionLocalMetadata()),expected,previousBinding,epoch,kind,requestId});
+  documentAcquisitionIntent=intentRecord;
+  documentAdoptionPending=true;documentBindingPending=true;documentBinding=null;
+  const refusal=()=>({...documentBindingRefusal(),changed:committed});
+  async function request(payload){known=false;const value=await desktop.acquireDocument(payload);known=true;return value;}
+  async function cancelStage(){
+    if(!ticket||!owns())return false;
+    const reply=await request({version:1,action:'cancel',ticket,binding:documentTransportBinding?structuredClone(documentTransportBinding):null});
+    if(!owns()||!rendererExactRecord(reply,['ok','changed'])||reply.ok!==true||reply.changed!==false){if(owns())documentBindingFailure='unacknowledged';return false;}
+    ticket=null;documentAcquisitionIntent=null;return true;
+  }
+  try{
+    setDocumentBusy(true);
+    const staged=await request({version:1,intent,action:kind==='new'?'prepare-new':kind==='request'?'prepare-request':'prepare',...(kind==='request'?{id:requestId}:{}),expectedBinding:expected?structuredClone(expected):null});
+    if(!owns())return refusal();
+    if(kind==='open'&&rendererExactRecord(staged,['ok','code','intent'])&&staged.ok===false&&
+      staged.code==='DOCUMENT_ACQUISITION_NO_EDITABLE_CONTENT'&&staged.intent===intent){
+      if(!acquisitionIntentLocalCurrent(intentRecord)){documentBindingFailure='local-conflict';return refusal();}
+      documentAcquisitionIntent=null;documentBinding=previousBinding;
+      return {ok:false,code:staged.code};
+    }
+    if(kind==='request'){
+      const formatRefused=rendererExactRecord(staged,['ok','code','id'])&&staged.ok===false&&
+        staged.code==='DOCUMENT_REQUEST_UNSUPPORTED_FORMAT'&&staged.id===requestId;
+      const terminalRefused=rendererExactRecord(staged,['ok','code','error'])&&staged.ok===false&&
+        staged.code==='DOCUMENT_REQUEST_ERROR'&&typeof staged.error==='string';
+      if(formatRefused||terminalRefused){
+        const current=formatRefused?acquisitionIntentLocalCurrent(intentRecord):bindingSnapshotMatches(before);
+        if(!current){documentBindingFailure='local-conflict';return refusal();}
+        documentAcquisitionIntent=null;documentBinding=previousBinding;
+        return {ok:false,terminal:true,...(formatRefused?{code:staged.code}:{})};
+      }
+    }
+    if(rendererExactRecord(staged,['ok','canceled'])&&staged.ok===false&&staged.canceled===true){documentAcquisitionIntent=null;if(bindingSnapshotMatches(before))documentBinding=previousBinding;else documentBindingFailure='local-conflict';return {ok:false,canceled:true};}
+    if(!validAcquisitionCandidate(staged,['ok','ticket','text','name','imported'],kind)||staged.ok!==true||!validAcquisitionTicket(staged.ticket)||typeof staged.text!=='string'||typeof staged.name!=='string'||!staged.name.length||staged.name.length>255||typeof staged.imported!=='boolean'){
+      documentBindingFailure='unacknowledged';return refusal();
+    }
+    const projectionReport=Object.hasOwn(staged,'projectionReport')?staged.projectionReport:null;
+    ticket=staged.ticket;
+    if(kind==='new'&&(staged.imported||staged.name!=='Untitled drawing')){documentBindingFailure='unacknowledged';await cancelStage();return refusal();}
+    if(!acquisitionIntentLocalCurrent(intentRecord)){documentBindingFailure='local-conflict';await cancelStage();return refusal();}
+    // Our own leases are excluded; every other quiescence condition is checked again.
+    const busy=document.querySelector('dialog[open]')||annotationFontRefresh||closingApplication||state().command||ordinaryGripStage||drag||cubeDrag||orbitMode||panTool||viewportNavigationDraft||viewportNavigationTimer!==null||viewportFrameRequest!==null||clipboardWritePromise||clipboardReadPending||clipboardCutPending||scriptingPending||structuralBridge.busy||plotSubmitting||canvasMenu||input.value.trim()||(textEditing()&&!commandInputFocused());
+    if(busy){await cancelStage();if(owns()&&!documentBindingFailure)documentBinding=previousBinding;return documentBindingRefusal('DXF_CUSTODY_BUSY');}
+    const prepared=reserveEditorDocumentReplacement(before.editor,staged.text);
+    if(!prepared.ok){await cancelStage();if(owns()&&!documentBindingFailure)documentBinding=previousBinding;return prepared;}
+    reservation=prepared.reservation;
+    if(prepared.text!==staged.text){documentBindingFailure='unacknowledged';await cancelStage();return refusal();}
+    const baseline=contentFingerprint(JSON.parse(prepared.text));
+    const adopted=await request({version:1,action:'adopt',ticket,expectedBinding:expected?structuredClone(expected):null,text:prepared.text});
+    if(!owns())return refusal();
+    const binding=acceptedReplyBinding(adopted,expected);
+    if(!binding){documentBindingFailure='unacknowledged';await cancelStage();return refusal();}
+    const originalCurrent=acquisitionIntentLocalCurrent(intentRecord);documentTransportBinding=binding;
+    if(!originalCurrent){documentBindingFailure='local-conflict';await cancelStage();return refusal();}
+    const result=commitEditorDocumentReplacement(before.editor,reservation);consumed=true;
+    if(!result.ok){documentBindingFailure='local-conflict';await cancelStage();return result;}
+    committed=true;const accepted=bindingSnapshot();
+    if(accepted.text!==prepared.text){documentBindingFailure='local-conflict';await cancelStage();return refusal();}
+    documentAcquisitionRecovery=Object.freeze({ticket,binding,accepted:Object.freeze(accepted),baseline,name:staged.name,imported:staged.imported,projectionReport,kind,requestId,epoch});
+    documentAcquisitionIntent=null;
+    const finished=await request({version:1,action:'finish',ticket,binding:structuredClone(binding)});
+    if(!owns())return refusal();
+    const keys=['ok','binding','name','imported',...(developmentMode?['developmentBinding']:[])];
+    if(!rendererExactRecord(finished,keys)||finished.ok!==true||!rendererExactRecord(finished.binding,['format','generation','token'])||!['format','generation','token'].every(key=>finished.binding[key]===binding[key])||(developmentMode&&(staged.imported||kind==='new'?finished.developmentBinding!==null:!validAcquisitionTicket(finished.developmentBinding)))||finished.name!==staged.name||finished.imported!==staged.imported){documentBindingFailure='unacknowledged';return refusal();}
+    ticket=null;
+    if(editor!==accepted.editor){documentBindingFailure='association-conflict';return refusal();}
+    documentName=displayName(staged.name);importedAwaitingSave=staged.imported;
+    if(!staged.imported)savedFingerprint=baseline;
+    if(developmentMode)consumeDevelopmentBinding(finished);
+    if(!bindingSnapshotMatches(accepted)){documentBindingFailure='local-conflict';return refusal();}
+    documentAcquisitionRecovery=null;exposeDocumentBinding(binding,accepted);sendBoundDocumentMetadata();
+    presentBoundDXFReport(projectionReport);return result;
+  }catch{if(owns()){documentBinding=null;documentBindingFailure=known?'unacknowledged':'unknown-delivery';}return refusal();}
+  finally{
+    if(reservation&&!consumed)releaseEditorDocumentReplacement(before.editor,reservation);
+    if(owns()){documentAdoptionPending=false;documentBindingPending=false;setDocumentBusy(outerBusy);try{update();}catch{}}
+  }
+}
+function acquisitionLocalMetadata() {
+  return {savedFingerprint,documentName,importedAwaitingSave,developmentBinding:developmentMode?developmentBinding:null,
+    developmentTargetVerified:developmentMode?developmentTargetVerified:null,developmentNegotiationEpoch:developmentMode?developmentNegotiationEpoch:null};
+}
+function acquisitionIntentLocalCurrent(record) {
+  const metadata=acquisitionLocalMetadata();
+  return record===documentAcquisitionIntent&&record.epoch===documentBindingEpoch&&bindingSnapshotMatches(record.before)&&
+    (record.expected===null?documentTransportBinding===null:matchingOperationBinding(documentTransportBinding,record.expected))&&
+    Object.keys(metadata).every(key=>metadata[key]===record.metadata[key]);
+}
+function acquisitionIntentRecoveryAllowed() {
+  const record=documentAcquisitionIntent;
+  return Boolean(record&&desktop?.adoptDocument&&typeof desktop.acquireDocument==='function'&&acquisitionIntentLocalCurrent(record)&&
+    ['unknown-delivery','unacknowledged','local-conflict'].includes(documentBindingFailure)&&!fileOpenChecking&&!fileOpenOperation&&!documentActionLease&&!custodyAdmissionBusy()&&!closingApplication&&
+    (record.kind!=='request'||fileOpenState.status==='blocked'&&fileOpenState.pending?.id===record.requestId));
+}
+async function resolveRendererAcquisitionIntent() {
+  if(!acquisitionIntentRecoveryAllowed())return false;
+  const record=documentAcquisitionIntent,epoch=documentBindingEpoch,queued=record.kind==='request',pending=queued?fileOpenState.pending:null,lease=Object.freeze({});
+  const owns=()=>documentActionLease===lease&&fileOpenOperation===lease&&documentBindingEpoch===epoch;
+  const current=()=>owns()&&!custodyAdmissionBusy(lease)&&acquisitionIntentLocalCurrent(record)&&(!queued||fileOpenState.pending===pending&&pending.id===record.requestId);
+  const request=(action,extra={})=>desktop.acquireDocument({version:1,action,intent:record.intent,expectedBinding:record.expected?structuredClone(record.expected):null,...extra});
+  let reservation=null,consumed=false,resumed=false;
+  documentActionLease=lease;fileOpenOperation=lease;fileOpenChecking=true;setDocumentBusy(true);
+  try{
+    const inspected=await request('inspect-intent');
+    if(!current()||!rendererExactRecord(inspected,['ok','challenge'])||inspected.ok!==true||!validAcquisitionTicket(inspected.challenge))return false;
+    const confirmed=await request('confirm-intent',{challenge:inspected.challenge});
+    if(!current()||!rendererExactRecord(confirmed,['ok','phase','ticket','candidate','binding'])||confirmed.ok!==true||!validAcquisitionTicket(confirmed.ticket)||!['prepared','adopted','released'].includes(confirmed.phase))return false;
+    if(confirmed.phase==='released'){
+      if(confirmed.candidate!==null||confirmed.binding!==null)return false;
+    }else if(!validAcquisitionCandidate(confirmed.candidate,['text','name','imported'],record.kind)||typeof confirmed.candidate.text!=='string'||typeof confirmed.candidate.name!=='string'||!confirmed.candidate.name.length||confirmed.candidate.name.length>255||typeof confirmed.candidate.imported!=='boolean')return false;
+    if(confirmed.phase!=='adopted'){
+      if(confirmed.binding!==null)return false;
+      const released=await request('release-intent',{challenge:inspected.challenge});
+      if(!current()||!rendererExactRecord(released,['ok','phase'])||released.ok!==true||released.phase!=='released')return false;
+      documentAcquisitionIntent=null;documentBindingFailure=null;documentBinding=record.previousBinding;
+      // Leave a queued head blocked locally for a distinct explicit Retry Open. No dequeue or automatic retry.
+      return true;
+    }
+    const binding=acceptedReplyBinding(structuredClone({ok:true,binding:confirmed.binding}),record.expected),staged=confirmed.candidate;
+    if(!binding||(record.kind==='new'&&(staged.imported||staged.name!=='Untitled drawing')))return false;
+    const projectionReport=Object.hasOwn(staged,'projectionReport')?staged.projectionReport:null;
+    const prepared=reserveEditorDocumentReplacement(record.before.editor,staged.text);if(!prepared.ok)return false;reservation=prepared.reservation;
+    if(prepared.text!==staged.text||!current())return false;
+    const baseline=contentFingerprint(JSON.parse(prepared.text));
+    const committed=commitEditorDocumentReplacement(record.before.editor,reservation);consumed=true;if(!committed.ok)return false;
+    const accepted=bindingSnapshot();if(accepted.editor!==record.before.editor||accepted.text!==prepared.text)return false;
+    documentTransportBinding=binding;
+    documentAcquisitionRecovery=Object.freeze({ticket:confirmed.ticket,binding,accepted:Object.freeze(accepted),baseline,name:staged.name,imported:staged.imported,projectionReport,kind:record.kind,requestId:record.requestId,epoch});
+    documentAcquisitionIntent=null;
+    const finished=await desktop.acquireDocument({version:1,action:'finish',ticket:confirmed.ticket,binding:structuredClone(binding)});
+    if(!owns()||!rendererExactRecord(finished,['ok','binding','name','imported',...(developmentMode?['developmentBinding']:[])])||finished.ok!==true||!rendererExactRecord(finished.binding,['format','generation','token'])||!matchingOperationBinding(finished.binding,binding)||finished.name!==staged.name||finished.imported!==staged.imported||
+      (developmentMode&&(staged.imported||record.kind==='new'?finished.developmentBinding!==null:!validAcquisitionTicket(finished.developmentBinding))))return false;
+    if(!bindingSnapshotMatches(accepted)||custodyAdmissionBusy(lease)){documentBindingFailure='local-conflict';return false;}
+    documentName=displayName(staged.name);importedAwaitingSave=staged.imported;if(!staged.imported)savedFingerprint=baseline;
+    if(developmentMode)consumeDevelopmentBinding(finished);
+    documentAcquisitionRecovery=null;exposeDocumentBinding(binding,accepted);documentBindingFailure=null;sendBoundDocumentMetadata();
+    presentBoundDXFReport(projectionReport);
+    if(queued&&fileOpenState.pending===pending){fileOpenState.lastResult={id:record.requestId,name:staged.name,status:'opened'};fileOpenState.pending=null;fileOpenState.status='idle';fileOpenState.deferredReason=null;resumed=true;}
+    return true;
+  }catch{if(owns()){documentBinding=null;documentBindingFailure='unknown-delivery';}return false;}
+  finally{
+    if(reservation&&!consumed)releaseEditorDocumentReplacement(record.before.editor,reservation);
+    if(owns()){documentActionLease=null;fileOpenOperation=null;fileOpenChecking=false;setDocumentBusy(false);try{update();}catch{}if(resumed&&currentBoundOperation())scheduleFileOpen();}
+  }
+}
+function acquiredOpenRecoveryAllowed() {
+  if(documentAcquisitionIntent)return acquisitionIntentRecoveryAllowed();
+  const record=documentAcquisitionRecovery;
+  return Boolean(record&&desktop?.adoptDocument&&typeof desktop.acquireDocument==='function'&&record.epoch===documentBindingEpoch&&editor===record.accepted.editor&&
+    matchingOperationBinding(documentTransportBinding,record.binding)&&['unknown-delivery','unacknowledged','local-conflict'].includes(documentBindingFailure)&&
+    !fileOpenChecking&&!fileOpenOperation&&!documentActionLease&&!custodyAdmissionBusy()&&!closingApplication&&
+    (record.kind!=='request'||fileOpenState.status==='blocked'&&fileOpenState.pending?.id===record.requestId));
+}
+function updateAcquiredOpenControl() {
+  updateDocumentResumeControl();
+  const control=document.getElementById?.('check-acquired-open');if(!control)return;
+  control.hidden=!desktop?.adoptDocument||(!documentAcquisitionRecovery&&!documentAcquisitionIntent);control.disabled=!acquiredOpenRecoveryAllowed();
+}
+async function resolveAcquiredDocument() {
+  if(documentAcquisitionIntent)return resolveRendererAcquisitionIntent();
+  if(!acquiredOpenRecoveryAllowed())return false;
+  const record=documentAcquisitionRecovery,before=bindingSnapshot(),epoch=documentBindingEpoch,queued=record.kind==='request',pending=queued?fileOpenState.pending:null,lease=Object.freeze({});
+  const owns=()=>documentActionLease===lease&&fileOpenOperation===lease&&documentBindingEpoch===epoch;
+  const current=()=>owns()&&!custodyAdmissionBusy(lease)&&documentAcquisitionRecovery===record&&bindingSnapshotMatches(before)&&matchingOperationBinding(documentTransportBinding,record.binding)&&(!queued||fileOpenState.pending===pending&&pending.id===record.requestId);
+  documentActionLease=lease;fileOpenOperation=lease;fileOpenChecking=true;setDocumentBusy(true);let resumed=false;
+  try{
+    const inspected=await desktop.acquireDocument({version:1,action:'inspect-finish',ticket:record.ticket,binding:structuredClone(record.binding)});
+    if(!current())return false;
+    if(!rendererExactRecord(inspected,['ok','challenge'])||inspected.ok!==true||!validAcquisitionTicket(inspected.challenge))return false;
+    const finished=await desktop.acquireDocument({version:1,action:'confirm-finish',ticket:record.ticket,binding:structuredClone(record.binding),challenge:inspected.challenge});
+    if(!current())return false;
+    const keys=['ok','binding','name','imported',...(developmentMode?['developmentBinding']:[])];
+    if(!rendererExactRecord(finished,keys)||finished.ok!==true||!rendererExactRecord(finished.binding,['format','generation','token'])||!matchingOperationBinding(finished.binding,record.binding)||finished.name!==record.name||finished.imported!==record.imported||
+      (developmentMode&&(record.imported||record.kind==='new'?finished.developmentBinding!==null:!validAcquisitionTicket(finished.developmentBinding))))return false;
+    documentName=displayName(record.name);importedAwaitingSave=record.imported;if(!record.imported)savedFingerprint=record.baseline;
+    if(developmentMode)consumeDevelopmentBinding(finished);
+    documentAcquisitionRecovery=null;exposeDocumentBinding(record.binding,record.accepted);documentBindingFailure=null;
+    if(queued&&fileOpenState.pending===pending&&pending.id===record.requestId){fileOpenState.lastResult={id:record.requestId,name:record.name,status:'opened'};fileOpenState.pending=null;fileOpenState.status='idle';fileOpenState.deferredReason=null;resumed=true;}
+    if(!bindingSnapshotMatches(record.accepted)){
+      documentBinding=null;documentBindingFailure='local-conflict';
+      const reconciled=await synchronizeDocumentBinding();
+      if(!owns()||!reconciled.ok)return false;
+    }else sendBoundDocumentMetadata();
+    if(!owns()||editor!==record.accepted.editor||!currentBoundOperation(lease))return false;
+    if(bindingSnapshotMatches(record.accepted))presentBoundDXFReport(record.projectionReport);
+    return true;
+  }catch{if(owns()){documentBinding=null;documentBindingFailure='unknown-delivery';}return false;}
+  finally{
+    if(owns()){documentActionLease=null;fileOpenOperation=null;fileOpenChecking=false;setDocumentBusy(false);try{update();}catch{}if(resumed&&currentBoundOperation())scheduleFileOpen();}
+  }
+}
+const documentResumeKey='linecraft-bound-reload-witness';
+let documentResumeRecovery=null,documentResumeArmed=false,documentReloadPreparation=null;
+function boundReloadAllowed(actionLease=null,preparation=null) {
+  return Boolean(developmentMode&&typeof desktop?.resumeDocument==='function'&&currentBoundOperation(actionLease)&&!documentAcquisitionIntent&&!documentAcquisitionRecovery&&!documentResumeArmed&&!documentResumeRecovery&&documentReloadPreparation===preparation);
+}
+async function reloadBoundDevelopmentDrawing(actionLease=null) {
+  if(!actionLease||actionLease!==documentActionLease||!boundReloadAllowed(actionLease)||developmentState.restoreError)return false;
+  const before=bindingSnapshot(),metadata=acquisitionLocalMetadata(),binding=documentBinding,epoch=documentBindingEpoch,sequence=documentBindingSequence,preparation=Object.freeze({});
+  documentReloadPreparation=preparation;
+  const current=()=>documentBindingEpoch===epoch&&documentBindingSequence===sequence&&documentBinding===binding&&bindingSnapshotMatches(before)&&
+    Object.keys(metadata).every(key=>acquisitionLocalMetadata()[key]===metadata[key])&&documentActionLease===actionLease&&boundReloadAllowed(actionLease,preparation);
+  try{
+    const intent=crypto.randomUUID();if(!validAcquisitionTicket(intent))return false;
+    const checkpoint=persistDevelopmentCheckpoint(false);if(typeof checkpoint!=='string'||!current())return false;
+    const reply=await desktop.resumeDocument({version:1,action:'prepare',intent,binding:structuredClone(binding),checkpoint,dirty:isDirty()});
+    if(!current()||!rendererExactRecord(reply,['ok','token'])||reply.ok!==true||!validAcquisitionTicket(reply.token))return false;
+    const sidecar=JSON.stringify({version:1,intent,token:reply.token,binding,checkpoint});
+    sessionStorage.setItem(developmentCheckpointKey,checkpoint);sessionStorage.setItem(documentResumeKey,sidecar);
+    if(sessionStorage.getItem(developmentCheckpointKey)!==checkpoint||sessionStorage.getItem(documentResumeKey)!==sidecar||!current())return false;
+    documentResumeArmed=true;location.reload();return true;
+  }catch{if(documentReloadPreparation===preparation)documentResumeArmed=false;return false;}
+  finally{if(documentReloadPreparation===preparation)documentReloadPreparation=null;}
+}
+function readDocumentResumeWitness() {
+  if(!developmentMode||typeof desktop?.resumeDocument!=='function')return null;
+  try{
+    const raw=sessionStorage.getItem(documentResumeKey);if(raw===null)return null;
+    const value=JSON.parse(raw);
+    if(!rendererExactRecord(value,['version','intent','token','binding','checkpoint'])||value.version!==1||!validAcquisitionTicket(value.intent)||!validAcquisitionTicket(value.token)||typeof value.checkpoint!=='string'||
+      !acceptedReplyBinding(structuredClone({ok:true,binding:value.binding}),null))return false;
+    const cp=JSON.parse(value.checkpoint),restoredText=createEditor(JSON.parse(cp.text)).serialize(),restoredBaseline=contentFingerprint(editorDocument(createEditor(JSON.parse(cp.savedFingerprint))));
+    if(!developmentState.restored||developmentState.restoreError||cp.version!==2||restoredText!==serializedDrawing()||restoredBaseline!==savedFingerprint||cp.name!==documentName||
+      cp.importedAwaitingSave!==importedAwaitingSave||cp.developmentBinding!==developmentBinding||cp.activeCommandCanceled!==false)return false;
+    return Object.freeze(value);
+  }catch{return false;}
+}
+function documentResumeLocalCurrent(record,operation) {
+  return documentResumeRecovery===record&&documentBootstrapOperation===operation&&(!operation.lease||documentActionLease===operation.lease)&&operation.editor===editor&&record.epoch===documentBindingEpoch&&
+    documentBindingSequence===record.sequence&&!documentBinding&&!documentTransportBinding&&!documentBindingFailure&&bindingSnapshotMatches(record.before)&&
+    Object.keys(record.metadata).every(key=>acquisitionLocalMetadata()[key]===record.metadata[key])&&!custodyAdmissionBusy(operation.lease??null);
+}
+async function performDocumentResume(operation,record) {
+  const current=()=>documentResumeLocalCurrent(record,operation),w=record.witness;
+  const request=(action,extra={})=>desktop.resumeDocument({version:1,action,intent:w.intent,token:w.token,binding:structuredClone(w.binding),checkpoint:w.checkpoint,...extra});
+  try{
+    if(!current())return false;
+    const inspected=await request('inspect');
+    if(!current()||!rendererExactRecord(inspected,['ok','challenge','phase'])||inspected.ok!==true||!validAcquisitionTicket(inspected.challenge)||!['prepared','rebound'].includes(inspected.phase))return false;
+    const reply=await request(inspected.phase==='rebound'?'acknowledge':'confirm',{challenge:inspected.challenge});
+    if(!current()||!rendererExactRecord(reply,['ok','binding','developmentBinding','developmentTargetVerified'])||reply.ok!==true||reply.developmentBinding!==record.metadata.developmentBinding||typeof reply.developmentTargetVerified!=='boolean')return false;
+    const binding=acceptedReplyBinding(structuredClone({ok:true,binding:reply.binding}),w.binding);if(!binding)return false;
+    documentTransportBinding=binding;exposeDocumentBinding(binding,record.before);developmentTargetVerified=reply.developmentTargetVerified;
+    documentBootstrapReady=true;documentBootstrapFailure=null;documentResumeRecovery=null;
+    try{sessionStorage.removeItem(documentResumeKey);}catch{} // A retained stale sidecar grants no new epoch authority.
+    sendBoundDocumentMetadata();try{update();}catch{}scheduleFileOpen();return true;
+  }catch{return false;}
+  finally{if(documentBootstrapOperation===operation&&!documentBootstrapReady)documentBootstrapFailure='resume-unknown';}
+}
+function documentResumeRecoveryAllowed() {
+  const record=documentResumeRecovery;
+  return Boolean(record&&!documentBootstrapReady&&!documentBootstrapOperation&&!documentActionLease&&!fileOpenOperation&&!fileOpenChecking&&!custodyAdmissionBusy()&&
+    record.epoch===documentBindingEpoch&&record.sequence===documentBindingSequence&&bindingSnapshotMatches(record.before)&&!documentBinding&&!documentTransportBinding&&!documentBindingFailure&&
+    Object.keys(record.metadata).every(key=>acquisitionLocalMetadata()[key]===record.metadata[key]));
+}
+async function resolveDocumentResume() {
+  if(!documentResumeRecoveryAllowed())return false;
+  const record=documentResumeRecovery,lease=Object.freeze({}),operation=Object.freeze({editor,epoch:documentBindingEpoch,lease});
+  documentActionLease=lease;documentBootstrapOperation=operation;setDocumentBusy(true);
+  try{return await performDocumentResume(operation,record);}
+  finally{if(documentBootstrapOperation===operation&&documentActionLease===lease){documentBootstrapOperation=null;documentActionLease=null;setDocumentBusy(false);updateDocumentResumeControl();}}
+}
+function updateDocumentResumeControl() {
+  const control=document.getElementById?.('check-document-resume');if(!control)return;
+  control.hidden=!documentResumeRecovery;control.disabled=!documentResumeRecoveryAllowed();
+}
+
+let isolatedBoundaryXField=null,boundaryXOpening=null,boundaryXSession=null,boundaryXSeed=null;
+let isolatedArchWallStartXField=null,archWallStartXOpening=null,archWallStartXSession=null,archWallStartXSeed=null,archWallStartXDraft=Object.freeze({});
+let isolatedArchWallStartYField=null,archWallStartYOpening=null,archWallStartYSession=null,archWallStartYSeed=null,archWallStartYDraft=Object.freeze({});
+let isolatedArchWallEndXField=null,archWallEndXOpening=null,archWallEndXSession=null,archWallEndXSeed=null,archWallEndXDraft=Object.freeze({});
+let isolatedArchRoofMinXField=null,archRoofMinXOpening=null,archRoofMinXSession=null,archRoofMinXSeed=null;
+let isolatedArchRoomTargetField=null,archRoomTargetOpening=null,archRoomTargetSession=null,archRoomTargetSeed=null;
+let isolatedArchRoomCeilingField=null,archRoomCeilingOpening=null,archRoomCeilingSession=null,archRoomCeilingSeed=null;
+let isolatedArchRoomLabelField=null,archRoomLabelOpening=null,archRoomLabelSession=null,archRoomLabelSeed=null;
+let isolatedArchSpanValueField=null,archSpanValueOpening=null,archSpanValueSession=null,archSpanValueSeed=null;
+let isolatedArchOpeningHeadField=null,archOpeningHeadOpening=null,archOpeningHeadSession=null,archOpeningHeadSeed=null;
+let isolatedArchOpeningSillField=null,archOpeningSillOpening=null,archOpeningSillSession=null,archOpeningSillSeed=null;
+let isolatedArchOpeningWidthField=null,archOpeningWidthOpening=null,archOpeningWidthSession=null,archOpeningWidthSeed=null;
+let isolatedArchOpeningStationField=null,archOpeningStationOpening=null,archOpeningStationSession=null,archOpeningStationSeed=null;
+let isolatedArchNodeYField=null,archNodeYOpening=null,archNodeYSession=null,archNodeYSeed=null;
+let isolatedArchNodeXField=null,archNodeXOpening=null,archNodeXSession=null,archNodeXSeed=null;
+let isolatedArchWallEndYField=null,archWallEndYOpening=null,archWallEndYSession=null,archWallEndYSeed=null,archWallEndYDraft=Object.freeze({});
+let isolatedArchWallBearingField=null,archWallBearingOpening=null,archWallBearingSession=null,archWallBearingSeed=null;
+let isolatedArchWallBaseField=null,archWallBaseOpening=null,archWallBaseSession=null,archWallBaseSeed=null;
+let isolatedArchWallThicknessField=null,archWallThicknessOpening=null,archWallThicknessSession=null,archWallThicknessSeed=null,architectureParentRevision=0;
+let isolatedBoundaryYField=null,boundaryYOpening=null,boundaryYSession=null,boundaryYSeed=null;
+const deadLoadPsfFields=new Map();let deadLoadPsfSerial=0;
+const deadLoadLabelFields=new Map();let deadLoadLabelSerial=0;
+const assignmentLabelFields=new Map();let assignmentLabelSerial=0;
+const assignmentAreaFields=new Map();let assignmentAreaSerial=0;
+let isolatedStructuralAreaField=null,structuralAreaOpening=null,structuralAreaSession=null,structuralAreaSeed=null,structuralSelectionRevision=0;
+let isolatedStructuralLabelField=null,structuralLabelOpening=null,structuralLabelSession=null,structuralLabelSeed=null;
+let parentTextDispatch=null;
+let documentTextOperation=null,isolatedLayerField=null,layerFieldOpening=null,isolatedAnnotationField=null,annotationFieldOpening=null,annotationFieldSession=null,isolatedReferenceField=null,referenceFieldOpening=null,referenceFieldSession=null,referenceCategoryRevision=0,isolatedLayoutField=null,layoutFieldOpening=null,layoutFieldSession=null,layoutPaperRevision=0,isolatedViewportScaleField=null,viewportScaleFieldOpening=null,viewportScaleFieldSession=null,isolatedTextStyleNameField=null,textStyleNameFieldOpening=null,textStyleNameFieldSession=null,isolatedDimStyleNameField=null,dimStyleNameFieldOpening=null,dimStyleNameFieldSession=null,isolatedDimPrefixField=null,dimPrefixFieldOpening=null,dimPrefixFieldSession=null,isolatedDimSuffixField=null,dimSuffixFieldOpening=null,dimSuffixFieldSession=null,isolatedDimTickWidthField=null,dimTickWidthFieldOpening=null,dimTickWidthFieldSession=null,isolatedDimArrowSizeField=null,dimArrowSizeFieldOpening=null,dimArrowSizeFieldSession=null,isolatedDimGapField=null,dimGapFieldOpening=null,dimGapFieldSession=null,isolatedDimExtensionOffsetField=null,dimExtensionOffsetFieldOpening=null,dimExtensionOffsetFieldSession=null,isolatedDimExtensionOvershootField=null,dimExtensionOvershootFieldOpening=null,dimExtensionOvershootFieldSession=null,isolatedDimScaleField=null,dimScaleFieldOpening=null,dimScaleFieldSession=null,isolatedDimPrecisionField=null,dimPrecisionFieldOpening=null,dimPrecisionFieldSession=null,isolatedDimTextHeightField=null,dimTextHeightFieldOpening=null,dimTextHeightFieldSession=null,isolatedTextStyleHeightField=null,textStyleHeightFieldOpening=null,textStyleHeightFieldSession=null,isolatedTextStyleRotationField=null,textStyleRotationFieldOpening=null,textStyleRotationFieldSession=null,isolatedTextStyleWidthField=null,textStyleWidthFieldOpening=null,textStyleWidthFieldSession=null,isolatedGridSpacingField=null,gridSpacingFieldOpening=null,gridSpacingFieldSession=null,isolatedLinearPrecisionField=null,linearPrecisionFieldOpening=null,linearPrecisionFieldSession=null,isolatedAngularPrecisionField=null,angularPrecisionFieldOpening=null,angularPrecisionFieldSession=null,settingsSession=null,settingsParentRevision=0;
+function commandField(){return typeof isolatedCommandField==='undefined'?null:isolatedCommandField;}
+function commandInputFocused(){const field=commandField();return field?field.focused():document.activeElement===input;}
+function emptyCommandCADHistory(){
+  if(typeof structuralBoundaryDraft!=='undefined'&&structuralBoundaryDraft)return false;
+  if(input.value||!commandInputFocused())return false;
+  const field=commandField();if(!field)return true;
+  return !!field.snapshot()&&documentBootstrapReady&&!!documentBinding&&!documentBindingFailure&&!documentResumeArmed&&!documentResumeRecovery&&!documentReloadPreparation&&!documentActionBusy&&!documentActionLease&&!documentAdoptionPending&&!documentBindingPending&&!documentAcquisitionIntent&&!documentAcquisitionRecovery&&documentBindingAcceptedEditor===editor&&documentBindingAcceptedGeneration===getEditorDocumentGeneration(editor)&&documentBindingAcceptedText===serializedDrawing();
+}
+function registeredIsolatedField(element){return [...[...deadLoadPsfFields.values(),...deadLoadLabelFields.values(),...assignmentLabelFields.values(),...assignmentAreaFields.values()].map(entry=>entry.field),isolatedArchRoofMinXField,isolatedArchRoomTargetField,isolatedArchRoomCeilingField,isolatedArchRoomLabelField,isolatedArchSpanValueField,isolatedArchOpeningHeadField,isolatedArchOpeningSillField,isolatedArchOpeningWidthField,isolatedArchOpeningStationField,isolatedArchNodeYField,isolatedArchNodeXField,isolatedArchWallEndYField,isolatedArchWallEndXField,isolatedArchWallStartYField,isolatedArchWallStartXField,isolatedArchWallBearingField,isolatedArchWallBaseField,isolatedArchWallThicknessField,isolatedBoundaryYField,isolatedBoundaryXField,isolatedStructuralAreaField,isolatedStructuralLabelField,isolatedLayerField,isolatedAnnotationField,isolatedReferenceField,isolatedLayoutField,isolatedViewportScaleField,isolatedTextStyleNameField,isolatedDimStyleNameField,isolatedDimPrefixField,isolatedDimSuffixField,isolatedDimTickWidthField,isolatedDimArrowSizeField,isolatedDimGapField,isolatedDimExtensionOffsetField,isolatedDimExtensionOvershootField,isolatedDimScaleField,isolatedDimPrecisionField,isolatedDimTextHeightField,isolatedTextStyleHeightField,isolatedTextStyleRotationField,isolatedTextStyleWidthField,isolatedGridSpacingField,isolatedLinearPrecisionField,isolatedAngularPrecisionField,commandField()].find(field=>field&&(field.element===element||field.frame===element))||null;}
+function setCommandDraft(value){const field=commandField();if(!field){if(desktop?.adoptDocument)return false;input.value=value;return true;}input.focus({preventScroll:true});return field.replaceDraft(value);}
+function focusedBoundaryDialogMatches(owner){const dialog=$('structural-boundary-dialog');return !dialog?.open||(owner?.dialog||document.activeElement?.closest?.('dialog'))===dialog;}
+function focusedTextSnapshot() {
+  const owner=registeredIsolatedField(document.activeElement);if(!focusedBoundaryDialogMatches(owner))return null;
+  const invalidSession=owner&&(owner===isolatedArchRoofMinXField&&(!archRoofMinXEditable()||owner.session!==archRoofMinXSession)||owner===isolatedArchRoomTargetField&&(!archRoomTargetEditable()||owner.session!==archRoomTargetSession)||owner===isolatedArchRoomCeilingField&&(!archRoomCeilingEditable()||owner.session!==archRoomCeilingSession)||owner===isolatedArchRoomLabelField&&(!archRoomLabelEditable()||owner.session!==archRoomLabelSession)||owner===isolatedArchSpanValueField&&(!archSpanValueEditable()||owner.session!==archSpanValueSession)||owner===isolatedArchOpeningHeadField&&(!archOpeningHeadEditable()||owner.session!==archOpeningHeadSession)||owner===isolatedArchOpeningSillField&&(!archOpeningSillEditable()||owner.session!==archOpeningSillSession)||owner===isolatedArchOpeningWidthField&&(!archOpeningWidthEditable()||owner.session!==archOpeningWidthSession)||owner===isolatedArchOpeningStationField&&(!archOpeningStationEditable()||owner.session!==archOpeningStationSession)||owner===isolatedArchNodeYField&&(!archNodeYEditable()||owner.session!==archNodeYSession)||owner===isolatedArchNodeXField&&(!archNodeXEditable()||owner.session!==archNodeXSession)||owner===isolatedArchWallStartXField&&(!archWallStartXEditable()||owner.session!==archWallStartXSession)||owner===isolatedArchWallStartYField&&(!archWallStartYEditable()||owner.session!==archWallStartYSession)||owner===isolatedArchWallEndXField&&(!archWallEndXEditable()||owner.session!==archWallEndXSession)||owner===isolatedArchWallEndYField&&(!archWallEndYEditable()||owner.session!==archWallEndYSession)||owner===isolatedArchWallBearingField&&(!archWallBearingEditable()||owner.session!==archWallBearingSession)||owner===isolatedArchWallBaseField&&(!archWallBaseEditable()||owner.session!==archWallBaseSession)||owner===isolatedArchWallThicknessField&&(!archWallThicknessEditable()||owner.session!==archWallThicknessSession)||owner===isolatedBoundaryYField&&(!boundaryYEditable()||owner.session!==boundaryYSession)||owner===isolatedBoundaryXField&&(!boundaryXEditable()||owner.session!==boundaryXSession)||deadLoadLabelOwner(owner)&&!deadLoadLabelEditable(owner)||assignmentLabelOwner(owner)&&!assignmentLabelEditable(owner)||owner===isolatedStructuralLabelField&&(!structuralLabelEditable()||owner.session!==structuralLabelSession)||owner===isolatedAnnotationField&&annotationFieldSession!==annotationEditor||owner===isolatedReferenceField&&owner.session!==referenceFieldSession||owner===isolatedLayoutField&&(owner.session!==layoutFieldSession||layoutFieldSession?.editor!==editor||layoutFieldSession?.layoutId!==(typeof pageSetupLayoutId==='undefined'?null:pageSetupLayoutId))||owner===isolatedViewportScaleField&&(owner.session!==viewportScaleFieldSession||viewportScaleFieldSession?.editor!==editor||viewportScaleFieldSession?.target!==(typeof viewportScaleTarget==='undefined'?null:viewportScaleTarget))||(owner===isolatedTextStyleNameField||owner===isolatedDimStyleNameField)&&(owner.session!==(owner===isolatedTextStyleNameField?textStyleNameFieldSession:dimStyleNameFieldSession)||owner.session?.settings!==settingsSession||settingsSession?.editor!==editor||settingsSession?.draft!==(typeof settingsDraft==='undefined'?null:settingsDraft))||(owner===isolatedDimPrefixField||owner===isolatedDimSuffixField)&&(owner.session!==(owner===isolatedDimPrefixField?dimPrefixFieldSession:dimSuffixFieldSession)||!dimStylePropertyTargetMatches(owner.session))||owner===isolatedDimTickWidthField&&(owner.session!==dimTickWidthFieldSession||!dimStylePropertyTargetMatches(owner.session))||owner===isolatedDimArrowSizeField&&(owner.session!==dimArrowSizeFieldSession||!dimStylePropertyTargetMatches(owner.session))||owner===isolatedDimGapField&&(owner.session!==dimGapFieldSession||!dimStylePropertyTargetMatches(owner.session))||owner===isolatedDimExtensionOffsetField&&(owner.session!==dimExtensionOffsetFieldSession||!dimStylePropertyTargetMatches(owner.session))||owner===isolatedDimExtensionOvershootField&&(owner.session!==dimExtensionOvershootFieldSession||!dimStylePropertyTargetMatches(owner.session))||owner===isolatedDimTextHeightField&&(owner.session!==dimTextHeightFieldSession||!dimStylePropertyTargetMatches(owner.session))||owner===isolatedTextStyleHeightField&&(owner.session!==textStyleHeightFieldSession||!textStylePropertyTargetMatches(owner.session))||owner===isolatedTextStyleRotationField&&(owner.session!==textStyleRotationFieldSession||!textStylePropertyTargetMatches(owner.session)));
+  const isolated=invalidSession?null:owner?.snapshot()||null,element=isolated?.element||document.activeElement;
+  if(!element||!element.isConnected||element.ownerDocument!==(isolated?.document||document)||element.disabled||element.readOnly||element.closest('[inert]')||!isolated&&parentTextDispatch?.composing(element))return null;
+  const tag=element.tagName,type=element.type;
+  if(tag!=='TEXTAREA'&&(tag!=='INPUT'||!['text','search','url','tel','password'].includes(type)))return null;
+  const start=element.selectionStart,end=element.selectionEnd,value=element.value;
+  if(typeof value!=='string'||value.length>1048576||!Number.isInteger(start)||!Number.isInteger(end)||start<0||end<start||end>value.length)return null;
+  return {element,tag,type,value,start,end,direction:element.selectionDirection,maxLength:element.maxLength,dialog:isolated?.dialog||element.closest('dialog'),openDialog:document.querySelector('dialog[open]'),isolatedDocument:isolated?.document||null,isolatedFrame:isolated?.frame||null,isolatedRevision:isolated?.revision??null};
+}
+function focusedHistorySnapshot() {
+  const text=focusedTextSnapshot();if(text)return text;
+  const owner=registeredIsolatedField(document.activeElement);if(!focusedBoundaryDialogMatches(owner))return null;
+  const session=deadLoadPsfOwner(owner)?owner.session:assignmentAreaOwner(owner)?owner.session:owner===isolatedStructuralAreaField?structuralAreaSession:owner===isolatedDimScaleField?dimScaleFieldSession:owner===isolatedDimPrecisionField?dimPrecisionFieldSession:owner===isolatedTextStyleWidthField?textStyleWidthFieldSession:owner===isolatedGridSpacingField?gridSpacingFieldSession:owner===isolatedLinearPrecisionField?linearPrecisionFieldSession:owner===isolatedAngularPrecisionField?angularPrecisionFieldSession:null;
+  if(!owner||!session||owner.session!==session||!(deadLoadPsfOwner(owner)?deadLoadPsfEditable(owner):assignmentAreaOwner(owner)?assignmentAreaEditable(owner):owner===isolatedStructuralAreaField?structuralAreaEditable():owner===isolatedAngularPrecisionField?angularPrecisionTargetMatches(session):owner===isolatedLinearPrecisionField?linearPrecisionTargetMatches(session)&&owner.element.disabled===($('setting-linear-format').value==='architectural'):owner===isolatedGridSpacingField?gridSpacingTargetMatches(session)&&owner.element.disabled===$('setting-grid-adaptive').checked:owner===isolatedTextStyleWidthField?textStylePropertyTargetMatches(session):dimStylePropertyTargetMatches(session)))return null;
+  const isolated=owner.snapshot(),element=isolated?.element;
+  if(!element||!element.isConnected||element.ownerDocument!==isolated.document||element.tagName!=='INPUT'||element.type!=='number'||element.disabled||element.readOnly||element.closest('[inert]')||typeof element.value!=='string'||element.value.length>1048576)return null;
+  return {element,tag:element.tagName,type:'number',value:element.value,numberStamp:owner.numberStamp(),dialog:isolated.dialog,openDialog:document.querySelector('dialog[open]'),isolatedDocument:isolated.document,isolatedFrame:isolated.frame,isolatedRevision:isolated.revision};
+}
+function settingsNumberStamp(excluded=null){return JSON.stringify([isolatedDimScaleField,isolatedDimPrecisionField,isolatedTextStyleWidthField,isolatedGridSpacingField,isolatedLinearPrecisionField,isolatedAngularPrecisionField].map(field=>field&&field!==excluded?field.numberStamp():null));}
+function sameFocusedText(before) {
+  const current=before.type==='number'?focusedHistorySnapshot():focusedTextSnapshot();return current&&Object.keys(before).every(key=>current[key]===before[key]);
+}
+function layoutPaperStamp(){return isolatedLayoutField?JSON.stringify(['layout-paper-size','layout-orientation','layout-paper-width','layout-paper-height'].map(id=>$(id)?.value)):null;}
+function settingsTextStyle(){
+  return typeof settingsDraft==='undefined'?null:settingsDraft?.textStyles.find(style=>style.name===settingsDraft.textName)||null;
+}
+function textStylePropertyTargetMatches(session){
+  return !!session&&session.settings===settingsSession&&settingsSession?.editor===editor&&settingsSession?.draft===(typeof settingsDraft==='undefined'?null:settingsDraft)&&session.style===settingsTextStyle()&&session.name===settingsDraft?.textName;
+}
+function settingsDimStyle(){
+  return typeof settingsDraft==='undefined'?null:settingsDraft?.dimStyles.find(style=>style.name===settingsDraft.dimName)||null;
+}
+function dimStylePropertyTargetMatches(session){
+  return !!session&&session.settings===settingsSession&&settingsSession?.editor===editor&&settingsSession?.draft===(typeof settingsDraft==='undefined'?null:settingsDraft)&&session.style===settingsDimStyle()&&session.name===settingsDraft?.dimName;
+}
+function settingsTickWidthMetadataStamp(){return isolatedDimTickWidthField?.metadataStamp()??null;}
+function settingsQuantityMetadataStamp(){return JSON.stringify([settingsTickWidthMetadataStamp(),isolatedDimArrowSizeField?.metadataStamp()??null,isolatedDimGapField?.metadataStamp()??null,isolatedDimExtensionOffsetField?.metadataStamp()??null,isolatedDimExtensionOvershootField?.metadataStamp()??null,isolatedDimTextHeightField?.metadataStamp()??null,isolatedTextStyleHeightField?.metadataStamp()??null,isolatedTextStyleRotationField?.metadataStamp()??null]);}
+function settingsTextContextStamp(){
+  if(!isolatedTextStyleNameField&&!isolatedDimStyleNameField&&!isolatedDimPrefixField&&!isolatedDimSuffixField&&!isolatedDimTickWidthField&&!isolatedDimArrowSizeField&&!isolatedDimGapField&&!isolatedDimExtensionOffsetField&&!isolatedDimExtensionOvershootField&&!isolatedDimScaleField&&!isolatedDimPrecisionField&&!isolatedDimTextHeightField&&!isolatedTextStyleHeightField&&!isolatedTextStyleRotationField&&!isolatedTextStyleWidthField&&!isolatedGridSpacingField&&!isolatedLinearPrecisionField&&!isolatedAngularPrecisionField)return null;
+  return JSON.stringify({draft:settingsDraft,quantityMetadata:settingsQuantityMetadataStamp(),fields:[...$('settings-form').querySelectorAll('input,select,textarea')].filter(field=>!['new-text-style-name','new-dim-style-name','setting-dim-prefix','setting-dim-suffix','setting-dim-tick-width','setting-dim-arrow-size','setting-dim-gap','setting-dim-extension-offset','setting-dim-extension-overshoot','setting-dim-scale','setting-dim-precision','setting-dim-text-height','setting-text-height','setting-text-rotation','setting-text-width-factor','setting-grid-spacing','setting-precision','setting-angular-precision'].includes(field.id)).map(field=>[field.id,field.value,field.checked,field.disabled,field.dataset.exactValue,field.dataset.originalDisplay])});
+}
+function settingsPeerNameValue(){
+  const owner=registeredIsolatedField(document.activeElement);
+  return JSON.stringify([isolatedTextStyleNameField,isolatedDimStyleNameField,isolatedDimPrefixField,isolatedDimSuffixField,isolatedDimTickWidthField,isolatedDimArrowSizeField,isolatedDimGapField,isolatedDimExtensionOffsetField,isolatedDimExtensionOvershootField,isolatedDimScaleField,isolatedDimPrecisionField,isolatedDimTextHeightField,isolatedTextStyleHeightField,isolatedTextStyleRotationField,isolatedTextStyleWidthField,isolatedGridSpacingField,isolatedLinearPrecisionField,isolatedAngularPrecisionField].map(field=>field&&field!==owner?field.element.value:null));
+}
+function focusedTextContext() {
+  const {commandData,...context}=clipboardTransient(); // Preserved-source state getters return defensive copies.
+  return {...context,grip:ordinaryGripStage,drag,annotation:typeof annotationEditor==='undefined'?null:annotationEditor,
+    structuralBusy:structuralBridge.busy,plotSubmitting,scriptingPending,annotationFontRefresh,closingApplication,referenceSession:referenceFieldSession,referenceCategory:typeof referenceCategory==='undefined'?null:referenceCategory,referenceCategoryRevision,layoutSession:layoutFieldSession,layoutTarget:typeof pageSetupLayoutId==='undefined'?null:pageSetupLayoutId,layoutPaperRevision,layoutPaper:layoutPaperStamp(),viewportScaleSession:viewportScaleFieldSession,viewportScaleTarget:typeof viewportScaleTarget==='undefined'?null:viewportScaleTarget,settingsSession,textNameSession:textStyleNameFieldSession,dimNameSession:dimStyleNameFieldSession,dimPrefixSession:dimPrefixFieldSession,dimSuffixSession:dimSuffixFieldSession,dimTickWidthSession:dimTickWidthFieldSession,dimArrowSizeSession:dimArrowSizeFieldSession,dimGapSession:dimGapFieldSession,dimExtensionOffsetSession:dimExtensionOffsetFieldSession,dimExtensionOvershootSession:dimExtensionOvershootFieldSession,dimScaleSession:dimScaleFieldSession,dimPrecisionSession:dimPrecisionFieldSession,dimTextHeightSession:dimTextHeightFieldSession,textStyleHeightSession:textStyleHeightFieldSession,textStyleRotationSession:textStyleRotationFieldSession,textStyleWidthSession:textStyleWidthFieldSession,gridSpacingSession:gridSpacingFieldSession,linearPrecisionSession:linearPrecisionFieldSession,angularPrecisionSession:angularPrecisionFieldSession,settingsTextStyle:settingsTextStyle(),settingsTextName:typeof settingsDraft==='undefined'?null:settingsDraft?.textName,settingsNumberPeer:settingsNumberStamp(registeredIsolatedField(document.activeElement)),settingsDimStyle:settingsDimStyle(),settingsDimName:typeof settingsDraft==='undefined'?null:settingsDraft?.dimName,settingsParentRevision,settingsContext:settingsTextContextStamp(),settingsPeerName:settingsPeerNameValue()};
+}
+function sameFocusedTextContext(before) {
+  const current=focusedTextContext();return Object.keys(before).every(key=>current[key]===before[key]);
+}
+function validFocusedTextPayload(text) {
+  if(typeof text!=='string'||text.length>1048576)return false;
+  for(let index=0;index<text.length;index++){
+    const unit=text.charCodeAt(index);
+    if(unit>=0xd800&&unit<=0xdbff){const low=text.charCodeAt(++index);if(!(low>=0xdc00&&low<=0xdfff))return false;}
+    else if(unit>=0xdc00&&unit<=0xdfff)return false;
+  }
+  return new TextEncoder().encode(text).length<=1048576;
+}
+async function editBoundFocusedText(action) {
+  const history=['undo','redo'].includes(action);
+  if(!history&&!['copy','cut','paste'].includes(action))return false;
+  if(history&&typeof desktop?.authorizeTextHistory!=='function')return false;
+  if(!desktop?.adoptDocument||(!history&&typeof desktop.textClipboard!=='function')||!documentBootstrapReady||documentBindingFailure||documentResumeArmed||documentResumeRecovery||documentReloadPreparation||documentActionBusy||documentActionLease||documentAdoptionPending||documentAcquisitionIntent||documentAcquisitionRecovery||closingApplication||annotationFontRefresh||structuralBridge.busy||plotSubmitting||scriptingPending||clipboardWritePromise||clipboardReadPending||clipboardCutPending)return false;
+  const field=history?focusedHistorySnapshot():focusedTextSnapshot();if(!field||(history?!field.isolatedDocument:action!=='paste'&&field.start===field.end))return false;
+  const structuralContext=structuralLabelTextContext(field),areaContext=structuralAreaTextContext(field),assignmentContext=assignmentAreaTextContext(field),assignmentNameContext=assignmentLabelTextContext(field),deadLoadContext=deadLoadLabelTextContext(field),psfContext=deadLoadPsfTextContext(field),boundaryContext=boundaryXTextContext(field),boundaryYContext=boundaryYTextContext(field),wallThicknessContext=archWallThicknessTextContext(field),wallBaseContext=archWallBaseTextContext(field),wallBearingContext=archWallBearingTextContext(field),wallStartXContext=archWallStartXTextContext(field),wallStartYContext=archWallStartYTextContext(field),wallEndXContext=archWallEndXTextContext(field),wallEndYContext=archWallEndYTextContext(field),nodeXContext=archNodeXTextContext(field),nodeYContext=archNodeYTextContext(field),stationContext=archOpeningStationTextContext(field),widthContext=archOpeningWidthTextContext(field),sillContext=archOpeningSillTextContext(field),headContext=archOpeningHeadTextContext(field),spanContext=archSpanValueTextContext(field),roomLabelContext=archRoomLabelTextContext(field),roomCeilingContext=archRoomCeilingTextContext(field),roomTargetContext=archRoomTargetTextContext(field),roofMinXContext=archRoofMinXTextContext(field);
+  const before=bindingSnapshot(),metadata=acquisitionLocalMetadata(),transient=focusedTextContext(),epoch=documentBindingEpoch;
+  const lease=Object.freeze({kind:'focused-text',field:field.element,isDispatching:()=>dispatching});let sequence=documentBindingSequence,binding=null,received=false,changed=false,dispatching=false;
+  const owns=()=>documentTextOperation===lease&&documentActionLease===lease&&documentBindingEpoch===epoch&&documentBindingSequence===sequence;
+  const exact=()=>bindingSnapshotMatches(before)&&sameFocusedTextContext(transient)&&sameStructuralLabelTextContext(structuralContext)&&sameStructuralAreaTextContext(areaContext)&&sameAssignmentAreaTextContext(assignmentContext)&&sameAssignmentLabelTextContext(assignmentNameContext)&&sameDeadLoadLabelTextContext(deadLoadContext)&&sameDeadLoadPsfTextContext(psfContext)&&sameBoundaryXTextContext(boundaryContext)&&sameBoundaryYTextContext(boundaryYContext)&&sameArchWallThicknessTextContext(wallThicknessContext)&&sameArchWallBaseTextContext(wallBaseContext)&&sameArchWallBearingTextContext(wallBearingContext)&&sameArchWallStartXTextContext(wallStartXContext)&&sameArchWallStartYTextContext(wallStartYContext)&&sameArchWallEndXTextContext(wallEndXContext)&&sameArchWallEndYTextContext(wallEndYContext)&&sameArchNodeXTextContext(nodeXContext)&&sameArchNodeYTextContext(nodeYContext)&&sameArchOpeningStationTextContext(stationContext)&&sameArchOpeningWidthTextContext(widthContext)&&sameArchOpeningSillTextContext(sillContext)&&sameArchOpeningHeadTextContext(headContext)&&sameArchSpanValueTextContext(spanContext)&&sameArchRoomLabelTextContext(roomLabelContext)&&sameArchRoomCeilingTextContext(roomCeilingContext)&&sameArchRoomTargetTextContext(roomTargetContext)&&sameArchRoofMinXTextContext(roofMinXContext)&&Object.keys(metadata).every(key=>acquisitionLocalMetadata()[key]===metadata[key]);
+  const observe=event=>{if(dispatching)return;if(event.type==='focusin'||event.type==='focusout'||event.target===field.element||event.type==='selectionchange'&&!sameFocusedText(field))changed=true;};
+  const events=['beforeinput','input','select','selectionchange','focusin','focusout','compositionstart','compositionend'],documents=field.isolatedDocument?[document,field.isolatedDocument]:[document];for(const doc of documents)for(const name of events)doc.addEventListener(name,observe,true);
+  documentTextOperation=lease;documentActionLease=lease;documentActionBusy=true;updateStructuralBoundaryCommit();updateArchitectureWallFields(); // Keep the field focused and editable; do not make its container inert.
+  try{
+    const preparation=synchronizeDocumentBinding();sequence=documentBindingSequence;const prepared=await preparation;
+    if(!owns())return false;
+    if(!prepared?.ok||!exact()||!documentBinding){if(!documentBindingFailure)documentBindingFailure='local-conflict';return false;}
+    if(changed||!sameFocusedText(field))return false;
+    binding=documentBinding;documentBinding=null;documentAdoptionPending=true;documentBindingPending=true;
+    const selected=history?'':field.value.slice(field.start,field.end);
+    const reply=await (history?desktop.authorizeTextHistory({version:1,binding:structuredClone(binding),action}):desktop.textClipboard({version:1,binding:structuredClone(binding),action,text:action==='paste'?'':selected}));received=true;
+    if(!owns())return false;
+    const refused=rendererExactRecord(reply,['ok','code','writeState','error'])&&reply.ok===false&&reply.code===(history?'DOCUMENT_TEXT_HISTORY_NOT_DISPATCHED':'DOCUMENT_TEXT_NOT_DISPATCHED')&&reply.writeState==='not-written'&&typeof reply.error==='string';
+    const accepted=history?rendererExactRecord(reply,['ok','binding','action'])&&reply.ok===true&&matchingOperationBinding(reply.binding,binding)&&reply.action===action:rendererExactRecord(reply,['ok','binding','action','text','writeState'])&&reply.ok===true&&matchingOperationBinding(reply.binding,binding)&&reply.action===action&&validFocusedTextPayload(reply.text)&&reply.writeState===(action==='paste'?'not-written':'written')&&(action==='paste'||reply.text===selected);
+    if(!refused&&!accepted){documentBindingFailure='unacknowledged';return false;}
+    if(!exact()){documentBindingFailure=editor!==before.editor?'association-conflict':'local-conflict';return false;}
+    if(refused||changed||!sameFocusedText(field)){exposeDocumentBinding(binding,before);return false;}
+    if(history){
+      if(changed||!sameFocusedText(field)||!exact())return false;
+      dispatching=true;const applied=field.isolatedDocument.execCommand(action,false);dispatching=false;
+      if(!owns())return false;
+      if(!registeredIsolatedField(field.element)?.focused()||!exact()){documentBindingFailure='local-conflict';return false;}
+      exposeDocumentBinding(binding,before);return Boolean(applied);
+    }
+    if(action==='copy'){exposeDocumentBinding(binding,before);return true;}
+    const insertion=action==='cut'?'':field.tag==='TEXTAREA'?reply.text.replace(/\r\n?/g,'\n'):reply.text.replace(/[\r\n]/g,'');
+    if(action==='paste'&&!insertion){exposeDocumentBinding(binding,before);return false;}
+    const expected=field.value.slice(0,field.start)+insertion+field.value.slice(field.end);
+    if(expected.length>1048576||field.maxLength>=0&&expected.length>field.maxLength){exposeDocumentBinding(binding,before);return false;}
+    // The exact field/range is checked immediately before synchronous native editing.
+    // No focus restoration, asynchronous native edit, or value-assignment fallback.
+    if(changed||!sameFocusedText(field)||!exact())return false;
+    dispatching=true;const applied=(field.isolatedDocument||document).execCommand(action==='cut'?'delete':'insertText',false,insertion);dispatching=false;
+    if(!owns())return false;
+    if(!applied||field.element.value!==expected||(field.isolatedDocument?!registeredIsolatedField(field.element)?.focused():document.activeElement!==field.element)||!exact()){documentBindingFailure='local-conflict';return false;}
+    exposeDocumentBinding(binding,before);return true;
+  }catch{if(owns())documentBindingFailure=received?'unacknowledged':'unknown-delivery';return false;}
+  finally{
+    for(const doc of documents)for(const name of events)doc.removeEventListener(name,observe,true);
+    if(owns()){documentAdoptionPending=false;documentBindingPending=false;documentTextOperation=null;documentActionLease=null;documentActionBusy=false;updateStructuralBoundaryCommit();updateArchitectureWallFields();if(commandField()?.element===field.element&&commandField().focused())commandInputChanged();}
+  }
+}
+
+let documentStructuralImportOperation=null;
+async function importBoundStructuralResult(){
+  if(!desktop?.adoptDocument||typeof desktop.importBoundStructuralResult!=='function'||!documentBootstrapReady||documentBindingFailure)return false;
+  if($('structural-boundary-dialog').open)return false;
+  if(!desktop?.adoptDocument||typeof desktop.importBoundStructuralResult!=='function'||!documentBootstrapReady||documentBindingFailure||documentResumeArmed||documentResumeRecovery||documentReloadPreparation||documentActionBusy||documentActionLease||documentAdoptionPending||documentAcquisitionIntent||documentAcquisitionRecovery||structuralBridge.busy||structuralBoundaryDraft||!$('structural-bridge-dialog').open||!structuralSourceCurrent()||!structuralLabelReady()||!structuralAreaReady()||!assignmentAreasReady()||!assignmentLabelsReady()||!deadLoadLabelsReady()||!deadLoadPsfsReady()||state().command||ordinaryGripStage||drag||orbitMode||panTool||viewportNavigationDraft||closingApplication||annotationFontRefresh||plotSubmitting||scriptingPending||clipboardWritePromise||clipboardReadPending||clipboardCutPending)return false;
+  const before=bindingSnapshot(),metadata=acquisitionLocalMetadata(),transient=focusedTextContext(),draft=structuralLoadSnapshot(),session=structuralBridge,epoch=documentBindingEpoch;
+  const request=session.exportRecord;let requestRecord;
+  try{if(!request)return false;requestRecord=structuredClone(request);validateStructuralRequest(before.text,requestRecord);}catch{return false;}
+  const sameDraft=()=>session.exportRecord===request&&sameStructuralLoadSnapshot(draft);
+  const lease=Object.freeze({kind:'structural-result-import'});let sequence=documentBindingSequence,binding=null,received=false,applied=false;
+  const owns=()=>documentStructuralImportOperation===lease&&documentActionLease===lease&&documentBindingEpoch===epoch&&documentBindingSequence===sequence;
+  const drawingCurrent=()=>bindingSnapshotMatches(before)&&sameFocusedTextContext({...transient,structuralBusy:true})&&Object.keys(metadata).every(key=>acquisitionLocalMetadata()[key]===metadata[key]);
+  documentStructuralImportOperation=lease;documentActionLease=lease;documentActionBusy=true;session.busy=true;
+  try{
+    const preparation=synchronizeDocumentBinding();sequence=documentBindingSequence;const prepared=await preparation;
+    if(!owns())return false;
+    if(!prepared?.ok||!drawingCurrent()||!documentBinding){if(!documentBindingFailure)documentBindingFailure='local-conflict';return false;}
+    if(!sameDraft())return false;
+    binding=documentBinding;documentBinding=null;documentAdoptionPending=true;documentBindingPending=true;
+    const reply=await desktop.importBoundStructuralResult({version:1,binding:structuredClone(binding),exportRecord:requestRecord});received=true;
+    if(!owns())return false;
+    const canceled=rendererExactRecord(reply,['ok','canceled','binding'])&&reply.ok===false&&reply.canceled===true&&matchingOperationBinding(reply.binding,binding);
+    const refused=rendererExactRecord(reply,['ok','code','error'])&&reply.ok===false&&reply.code==='DOCUMENT_STRUCTURAL_NOT_IMPORTED'&&typeof reply.error==='string';
+    const accepted=rendererExactRecord(reply,['ok','binding','name','record'])&&reply.ok===true&&matchingOperationBinding(reply.binding,binding)&&typeof reply.name==='string'&&reply.name.length>0&&reply.name.length<=255;
+    if(!canceled&&!refused&&!accepted){documentBindingFailure='unacknowledged';return false;}
+    if(!drawingCurrent()){documentBindingFailure=editor!==before.editor?'association-conflict':'local-conflict';return false;}
+    if(!sameDraft()){exposeDocumentBinding(binding,before);return false;}
+    if(canceled||refused){exposeDocumentBinding(binding,before);return false;}
+    const {verification:echoedVerification,...externalRecord}=reply.record;
+    const record=validateStructuralResult(before.text,requestRecord,externalRecord),verification=record.verification;
+    if(!rendererExactRecord(echoedVerification,Object.keys(verification))||Object.keys(verification).some(key=>echoedVerification[key]!==verification[key])){documentBindingFailure='unacknowledged';return false;}
+    if(!owns())return false;
+    if(!drawingCurrent()||!sameDraft()){documentBindingFailure='local-conflict';return false;}
+    session.result=record;session.status='imported';
+    if(!owns())return false;
+    if(!drawingCurrent()||structuralBridge!==session){documentBindingFailure='local-conflict';return false;}
+    session.message=`Imported ${reply.name}. Source binding and declared arithmetic match; this is a preliminary external calculation only. The drawing and its saved state are unchanged.`;
+    exposeDocumentBinding(binding,before);applied=true;return true;
+  }catch{if(owns())documentBindingFailure=received?'unacknowledged':'unknown-delivery';return false;}
+  finally{
+    if(owns()){
+      documentAdoptionPending=false;documentBindingPending=false;documentStructuralImportOperation=null;documentActionLease=null;documentActionBusy=false;
+      if(structuralBridge===session){session.busy=false;try{renderStructuralBridge({preserveDraft:!applied});}catch{}}
+    }
+  }
+}
+
+let documentStructuralExportOperation=null;
+async function exportBoundStructuralRequest(){
+  if(!desktop?.adoptDocument||typeof desktop.exportBoundStructuralRequest!=='function'||!documentBootstrapReady||documentBindingFailure)return false;
+  if($('structural-boundary-dialog').open)return false;
+  if(!desktop?.adoptDocument||typeof desktop.exportBoundStructuralRequest!=='function'||!documentBootstrapReady||documentBindingFailure||documentResumeArmed||documentResumeRecovery||documentReloadPreparation||documentActionBusy||documentActionLease||documentAdoptionPending||documentAcquisitionIntent||documentAcquisitionRecovery||structuralBridge.busy||structuralBoundaryDraft||!$('structural-bridge-dialog').open||!structuralSourceCurrent()||!structuralLabelReady()||!structuralAreaReady()||!assignmentAreasReady()||!assignmentLabelsReady()||!deadLoadLabelsReady()||!deadLoadPsfsReady()||state().command||ordinaryGripStage||drag||orbitMode||panTool||viewportNavigationDraft||closingApplication||annotationFontRefresh||plotSubmitting||scriptingPending||clipboardWritePromise||clipboardReadPending||clipboardCutPending)return false;
+  const before=bindingSnapshot(),metadata=acquisitionLocalMetadata(),transient=focusedTextContext(),draft=structuralLoadSnapshot(),session=structuralBridge,epoch=documentBindingEpoch;
+  let options,expected;
+  try{
+    const assigned=structuralMode()==='assignments';if(!assigned&&!structuralAreaReplacementValue().trim())return false;
+    options=structuredClone(assigned?structuralAssignmentOptions():structuralOptions());
+    expected=(assigned?(structuralUsesBoundaries()?createStructuralRoofBoundaryExport:createStructuralRoofAssignmentExport):createStructuralRoofExport)(before.text,options);
+  }catch{return false;}
+  const lease=Object.freeze({kind:'structural-request-export'});let sequence=documentBindingSequence,binding=null,received=false,applied=false;
+  const owns=()=>documentStructuralExportOperation===lease&&documentActionLease===lease&&documentBindingEpoch===epoch&&documentBindingSequence===sequence;
+  const drawingCurrent=()=>bindingSnapshotMatches(before)&&sameFocusedTextContext({...transient,structuralBusy:true})&&Object.keys(metadata).every(key=>acquisitionLocalMetadata()[key]===metadata[key]);
+  documentStructuralExportOperation=lease;documentActionLease=lease;documentActionBusy=true;session.busy=true;
+  try{
+    const preparation=synchronizeDocumentBinding();sequence=documentBindingSequence;const prepared=await preparation;
+    if(!owns())return false;
+    if(!prepared?.ok||!drawingCurrent()||!documentBinding){if(!documentBindingFailure)documentBindingFailure='local-conflict';return false;}
+    if(!sameStructuralLoadSnapshot(draft))return false;
+    binding=documentBinding;documentBinding=null;documentAdoptionPending=true;documentBindingPending=true;
+    const reply=await desktop.exportBoundStructuralRequest({version:1,binding:structuredClone(binding),options});received=true;
+    if(!owns())return false;
+    const canceled=rendererExactRecord(reply,['ok','canceled','binding','writeState'])&&reply.ok===false&&reply.canceled===true&&reply.writeState==='not-written'&&matchingOperationBinding(reply.binding,binding);
+    const refused=rendererExactRecord(reply,['ok','code','error','writeState'])&&reply.ok===false&&reply.code==='DOCUMENT_STRUCTURAL_NOT_WRITTEN'&&reply.writeState==='not-written'&&typeof reply.error==='string';
+    const accepted=rendererExactRecord(reply,['ok','binding','name','record','writeState'])&&reply.ok===true&&reply.writeState==='written'&&matchingOperationBinding(reply.binding,binding)&&typeof reply.name==='string'&&reply.name.length>0&&reply.name.length<=255;
+    if(!canceled&&!refused&&!accepted){documentBindingFailure='unacknowledged';return false;}
+    if(!drawingCurrent()){documentBindingFailure=editor!==before.editor?'association-conflict':'local-conflict';return false;}
+    if(!sameStructuralLoadSnapshot(draft)){if(accepted)documentBindingFailure='local-conflict';else exposeDocumentBinding(binding,before);return false;}
+    if(canceled||refused){exposeDocumentBinding(binding,before);return false;}
+    const record=validateStructuralRequest(before.text,reply.record);
+    if(record.exportHash!==expected.exportHash||record.version!==expected.version){documentBindingFailure='unacknowledged';return false;}
+    if(!owns())return false;
+    if(!drawingCurrent()||!sameStructuralLoadSnapshot(draft)){documentBindingFailure='local-conflict';return false;}
+    session.exportRecord=record;session.assignmentPreview=record.version>=2?record:null;session.result=null;session.status='exported';
+    session.message=`Exported ${reply.name} as a new JSON file. The drawing and its saved state are unchanged. Run the optional external adapter manually, then import its result.`;
+    exposeDocumentBinding(binding,before);applied=true;return true;
+  }catch{if(owns())documentBindingFailure=received?'unacknowledged':'unknown-delivery';return false;}
+  finally{
+    if(owns()){
+      documentAdoptionPending=false;documentBindingPending=false;documentStructuralExportOperation=null;documentActionLease=null;documentActionBusy=false;
+      if(structuralBridge===session){session.busy=false;try{renderStructuralBridge({preserveDraft:!applied});}catch{}}
+    }
+  }
+}
+
+let documentStructuralLoadOperation=null;
+
+let structuralBoundaryTransaction=null;
+function captureStructuralBoundaryTransaction(row,draft){
+  const baseline=Object.freeze(['areaMode','boundaryVertices','boundaryFaceId','boundaryStale','boundaryAreaSF'].map(key=>Object.freeze({key,present:Object.hasOwn(row,key),value:row[key],text:key==='boundaryVertices'?JSON.stringify(row[key]):null})));
+  return Object.freeze({draft,bridge:structuralBridge,row,id:row.id,faceId:row.faceId,editor,source:structuralBridge.snapshot,catalog:structuralBridge.catalog,owner:structuralBridge.assignmentOwner,ownerValue:JSON.stringify(structuralBridge.assignmentOwner),draftOwner:draft.owner,draftOwnerValue:JSON.stringify(draft.owner),baseline});
+}
+function structuralBoundaryTransactionCurrent(transaction=structuralBoundaryTransaction){
+  const draft=typeof structuralBoundaryDraft==='undefined'?null:structuralBoundaryDraft;
+  if(!transaction||transaction!==structuralBoundaryTransaction||transaction.draft!==draft||transaction.bridge!==structuralBridge||transaction.editor!==editor||transaction.editor!==structuralBridge.editor||transaction.editor!==draft?.editor||transaction.source!==structuralBridge.snapshot||transaction.source!==draft.snapshot||transaction.source!==serializedDrawing()||transaction.catalog!==structuralBridge.catalog||transaction.owner!==structuralBridge.assignmentOwner||transaction.ownerValue!==JSON.stringify(structuralBridge.assignmentOwner)||transaction.draftOwner!==draft.owner||transaction.draftOwnerValue!==JSON.stringify(draft.owner)||transaction.ownerValue!==JSON.stringify(structuralOwner())||!structuralAssignmentOwnerCurrent()||structuralMode()!=='assignments'||transaction.row.id!==transaction.id||draft.assignmentId!==transaction.id||transaction.row.faceId!==transaction.faceId||draft.faceId!==transaction.faceId)return false;
+  const matching=structuralBridge.assignments.filter(row=>row.id===transaction.id);
+  if(matching.length!==1||matching[0]!==transaction.row)return false;
+  try{return transaction.baseline.every(({key,present,value,text})=>Object.hasOwn(transaction.row,key)===present&&Object.is(transaction.row[key],value)&&(key!=='boundaryVertices'||JSON.stringify(transaction.row[key])===text));}catch{return false;}
+}
+function structuralBoundaryCommitReady(){
+  return structuralBoundaryTransactionCurrent()&&$('structural-boundary-dialog').open&&$('structural-bridge-dialog').open&&!structuralBridge.busy&&!documentActionBusy&&!documentActionLease;
+}
+function updateStructuralBoundaryCommit(){
+  if(typeof structuralBoundaryDraft==='undefined'||!structuralBoundaryDraft)return;
+  if(structuralBoundaryTransaction&&!structuralBoundaryTransactionCurrent()){
+    structuralBoundaryTransaction=null;
+    structuralBoundaryDraft.message='The source, boundary owner, or saved boundary changed. Cancel and reopen this boundary editor.';
+    $('structural-boundary-message').textContent=structuralBoundaryDraft.message;
+    $('structural-boundary-message').dataset.status='invalid';
+  }
+  $('structural-boundary-commit').disabled=!structuralBoundaryCommitReady();
+}
+function refuseStructuralBoundaryCommit(){
+  if(!structuralBoundaryDraft)return false;
+  if(!structuralBoundaryTransactionCurrent()||!$('structural-boundary-dialog').open||!$('structural-bridge-dialog').open){structuralBoundaryTransaction=null;structuralBoundaryDraft.message='The source, boundary owner, or saved boundary changed. Cancel and reopen this boundary editor.';}
+  else structuralBoundaryDraft.message='Finish the current operation before keeping this boundary.';
+  $('structural-boundary-message').textContent=structuralBoundaryDraft.message;$('structural-boundary-message').dataset.status='invalid';updateStructuralBoundaryCommit();return false;
+}
+
+function updateArchitectureWallActions(){
+  $('arch-room-apply').disabled=!$('arch-room-id').value||!!desktop?.adoptDocument&&(!archRoomTargetReady()||!archRoomLabelReady()||archRoomCeilingApplicable()&&!archRoomCeilingReady()||architectureTab!=='rooms'||documentActionBusy||!!documentActionLease);
+  if(!desktop?.adoptDocument||!$('architecture-dialog')?.open)return;
+  const ready=archWallThicknessReady()&&archWallBaseReady()&&archWallBearingReady()&&architectureTab==='walls'&&!documentActionBusy&&!documentActionLease;
+  for(const id of ['arch-wall-add','arch-wall-convert','arch-wall-apply'])$(id).disabled=!ready||id==='arch-wall-apply'&&!archWallThicknessSession?.id||id==='arch-wall-add'&&(!archWallStartXReady()||!archWallStartYReady()||!archWallEndXReady()||!archWallEndYReady());
+  $('arch-opening-add').disabled=!archOpeningStationReady()||!archOpeningWidthReady()||!archOpeningSillReady()||!archOpeningHeadReady()||architectureTab!=='walls'||documentActionBusy||!!documentActionLease;
+  $('arch-span-apply').disabled=!archSpanValueReady()||architectureTab!=='walls'||documentActionBusy||!!documentActionLease;
+  $('arch-node-apply').disabled=!archNodeXReady()||!archNodeYReady()||architectureTab!=='walls'||documentActionBusy||!!documentActionLease;
+updateArchRoofMinXActions();
+}
+function updateArchitectureWallFields(){updateArchRoofMinX();updateArchRoomTarget();updateArchRoomCeiling();updateArchRoomLabel();updateArchSpanValue();updateArchOpeningHead();updateArchOpeningSill();updateArchOpeningWidth();updateArchOpeningStation();updateArchNodeY();updateArchNodeX();updateArchWallThickness();updateArchWallBase();updateArchWallBearing();updateArchWallStartX();updateArchWallStartY();updateArchWallEndX();updateArchWallEndY();}
+function requireArchitectureWallFields(){requireArchWallThickness();requireArchWallBase();requireArchWallBearing();}
+function archWallEndYInput(){return isolatedArchWallEndYField?.element||(!desktop?.adoptDocument?$('arch-wall-y2'):null);}
+function archWallEndYValue(){return archWallEndYInput()?.value??archWallEndYSeed?.value??'0';}
+function captureArchWallEndY(){
+  const current=state(),source=current.architecture??null;
+  return Object.freeze({binding:bindingSnapshot(),revision:current.revision,source,sourceValue:JSON.stringify(source),sourceRevision:source?.revision,settings:JSON.stringify(current.settings),custody:editor.getDXFCustodyStatus?.()?.mode==='preserved-only',draft:archWallEndYDraft,dialog:$('architecture-dialog')});
+}
+function archWallEndYTargetMatches(session){
+  if(!session||session!==archWallEndYSession||session.draft!==archWallEndYDraft||session.dialog!==$('architecture-dialog')||!bindingSnapshotMatches(session.binding))return false;
+  const current=state(),source=current.architecture??null;
+  return current.revision===session.revision&&source?.revision===session.sourceRevision&&JSON.stringify(source)===session.sourceValue&&JSON.stringify(current.settings)===session.settings&&(editor.getDXFCustodyStatus?.()?.mode==='preserved-only')===session.custody&&(session.custody||source===session.source);
+}
+function archWallEndYReady(){return !desktop?.adoptDocument||!!isolatedArchWallEndYField&&isolatedArchWallEndYField.session===archWallEndYSession&&!archWallEndYOpening&&archWallEndYTargetMatches(archWallEndYSession)&&isolatedArchWallEndYField.live();}
+function archWallEndYEditable(){return archWallEndYReady()&&$('architecture-dialog').open&&architectureTab==='walls'&&!archWallEndYInput()?.disabled&&!archWallEndYInput()?.readOnly;}
+function requireArchWallEndY(){if(desktop?.adoptDocument&&(!archWallEndYEditable()||documentActionBusy||documentActionLease)){updateArchWallEndY();throw Error('Wall End Y is unavailable or changed. Finish the current operation, or reopen Architecture. Your draft is retained.');}}
+function archWallEndYTextContext(field){
+  const owner=isolatedArchWallEndYField;if(!owner||field?.element!==owner.element)return null;
+  return {owner,session:archWallEndYSession,eligible:archWallEndYEditable(),peer:archWallThicknessInput(),peerOwner:isolatedArchWallThicknessField,peerSession:archWallThicknessSession,peerFrame:isolatedArchWallThicknessField?.frame,peerDocument:isolatedArchWallThicknessField?.document,peerOpening:archWallThicknessOpening,peerSeed:archWallThicknessSeed,peerReady:archWallThicknessReady(),peerStamp:isolatedArchWallThicknessField?.contentStamp()??null,base:archWallBaseInput(),baseOwner:isolatedArchWallBaseField,baseSession:archWallBaseSession,baseFrame:isolatedArchWallBaseField?.frame,baseDocument:isolatedArchWallBaseField?.document,baseOpening:archWallBaseOpening,baseSeed:archWallBaseSeed,baseReady:archWallBaseReady(),baseStamp:isolatedArchWallBaseField?.contentStamp()??null,bearing:archWallBearingInput(),bearingOwner:isolatedArchWallBearingField,bearingSession:archWallBearingSession,bearingFrame:isolatedArchWallBearingField?.frame,bearingDocument:isolatedArchWallBearingField?.document,bearingOpening:archWallBearingOpening,bearingSeed:archWallBearingSeed,bearingReady:archWallBearingReady(),bearingStamp:isolatedArchWallBearingField?.contentStamp()??null,startX:archWallStartXInput(),startXOwner:isolatedArchWallStartXField,startXSession:archWallStartXSession,startXFrame:isolatedArchWallStartXField?.frame,startXDocument:isolatedArchWallStartXField?.document,startXOpening:archWallStartXOpening,startXSeed:archWallStartXSeed,startXReady:archWallStartXReady(),startXStamp:isolatedArchWallStartXField?.contentStamp()??null,startY:archWallStartYInput(),startYOwner:isolatedArchWallStartYField,startYSession:archWallStartYSession,startYFrame:isolatedArchWallStartYField?.frame,startYDocument:isolatedArchWallStartYField?.document,startYOpening:archWallStartYOpening,startYSeed:archWallStartYSeed,startYReady:archWallStartYReady(),startYStamp:isolatedArchWallStartYField?.contentStamp()??null,endX:archWallEndXInput(),endXOwner:isolatedArchWallEndXField,endXSession:archWallEndXSession,endXFrame:isolatedArchWallEndXField?.frame,endXDocument:isolatedArchWallEndXField?.document,endXOpening:archWallEndXOpening,endXSeed:archWallEndXSeed,endXReady:archWallEndXReady(),endXStamp:isolatedArchWallEndXField?.contentStamp()??null,nodeX:archNodeXInput(),nodeXOwner:isolatedArchNodeXField,nodeXSession:archNodeXSession,nodeXFrame:isolatedArchNodeXField?.frame,nodeXDocument:isolatedArchNodeXField?.document,nodeXOpening:archNodeXOpening,nodeXSeed:archNodeXSeed,nodeXReady:archNodeXReady(),nodeXStamp:isolatedArchNodeXField?.contentStamp()??null,nodeY:archNodeYInput(),nodeYOwner:isolatedArchNodeYField,nodeYSession:archNodeYSession,nodeYFrame:isolatedArchNodeYField?.frame,nodeYDocument:isolatedArchNodeYField?.document,nodeYOpening:archNodeYOpening,nodeYSeed:archNodeYSeed,nodeYReady:archNodeYReady(),nodeYStamp:isolatedArchNodeYField?.contentStamp()??null,station:archOpeningStationInput(),stationOwner:isolatedArchOpeningStationField,stationSession:archOpeningStationSession,stationFrame:isolatedArchOpeningStationField?.frame,stationDocument:isolatedArchOpeningStationField?.document,stationOpening:archOpeningStationOpening,stationSeed:archOpeningStationSeed,stationReady:archOpeningStationReady(),stationStamp:isolatedArchOpeningStationField?.contentStamp()??null,width:archOpeningWidthInput(),widthOwner:isolatedArchOpeningWidthField,widthSession:archOpeningWidthSession,widthFrame:isolatedArchOpeningWidthField?.frame,widthDocument:isolatedArchOpeningWidthField?.document,widthOpening:archOpeningWidthOpening,widthSeed:archOpeningWidthSeed,widthReady:archOpeningWidthReady(),widthStamp:isolatedArchOpeningWidthField?.contentStamp()??null,sill:archOpeningSillInput(),sillOwner:isolatedArchOpeningSillField,sillSession:archOpeningSillSession,sillFrame:isolatedArchOpeningSillField?.frame,sillDocument:isolatedArchOpeningSillField?.document,sillOpening:archOpeningSillOpening,sillSeed:archOpeningSillSeed,sillReady:archOpeningSillReady(),sillStamp:isolatedArchOpeningSillField?.contentStamp()??null,head:archOpeningHeadInput(),headOwner:isolatedArchOpeningHeadField,headSession:archOpeningHeadSession,headFrame:isolatedArchOpeningHeadField?.frame,headDocument:isolatedArchOpeningHeadField?.document,headOpening:archOpeningHeadOpening,headSeed:archOpeningHeadSeed,headReady:archOpeningHeadReady(),headStamp:isolatedArchOpeningHeadField?.contentStamp()??null,span:archSpanValueInput(),spanOwner:isolatedArchSpanValueField,spanSession:archSpanValueSession,spanFrame:isolatedArchSpanValueField?.frame,spanDocument:isolatedArchSpanValueField?.document,spanOpening:archSpanValueOpening,spanSeed:archSpanValueSeed,spanReady:archSpanValueReady(),spanStamp:isolatedArchSpanValueField?.contentStamp()??null,roomLabel:archRoomLabelInput(),roomLabelOwner:isolatedArchRoomLabelField,roomLabelSession:archRoomLabelSession,roomLabelFrame:isolatedArchRoomLabelField?.frame,roomLabelDocument:isolatedArchRoomLabelField?.document,roomLabelOpening:archRoomLabelOpening,roomLabelSeed:archRoomLabelSeed,roomLabelReady:archRoomLabelReady(),roomLabelStamp:isolatedArchRoomLabelField?.contentStamp()??null,ceiling:archRoomCeilingInput(),ceilingOwner:isolatedArchRoomCeilingField,ceilingSession:archRoomCeilingSession,ceilingFrame:isolatedArchRoomCeilingField?.frame,ceilingDocument:isolatedArchRoomCeilingField?.document,ceilingOpening:archRoomCeilingOpening,ceilingSeed:archRoomCeilingSeed,ceilingReady:archRoomCeilingReady(),ceilingStamp:isolatedArchRoomCeilingField?.contentStamp()??null,target:archRoomTargetInput(),targetOwner:isolatedArchRoomTargetField,targetSession:archRoomTargetSession,targetFrame:isolatedArchRoomTargetField?.frame,targetDocument:isolatedArchRoomTargetField?.document,targetOpening:archRoomTargetOpening,targetSeed:archRoomTargetSeed,targetReady:archRoomTargetReady(),targetStamp:isolatedArchRoomTargetField?.contentStamp()??null,roofMinX:archRoofMinXInput(),roofMinXOwner:isolatedArchRoofMinXField,roofMinXSession:archRoofMinXSession,roofMinXFrame:isolatedArchRoofMinXField?.frame,roofMinXDocument:isolatedArchRoofMinXField?.document,roofMinXOpening:archRoofMinXOpening,roofMinXSeed:archRoofMinXSeed,roofMinXReady:archRoofMinXReady(),roofMinXStamp:isolatedArchRoofMinXField?.contentStamp()??null,roofMinXQuantity:isolatedArchRoofMinXField?.metadataStamp()??null,roofConfirmation:archRoofMinXConfirmationStamp(),parentRevision:architectureParentRevision,tab:architectureTab,path:architectureBoundaryEntityId,peers:JSON.stringify([...$('architecture-dialog').querySelectorAll('input,select,textarea')].map(element=>[element.id,element.value,element.checked,element.disabled,element.readOnly,element.dataset?.exactValue,element.dataset?.originalDisplay,element.title])),settings:JSON.stringify(state().settings)};
+}
+function sameArchWallEndYTextContext(before){if(!before)return true;const current=archWallEndYTextContext({element:before.owner.element});return !!current&&Object.keys(before).every(key=>current[key]===before[key]);}
+function retainArchWallEndY(){if(desktop?.adoptDocument)archWallEndYSeed=Object.freeze({value:archWallEndYValue()});}
+function hideArchWallEndYMenu(){const menu=$('arch-wall-y2-menu');if(menu)menu.hidden=true;}
+function destroyArchWallEndY(){archWallEndYOpening=null;archWallEndYSession=null;isolatedArchWallEndYField?.destroy();isolatedArchWallEndYField=null;hideArchWallEndYMenu();}
+function updateArchWallEndY(){
+  if(!desktop?.adoptDocument||!archWallEndYSession&&!archWallEndYSeed&&!isolatedArchWallEndYField||!$('architecture-dialog')?.open)return;
+  if(archWallEndYSession&&!archWallEndYTargetMatches(archWallEndYSession)){retainArchWallEndY();destroyArchWallEndY();$('arch-wall-y2-status').textContent='The drawing changed. Reopen Architecture; your End Y draft is retained.';$('arch-wall-y2-retry').hidden=true;}
+  const field=isolatedArchWallEndYField;if(field){const disabled=architectureTab!=='walls';if(field.element.disabled!==disabled)field.element.disabled=disabled;field.frame.tabIndex=disabled?-1:0;}
+  updateArchitectureWallActions();
+}
+let archWallEndYMenuIndex=0;
+function selectArchWallEndYMenu(index){const buttons=[...$('arch-wall-y2-menu').querySelectorAll('button')];archWallEndYMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===archWallEndYMenuIndex?'2px solid #aff0df':'');$('arch-wall-y2-menu-status').textContent=buttons[archWallEndYMenuIndex].textContent;}
+function showArchWallEndYMenu(){if(!isolatedArchWallEndYField?.focused()||!archWallEndYEditable())return;$('arch-wall-y2-menu').hidden=false;selectArchWallEndYMenu(0);}
+function archWallEndYMenuKey(event){if($('arch-wall-y2-menu').hidden)return false;if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectArchWallEndYMenu(event.key==='Home'?0:event.key==='End'?4:archWallEndYMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('arch-wall-y2-menu').querySelectorAll('button')[archWallEndYMenuIndex].dataset.textAction;hideArchWallEndYMenu();void editBoundFocusedText(action);return true;}if(event.key==='Escape'){event.preventDefault();hideArchWallEndYMenu();return true;}if(event.key==='Tab')hideArchWallEndYMenu();return false;}
+async function openArchWallEndY(seed){
+  const dialog=$('architecture-dialog');if(!dialog.open)return;const session=captureArchWallEndY(),opening=Object.freeze({});archWallEndYSession=session;archWallEndYOpening=opening;
+  $('arch-wall-y2-status').textContent='Opening wall End Y…';$('arch-wall-y2-retry').hidden=true;updateArchWallEndY();
+  try{
+    const field=await createArchWallEndYField({host:$('arch-wall-y2-host'),dialog,value:seed.value,onAction:action=>{hideArchWallEndYMenu();void editBoundFocusedText(action);},onSubmit:()=>{},onCancel:closeArchitecture,onTab:backward=>{const target=backward?archWallEndXInput():$('arch-wall-add');target?.focus();},onContext:showArchWallEndYMenu,onMenuKey:archWallEndYMenuKey,onInput:()=>{}});
+    if(archWallEndYOpening!==opening||archWallEndYSeed!==seed||!archWallEndYTargetMatches(session)||!dialog.open){field.destroy();return;}
+    isolatedArchWallEndYField=Object.freeze({...field,session});archWallEndYOpening=null;archWallEndYSeed=null;$('arch-wall-y2-status').textContent='';updateArchWallEndY();
+  }catch{if(archWallEndYOpening===opening&&archWallEndYSeed===seed&&archWallEndYSession===session){archWallEndYOpening=null;$('arch-wall-y2-status').textContent='Wall End Y unavailable. Your draft is retained.';$('arch-wall-y2-retry').hidden=false;updateArchWallEndY();}}
+}
+function replaceArchWallEndY(value){if(!desktop?.adoptDocument){$('arch-wall-y2').value=value;return;}destroyArchWallEndY();archWallEndYDraft=Object.freeze({});archWallEndYSeed=Object.freeze({value:String(value)});if($('architecture-dialog').open)void openArchWallEndY(archWallEndYSeed);}
+function retryArchWallEndY(){if(!desktop?.adoptDocument||archWallEndYOpening||isolatedArchWallEndYField||!archWallEndYSeed||!archWallEndYTargetMatches(archWallEndYSession)||!$('architecture-dialog').open||documentActionBusy||documentActionLease)return false;void openArchWallEndY(archWallEndYSeed);return true;}
+
+function archWallEndXInput(){return isolatedArchWallEndXField?.element||(!desktop?.adoptDocument?$('arch-wall-x2'):null);}
+function archWallEndXValue(){return archWallEndXInput()?.value??archWallEndXSeed?.value??"20'";}
+function captureArchWallEndX(){
+  const current=state(),source=current.architecture??null;
+  return Object.freeze({binding:bindingSnapshot(),revision:current.revision,source,sourceValue:JSON.stringify(source),sourceRevision:source?.revision,settings:JSON.stringify(current.settings),custody:editor.getDXFCustodyStatus?.()?.mode==='preserved-only',draft:archWallEndXDraft,dialog:$('architecture-dialog')});
+}
+function archWallEndXTargetMatches(session){
+  if(!session||session!==archWallEndXSession||session.draft!==archWallEndXDraft||session.dialog!==$('architecture-dialog')||!bindingSnapshotMatches(session.binding))return false;
+  const current=state(),source=current.architecture??null;
+  return current.revision===session.revision&&source?.revision===session.sourceRevision&&JSON.stringify(source)===session.sourceValue&&JSON.stringify(current.settings)===session.settings&&(editor.getDXFCustodyStatus?.()?.mode==='preserved-only')===session.custody&&(session.custody||source===session.source);
+}
+function archWallEndXReady(){return !desktop?.adoptDocument||!!isolatedArchWallEndXField&&isolatedArchWallEndXField.session===archWallEndXSession&&!archWallEndXOpening&&archWallEndXTargetMatches(archWallEndXSession)&&isolatedArchWallEndXField.live();}
+function archWallEndXEditable(){return archWallEndXReady()&&$('architecture-dialog').open&&architectureTab==='walls'&&!archWallEndXInput()?.disabled&&!archWallEndXInput()?.readOnly;}
+function requireArchWallEndX(){if(desktop?.adoptDocument&&(!archWallEndXEditable()||documentActionBusy||documentActionLease)){updateArchWallEndX();throw Error('Wall End X is unavailable or changed. Finish the current operation, or reopen Architecture. Your draft is retained.');}}
+function archWallEndXTextContext(field){
+  const owner=isolatedArchWallEndXField;if(!owner||field?.element!==owner.element)return null;
+  return {owner,session:archWallEndXSession,eligible:archWallEndXEditable(),peer:archWallThicknessInput(),peerOwner:isolatedArchWallThicknessField,peerSession:archWallThicknessSession,peerFrame:isolatedArchWallThicknessField?.frame,peerDocument:isolatedArchWallThicknessField?.document,peerOpening:archWallThicknessOpening,peerSeed:archWallThicknessSeed,peerReady:archWallThicknessReady(),peerStamp:isolatedArchWallThicknessField?.contentStamp()??null,base:archWallBaseInput(),baseOwner:isolatedArchWallBaseField,baseSession:archWallBaseSession,baseFrame:isolatedArchWallBaseField?.frame,baseDocument:isolatedArchWallBaseField?.document,baseOpening:archWallBaseOpening,baseSeed:archWallBaseSeed,baseReady:archWallBaseReady(),baseStamp:isolatedArchWallBaseField?.contentStamp()??null,bearing:archWallBearingInput(),bearingOwner:isolatedArchWallBearingField,bearingSession:archWallBearingSession,bearingFrame:isolatedArchWallBearingField?.frame,bearingDocument:isolatedArchWallBearingField?.document,bearingOpening:archWallBearingOpening,bearingSeed:archWallBearingSeed,bearingReady:archWallBearingReady(),bearingStamp:isolatedArchWallBearingField?.contentStamp()??null,startX:archWallStartXInput(),startXOwner:isolatedArchWallStartXField,startXSession:archWallStartXSession,startXFrame:isolatedArchWallStartXField?.frame,startXDocument:isolatedArchWallStartXField?.document,startXOpening:archWallStartXOpening,startXSeed:archWallStartXSeed,startXReady:archWallStartXReady(),startXStamp:isolatedArchWallStartXField?.contentStamp()??null,startY:archWallStartYInput(),startYOwner:isolatedArchWallStartYField,startYSession:archWallStartYSession,startYFrame:isolatedArchWallStartYField?.frame,startYDocument:isolatedArchWallStartYField?.document,startYOpening:archWallStartYOpening,startYSeed:archWallStartYSeed,startYReady:archWallStartYReady(),startYStamp:isolatedArchWallStartYField?.contentStamp()??null,endY:archWallEndYInput(),endYOwner:isolatedArchWallEndYField,endYSession:archWallEndYSession,endYFrame:isolatedArchWallEndYField?.frame,endYDocument:isolatedArchWallEndYField?.document,endYOpening:archWallEndYOpening,endYSeed:archWallEndYSeed,endYReady:archWallEndYReady(),endYStamp:isolatedArchWallEndYField?.contentStamp()??null,nodeX:archNodeXInput(),nodeXOwner:isolatedArchNodeXField,nodeXSession:archNodeXSession,nodeXFrame:isolatedArchNodeXField?.frame,nodeXDocument:isolatedArchNodeXField?.document,nodeXOpening:archNodeXOpening,nodeXSeed:archNodeXSeed,nodeXReady:archNodeXReady(),nodeXStamp:isolatedArchNodeXField?.contentStamp()??null,nodeY:archNodeYInput(),nodeYOwner:isolatedArchNodeYField,nodeYSession:archNodeYSession,nodeYFrame:isolatedArchNodeYField?.frame,nodeYDocument:isolatedArchNodeYField?.document,nodeYOpening:archNodeYOpening,nodeYSeed:archNodeYSeed,nodeYReady:archNodeYReady(),nodeYStamp:isolatedArchNodeYField?.contentStamp()??null,station:archOpeningStationInput(),stationOwner:isolatedArchOpeningStationField,stationSession:archOpeningStationSession,stationFrame:isolatedArchOpeningStationField?.frame,stationDocument:isolatedArchOpeningStationField?.document,stationOpening:archOpeningStationOpening,stationSeed:archOpeningStationSeed,stationReady:archOpeningStationReady(),stationStamp:isolatedArchOpeningStationField?.contentStamp()??null,width:archOpeningWidthInput(),widthOwner:isolatedArchOpeningWidthField,widthSession:archOpeningWidthSession,widthFrame:isolatedArchOpeningWidthField?.frame,widthDocument:isolatedArchOpeningWidthField?.document,widthOpening:archOpeningWidthOpening,widthSeed:archOpeningWidthSeed,widthReady:archOpeningWidthReady(),widthStamp:isolatedArchOpeningWidthField?.contentStamp()??null,sill:archOpeningSillInput(),sillOwner:isolatedArchOpeningSillField,sillSession:archOpeningSillSession,sillFrame:isolatedArchOpeningSillField?.frame,sillDocument:isolatedArchOpeningSillField?.document,sillOpening:archOpeningSillOpening,sillSeed:archOpeningSillSeed,sillReady:archOpeningSillReady(),sillStamp:isolatedArchOpeningSillField?.contentStamp()??null,head:archOpeningHeadInput(),headOwner:isolatedArchOpeningHeadField,headSession:archOpeningHeadSession,headFrame:isolatedArchOpeningHeadField?.frame,headDocument:isolatedArchOpeningHeadField?.document,headOpening:archOpeningHeadOpening,headSeed:archOpeningHeadSeed,headReady:archOpeningHeadReady(),headStamp:isolatedArchOpeningHeadField?.contentStamp()??null,span:archSpanValueInput(),spanOwner:isolatedArchSpanValueField,spanSession:archSpanValueSession,spanFrame:isolatedArchSpanValueField?.frame,spanDocument:isolatedArchSpanValueField?.document,spanOpening:archSpanValueOpening,spanSeed:archSpanValueSeed,spanReady:archSpanValueReady(),spanStamp:isolatedArchSpanValueField?.contentStamp()??null,roomLabel:archRoomLabelInput(),roomLabelOwner:isolatedArchRoomLabelField,roomLabelSession:archRoomLabelSession,roomLabelFrame:isolatedArchRoomLabelField?.frame,roomLabelDocument:isolatedArchRoomLabelField?.document,roomLabelOpening:archRoomLabelOpening,roomLabelSeed:archRoomLabelSeed,roomLabelReady:archRoomLabelReady(),roomLabelStamp:isolatedArchRoomLabelField?.contentStamp()??null,ceiling:archRoomCeilingInput(),ceilingOwner:isolatedArchRoomCeilingField,ceilingSession:archRoomCeilingSession,ceilingFrame:isolatedArchRoomCeilingField?.frame,ceilingDocument:isolatedArchRoomCeilingField?.document,ceilingOpening:archRoomCeilingOpening,ceilingSeed:archRoomCeilingSeed,ceilingReady:archRoomCeilingReady(),ceilingStamp:isolatedArchRoomCeilingField?.contentStamp()??null,target:archRoomTargetInput(),targetOwner:isolatedArchRoomTargetField,targetSession:archRoomTargetSession,targetFrame:isolatedArchRoomTargetField?.frame,targetDocument:isolatedArchRoomTargetField?.document,targetOpening:archRoomTargetOpening,targetSeed:archRoomTargetSeed,targetReady:archRoomTargetReady(),targetStamp:isolatedArchRoomTargetField?.contentStamp()??null,roofMinX:archRoofMinXInput(),roofMinXOwner:isolatedArchRoofMinXField,roofMinXSession:archRoofMinXSession,roofMinXFrame:isolatedArchRoofMinXField?.frame,roofMinXDocument:isolatedArchRoofMinXField?.document,roofMinXOpening:archRoofMinXOpening,roofMinXSeed:archRoofMinXSeed,roofMinXReady:archRoofMinXReady(),roofMinXStamp:isolatedArchRoofMinXField?.contentStamp()??null,roofMinXQuantity:isolatedArchRoofMinXField?.metadataStamp()??null,roofConfirmation:archRoofMinXConfirmationStamp(),parentRevision:architectureParentRevision,tab:architectureTab,path:architectureBoundaryEntityId,peers:JSON.stringify([...$('architecture-dialog').querySelectorAll('input,select,textarea')].map(element=>[element.id,element.value,element.checked,element.disabled,element.readOnly,element.dataset?.exactValue,element.dataset?.originalDisplay,element.title])),settings:JSON.stringify(state().settings)};
+}
+function sameArchWallEndXTextContext(before){if(!before)return true;const current=archWallEndXTextContext({element:before.owner.element});return !!current&&Object.keys(before).every(key=>current[key]===before[key]);}
+function retainArchWallEndX(){if(desktop?.adoptDocument)archWallEndXSeed=Object.freeze({value:archWallEndXValue()});}
+function hideArchWallEndXMenu(){const menu=$('arch-wall-x2-menu');if(menu)menu.hidden=true;}
+function destroyArchWallEndX(){archWallEndXOpening=null;archWallEndXSession=null;isolatedArchWallEndXField?.destroy();isolatedArchWallEndXField=null;hideArchWallEndXMenu();}
+function updateArchWallEndX(){
+  if(!desktop?.adoptDocument||!archWallEndXSession&&!archWallEndXSeed&&!isolatedArchWallEndXField||!$('architecture-dialog')?.open)return;
+  if(archWallEndXSession&&!archWallEndXTargetMatches(archWallEndXSession)){retainArchWallEndX();destroyArchWallEndX();$('arch-wall-x2-status').textContent='The drawing changed. Reopen Architecture; your End X draft is retained.';$('arch-wall-x2-retry').hidden=true;}
+  const field=isolatedArchWallEndXField;if(field){const disabled=architectureTab!=='walls';if(field.element.disabled!==disabled)field.element.disabled=disabled;field.frame.tabIndex=disabled?-1:0;}
+  updateArchitectureWallActions();
+}
+let archWallEndXMenuIndex=0;
+function selectArchWallEndXMenu(index){const buttons=[...$('arch-wall-x2-menu').querySelectorAll('button')];archWallEndXMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===archWallEndXMenuIndex?'2px solid #aff0df':'');$('arch-wall-x2-menu-status').textContent=buttons[archWallEndXMenuIndex].textContent;}
+function showArchWallEndXMenu(){if(!isolatedArchWallEndXField?.focused()||!archWallEndXEditable())return;$('arch-wall-x2-menu').hidden=false;selectArchWallEndXMenu(0);}
+function archWallEndXMenuKey(event){if($('arch-wall-x2-menu').hidden)return false;if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectArchWallEndXMenu(event.key==='Home'?0:event.key==='End'?4:archWallEndXMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('arch-wall-x2-menu').querySelectorAll('button')[archWallEndXMenuIndex].dataset.textAction;hideArchWallEndXMenu();void editBoundFocusedText(action);return true;}if(event.key==='Escape'){event.preventDefault();hideArchWallEndXMenu();return true;}if(event.key==='Tab')hideArchWallEndXMenu();return false;}
+async function openArchWallEndX(seed){
+  const dialog=$('architecture-dialog');if(!dialog.open)return;const session=captureArchWallEndX(),opening=Object.freeze({});archWallEndXSession=session;archWallEndXOpening=opening;
+  $('arch-wall-x2-status').textContent='Opening wall End X…';$('arch-wall-x2-retry').hidden=true;updateArchWallEndX();
+  try{
+    const field=await createArchWallEndXField({host:$('arch-wall-x2-host'),dialog,value:seed.value,onAction:action=>{hideArchWallEndXMenu();void editBoundFocusedText(action);},onSubmit:()=>{},onCancel:closeArchitecture,onTab:backward=>{const target=backward?archWallStartYInput():archWallEndYInput();target?.focus();},onContext:showArchWallEndXMenu,onMenuKey:archWallEndXMenuKey,onInput:()=>{}});
+    if(archWallEndXOpening!==opening||archWallEndXSeed!==seed||!archWallEndXTargetMatches(session)||!dialog.open){field.destroy();return;}
+    isolatedArchWallEndXField=Object.freeze({...field,session});archWallEndXOpening=null;archWallEndXSeed=null;$('arch-wall-x2-status').textContent='';updateArchWallEndX();
+  }catch{if(archWallEndXOpening===opening&&archWallEndXSeed===seed&&archWallEndXSession===session){archWallEndXOpening=null;$('arch-wall-x2-status').textContent='Wall End X unavailable. Your draft is retained.';$('arch-wall-x2-retry').hidden=false;updateArchWallEndX();}}
+}
+function replaceArchWallEndX(value){if(!desktop?.adoptDocument){$('arch-wall-x2').value=value;return;}destroyArchWallEndX();archWallEndXDraft=Object.freeze({});archWallEndXSeed=Object.freeze({value:String(value)});if($('architecture-dialog').open)void openArchWallEndX(archWallEndXSeed);}
+function retryArchWallEndX(){if(!desktop?.adoptDocument||archWallEndXOpening||isolatedArchWallEndXField||!archWallEndXSeed||!archWallEndXTargetMatches(archWallEndXSession)||!$('architecture-dialog').open||documentActionBusy||documentActionLease)return false;void openArchWallEndX(archWallEndXSeed);return true;}
+
+function archWallStartYInput(){return isolatedArchWallStartYField?.element||(!desktop?.adoptDocument?$('arch-wall-y1'):null);}
+function archWallStartYValue(){return archWallStartYInput()?.value??archWallStartYSeed?.value??'0';}
+function captureArchWallStartY(){
+  const current=state(),source=current.architecture??null;
+  return Object.freeze({binding:bindingSnapshot(),revision:current.revision,source,sourceValue:JSON.stringify(source),sourceRevision:source?.revision,settings:JSON.stringify(current.settings),custody:editor.getDXFCustodyStatus?.()?.mode==='preserved-only',draft:archWallStartYDraft,dialog:$('architecture-dialog')});
+}
+function archWallStartYTargetMatches(session){
+  if(!session||session!==archWallStartYSession||session.draft!==archWallStartYDraft||session.dialog!==$('architecture-dialog')||!bindingSnapshotMatches(session.binding))return false;
+  const current=state(),source=current.architecture??null;
+  return current.revision===session.revision&&source?.revision===session.sourceRevision&&JSON.stringify(source)===session.sourceValue&&JSON.stringify(current.settings)===session.settings&&(editor.getDXFCustodyStatus?.()?.mode==='preserved-only')===session.custody&&(session.custody||source===session.source);
+}
+function archWallStartYReady(){return !desktop?.adoptDocument||!!isolatedArchWallStartYField&&isolatedArchWallStartYField.session===archWallStartYSession&&!archWallStartYOpening&&archWallStartYTargetMatches(archWallStartYSession)&&isolatedArchWallStartYField.live();}
+function archWallStartYEditable(){return archWallStartYReady()&&$('architecture-dialog').open&&architectureTab==='walls'&&!archWallStartYInput()?.disabled&&!archWallStartYInput()?.readOnly;}
+function requireArchWallStartY(){if(desktop?.adoptDocument&&(!archWallStartYEditable()||documentActionBusy||documentActionLease)){updateArchWallStartY();throw Error('Wall Start Y is unavailable or changed. Finish the current operation, or reopen Architecture. Your draft is retained.');}}
+function archWallStartYTextContext(field){
+  const owner=isolatedArchWallStartYField;if(!owner||field?.element!==owner.element)return null;
+  return {owner,session:archWallStartYSession,eligible:archWallStartYEditable(),peer:archWallThicknessInput(),peerOwner:isolatedArchWallThicknessField,peerSession:archWallThicknessSession,peerFrame:isolatedArchWallThicknessField?.frame,peerDocument:isolatedArchWallThicknessField?.document,peerOpening:archWallThicknessOpening,peerSeed:archWallThicknessSeed,peerReady:archWallThicknessReady(),peerStamp:isolatedArchWallThicknessField?.contentStamp()??null,base:archWallBaseInput(),baseOwner:isolatedArchWallBaseField,baseSession:archWallBaseSession,baseFrame:isolatedArchWallBaseField?.frame,baseDocument:isolatedArchWallBaseField?.document,baseOpening:archWallBaseOpening,baseSeed:archWallBaseSeed,baseReady:archWallBaseReady(),baseStamp:isolatedArchWallBaseField?.contentStamp()??null,bearing:archWallBearingInput(),bearingOwner:isolatedArchWallBearingField,bearingSession:archWallBearingSession,bearingFrame:isolatedArchWallBearingField?.frame,bearingDocument:isolatedArchWallBearingField?.document,bearingOpening:archWallBearingOpening,bearingSeed:archWallBearingSeed,bearingReady:archWallBearingReady(),bearingStamp:isolatedArchWallBearingField?.contentStamp()??null,startX:archWallStartXInput(),startXOwner:isolatedArchWallStartXField,startXSession:archWallStartXSession,startXFrame:isolatedArchWallStartXField?.frame,startXDocument:isolatedArchWallStartXField?.document,startXOpening:archWallStartXOpening,startXSeed:archWallStartXSeed,startXReady:archWallStartXReady(),startXStamp:isolatedArchWallStartXField?.contentStamp()??null,endX:archWallEndXInput(),endXOwner:isolatedArchWallEndXField,endXSession:archWallEndXSession,endXFrame:isolatedArchWallEndXField?.frame,endXDocument:isolatedArchWallEndXField?.document,endXOpening:archWallEndXOpening,endXSeed:archWallEndXSeed,endXReady:archWallEndXReady(),endXStamp:isolatedArchWallEndXField?.contentStamp()??null,endY:archWallEndYInput(),endYOwner:isolatedArchWallEndYField,endYSession:archWallEndYSession,endYFrame:isolatedArchWallEndYField?.frame,endYDocument:isolatedArchWallEndYField?.document,endYOpening:archWallEndYOpening,endYSeed:archWallEndYSeed,endYReady:archWallEndYReady(),endYStamp:isolatedArchWallEndYField?.contentStamp()??null,nodeX:archNodeXInput(),nodeXOwner:isolatedArchNodeXField,nodeXSession:archNodeXSession,nodeXFrame:isolatedArchNodeXField?.frame,nodeXDocument:isolatedArchNodeXField?.document,nodeXOpening:archNodeXOpening,nodeXSeed:archNodeXSeed,nodeXReady:archNodeXReady(),nodeXStamp:isolatedArchNodeXField?.contentStamp()??null,nodeY:archNodeYInput(),nodeYOwner:isolatedArchNodeYField,nodeYSession:archNodeYSession,nodeYFrame:isolatedArchNodeYField?.frame,nodeYDocument:isolatedArchNodeYField?.document,nodeYOpening:archNodeYOpening,nodeYSeed:archNodeYSeed,nodeYReady:archNodeYReady(),nodeYStamp:isolatedArchNodeYField?.contentStamp()??null,station:archOpeningStationInput(),stationOwner:isolatedArchOpeningStationField,stationSession:archOpeningStationSession,stationFrame:isolatedArchOpeningStationField?.frame,stationDocument:isolatedArchOpeningStationField?.document,stationOpening:archOpeningStationOpening,stationSeed:archOpeningStationSeed,stationReady:archOpeningStationReady(),stationStamp:isolatedArchOpeningStationField?.contentStamp()??null,width:archOpeningWidthInput(),widthOwner:isolatedArchOpeningWidthField,widthSession:archOpeningWidthSession,widthFrame:isolatedArchOpeningWidthField?.frame,widthDocument:isolatedArchOpeningWidthField?.document,widthOpening:archOpeningWidthOpening,widthSeed:archOpeningWidthSeed,widthReady:archOpeningWidthReady(),widthStamp:isolatedArchOpeningWidthField?.contentStamp()??null,sill:archOpeningSillInput(),sillOwner:isolatedArchOpeningSillField,sillSession:archOpeningSillSession,sillFrame:isolatedArchOpeningSillField?.frame,sillDocument:isolatedArchOpeningSillField?.document,sillOpening:archOpeningSillOpening,sillSeed:archOpeningSillSeed,sillReady:archOpeningSillReady(),sillStamp:isolatedArchOpeningSillField?.contentStamp()??null,head:archOpeningHeadInput(),headOwner:isolatedArchOpeningHeadField,headSession:archOpeningHeadSession,headFrame:isolatedArchOpeningHeadField?.frame,headDocument:isolatedArchOpeningHeadField?.document,headOpening:archOpeningHeadOpening,headSeed:archOpeningHeadSeed,headReady:archOpeningHeadReady(),headStamp:isolatedArchOpeningHeadField?.contentStamp()??null,span:archSpanValueInput(),spanOwner:isolatedArchSpanValueField,spanSession:archSpanValueSession,spanFrame:isolatedArchSpanValueField?.frame,spanDocument:isolatedArchSpanValueField?.document,spanOpening:archSpanValueOpening,spanSeed:archSpanValueSeed,spanReady:archSpanValueReady(),spanStamp:isolatedArchSpanValueField?.contentStamp()??null,roomLabel:archRoomLabelInput(),roomLabelOwner:isolatedArchRoomLabelField,roomLabelSession:archRoomLabelSession,roomLabelFrame:isolatedArchRoomLabelField?.frame,roomLabelDocument:isolatedArchRoomLabelField?.document,roomLabelOpening:archRoomLabelOpening,roomLabelSeed:archRoomLabelSeed,roomLabelReady:archRoomLabelReady(),roomLabelStamp:isolatedArchRoomLabelField?.contentStamp()??null,ceiling:archRoomCeilingInput(),ceilingOwner:isolatedArchRoomCeilingField,ceilingSession:archRoomCeilingSession,ceilingFrame:isolatedArchRoomCeilingField?.frame,ceilingDocument:isolatedArchRoomCeilingField?.document,ceilingOpening:archRoomCeilingOpening,ceilingSeed:archRoomCeilingSeed,ceilingReady:archRoomCeilingReady(),ceilingStamp:isolatedArchRoomCeilingField?.contentStamp()??null,target:archRoomTargetInput(),targetOwner:isolatedArchRoomTargetField,targetSession:archRoomTargetSession,targetFrame:isolatedArchRoomTargetField?.frame,targetDocument:isolatedArchRoomTargetField?.document,targetOpening:archRoomTargetOpening,targetSeed:archRoomTargetSeed,targetReady:archRoomTargetReady(),targetStamp:isolatedArchRoomTargetField?.contentStamp()??null,roofMinX:archRoofMinXInput(),roofMinXOwner:isolatedArchRoofMinXField,roofMinXSession:archRoofMinXSession,roofMinXFrame:isolatedArchRoofMinXField?.frame,roofMinXDocument:isolatedArchRoofMinXField?.document,roofMinXOpening:archRoofMinXOpening,roofMinXSeed:archRoofMinXSeed,roofMinXReady:archRoofMinXReady(),roofMinXStamp:isolatedArchRoofMinXField?.contentStamp()??null,roofMinXQuantity:isolatedArchRoofMinXField?.metadataStamp()??null,roofConfirmation:archRoofMinXConfirmationStamp(),parentRevision:architectureParentRevision,tab:architectureTab,path:architectureBoundaryEntityId,peers:JSON.stringify([...$('architecture-dialog').querySelectorAll('input,select,textarea')].map(element=>[element.id,element.value,element.checked,element.disabled,element.readOnly,element.dataset?.exactValue,element.dataset?.originalDisplay,element.title])),settings:JSON.stringify(state().settings)};
+}
+function sameArchWallStartYTextContext(before){if(!before)return true;const current=archWallStartYTextContext({element:before.owner.element});return !!current&&Object.keys(before).every(key=>current[key]===before[key]);}
+function retainArchWallStartY(){if(desktop?.adoptDocument)archWallStartYSeed=Object.freeze({value:archWallStartYValue()});}
+function hideArchWallStartYMenu(){const menu=$('arch-wall-y1-menu');if(menu)menu.hidden=true;}
+function destroyArchWallStartY(){archWallStartYOpening=null;archWallStartYSession=null;isolatedArchWallStartYField?.destroy();isolatedArchWallStartYField=null;hideArchWallStartYMenu();}
+function updateArchWallStartY(){
+  if(!desktop?.adoptDocument||!archWallStartYSession&&!archWallStartYSeed&&!isolatedArchWallStartYField||!$('architecture-dialog')?.open)return;
+  if(archWallStartYSession&&!archWallStartYTargetMatches(archWallStartYSession)){retainArchWallStartY();destroyArchWallStartY();$('arch-wall-y1-status').textContent='The drawing changed. Reopen Architecture; your Start Y draft is retained.';$('arch-wall-y1-retry').hidden=true;}
+  const field=isolatedArchWallStartYField;if(field){const disabled=architectureTab!=='walls';if(field.element.disabled!==disabled)field.element.disabled=disabled;field.frame.tabIndex=disabled?-1:0;}
+  updateArchitectureWallActions();
+}
+let archWallStartYMenuIndex=0;
+function selectArchWallStartYMenu(index){const buttons=[...$('arch-wall-y1-menu').querySelectorAll('button')];archWallStartYMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===archWallStartYMenuIndex?'2px solid #aff0df':'');$('arch-wall-y1-menu-status').textContent=buttons[archWallStartYMenuIndex].textContent;}
+function showArchWallStartYMenu(){if(!isolatedArchWallStartYField?.focused()||!archWallStartYEditable())return;$('arch-wall-y1-menu').hidden=false;selectArchWallStartYMenu(0);}
+function archWallStartYMenuKey(event){if($('arch-wall-y1-menu').hidden)return false;if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectArchWallStartYMenu(event.key==='Home'?0:event.key==='End'?4:archWallStartYMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('arch-wall-y1-menu').querySelectorAll('button')[archWallStartYMenuIndex].dataset.textAction;hideArchWallStartYMenu();void editBoundFocusedText(action);return true;}if(event.key==='Escape'){event.preventDefault();hideArchWallStartYMenu();return true;}if(event.key==='Tab')hideArchWallStartYMenu();return false;}
+async function openArchWallStartY(seed){
+  const dialog=$('architecture-dialog');if(!dialog.open)return;const session=captureArchWallStartY(),opening=Object.freeze({});archWallStartYSession=session;archWallStartYOpening=opening;
+  $('arch-wall-y1-status').textContent='Opening wall Start Y…';$('arch-wall-y1-retry').hidden=true;updateArchWallStartY();
+  try{
+    const field=await createArchWallStartYField({host:$('arch-wall-y1-host'),dialog,value:seed.value,onAction:action=>{hideArchWallStartYMenu();void editBoundFocusedText(action);},onSubmit:()=>{},onCancel:closeArchitecture,onTab:backward=>{const target=backward?archWallStartXInput():archWallEndXInput();target?.focus();},onContext:showArchWallStartYMenu,onMenuKey:archWallStartYMenuKey,onInput:()=>{}});
+    if(archWallStartYOpening!==opening||archWallStartYSeed!==seed||!archWallStartYTargetMatches(session)||!dialog.open){field.destroy();return;}
+    isolatedArchWallStartYField=Object.freeze({...field,session});archWallStartYOpening=null;archWallStartYSeed=null;$('arch-wall-y1-status').textContent='';updateArchWallStartY();
+  }catch{if(archWallStartYOpening===opening&&archWallStartYSeed===seed&&archWallStartYSession===session){archWallStartYOpening=null;$('arch-wall-y1-status').textContent='Wall Start Y unavailable. Your draft is retained.';$('arch-wall-y1-retry').hidden=false;updateArchWallStartY();}}
+}
+function replaceArchWallStartY(value){if(!desktop?.adoptDocument){$('arch-wall-y1').value=value;return;}destroyArchWallStartY();archWallStartYDraft=Object.freeze({});archWallStartYSeed=Object.freeze({value:String(value)});if($('architecture-dialog').open)void openArchWallStartY(archWallStartYSeed);}
+function retryArchWallStartY(){if(!desktop?.adoptDocument||archWallStartYOpening||isolatedArchWallStartYField||!archWallStartYSeed||!archWallStartYTargetMatches(archWallStartYSession)||!$('architecture-dialog').open||documentActionBusy||documentActionLease)return false;void openArchWallStartY(archWallStartYSeed);return true;}
+
+function archWallStartXInput(){return isolatedArchWallStartXField?.element||(!desktop?.adoptDocument?$('arch-wall-x1'):null);}
+function archWallStartXValue(){return archWallStartXInput()?.value??archWallStartXSeed?.value??'0';}
+function captureArchWallStartX(){
+  const current=state(),source=current.architecture??null;
+  return Object.freeze({binding:bindingSnapshot(),revision:current.revision,source,sourceValue:JSON.stringify(source),sourceRevision:source?.revision,settings:JSON.stringify(current.settings),custody:editor.getDXFCustodyStatus?.()?.mode==='preserved-only',draft:archWallStartXDraft,dialog:$('architecture-dialog')});
+}
+function archWallStartXTargetMatches(session){
+  if(!session||session!==archWallStartXSession||session.draft!==archWallStartXDraft||session.dialog!==$('architecture-dialog')||!bindingSnapshotMatches(session.binding))return false;
+  const current=state(),source=current.architecture??null;
+  return current.revision===session.revision&&source?.revision===session.sourceRevision&&JSON.stringify(source)===session.sourceValue&&JSON.stringify(current.settings)===session.settings&&(editor.getDXFCustodyStatus?.()?.mode==='preserved-only')===session.custody&&(session.custody||source===session.source);
+}
+function archWallStartXReady(){return !desktop?.adoptDocument||!!isolatedArchWallStartXField&&isolatedArchWallStartXField.session===archWallStartXSession&&!archWallStartXOpening&&archWallStartXTargetMatches(archWallStartXSession)&&isolatedArchWallStartXField.live();}
+function archWallStartXEditable(){return archWallStartXReady()&&$('architecture-dialog').open&&architectureTab==='walls'&&!archWallStartXInput()?.disabled&&!archWallStartXInput()?.readOnly;}
+function requireArchWallStartX(){if(desktop?.adoptDocument&&(!archWallStartXEditable()||documentActionBusy||documentActionLease)){updateArchWallStartX();throw Error('Wall Start X is unavailable or changed. Finish the current operation, or reopen Architecture. Your draft is retained.');}}
+function archWallStartXTextContext(field){
+  const owner=isolatedArchWallStartXField;if(!owner||field?.element!==owner.element)return null;
+  return {owner,session:archWallStartXSession,eligible:archWallStartXEditable(),peer:archWallThicknessInput(),peerOwner:isolatedArchWallThicknessField,peerSession:archWallThicknessSession,peerFrame:isolatedArchWallThicknessField?.frame,peerDocument:isolatedArchWallThicknessField?.document,peerOpening:archWallThicknessOpening,peerSeed:archWallThicknessSeed,peerReady:archWallThicknessReady(),peerStamp:isolatedArchWallThicknessField?.contentStamp()??null,base:archWallBaseInput(),baseOwner:isolatedArchWallBaseField,baseSession:archWallBaseSession,baseFrame:isolatedArchWallBaseField?.frame,baseDocument:isolatedArchWallBaseField?.document,baseOpening:archWallBaseOpening,baseSeed:archWallBaseSeed,baseReady:archWallBaseReady(),baseStamp:isolatedArchWallBaseField?.contentStamp()??null,bearing:archWallBearingInput(),bearingOwner:isolatedArchWallBearingField,bearingSession:archWallBearingSession,bearingFrame:isolatedArchWallBearingField?.frame,bearingDocument:isolatedArchWallBearingField?.document,bearingOpening:archWallBearingOpening,bearingSeed:archWallBearingSeed,bearingReady:archWallBearingReady(),bearingStamp:isolatedArchWallBearingField?.contentStamp()??null,startY:archWallStartYInput(),startYOwner:isolatedArchWallStartYField,startYSession:archWallStartYSession,startYFrame:isolatedArchWallStartYField?.frame,startYDocument:isolatedArchWallStartYField?.document,startYOpening:archWallStartYOpening,startYSeed:archWallStartYSeed,startYReady:archWallStartYReady(),startYStamp:isolatedArchWallStartYField?.contentStamp()??null,endX:archWallEndXInput(),endXOwner:isolatedArchWallEndXField,endXSession:archWallEndXSession,endXFrame:isolatedArchWallEndXField?.frame,endXDocument:isolatedArchWallEndXField?.document,endXOpening:archWallEndXOpening,endXSeed:archWallEndXSeed,endXReady:archWallEndXReady(),endXStamp:isolatedArchWallEndXField?.contentStamp()??null,endY:archWallEndYInput(),endYOwner:isolatedArchWallEndYField,endYSession:archWallEndYSession,endYFrame:isolatedArchWallEndYField?.frame,endYDocument:isolatedArchWallEndYField?.document,endYOpening:archWallEndYOpening,endYSeed:archWallEndYSeed,endYReady:archWallEndYReady(),endYStamp:isolatedArchWallEndYField?.contentStamp()??null,nodeX:archNodeXInput(),nodeXOwner:isolatedArchNodeXField,nodeXSession:archNodeXSession,nodeXFrame:isolatedArchNodeXField?.frame,nodeXDocument:isolatedArchNodeXField?.document,nodeXOpening:archNodeXOpening,nodeXSeed:archNodeXSeed,nodeXReady:archNodeXReady(),nodeXStamp:isolatedArchNodeXField?.contentStamp()??null,nodeY:archNodeYInput(),nodeYOwner:isolatedArchNodeYField,nodeYSession:archNodeYSession,nodeYFrame:isolatedArchNodeYField?.frame,nodeYDocument:isolatedArchNodeYField?.document,nodeYOpening:archNodeYOpening,nodeYSeed:archNodeYSeed,nodeYReady:archNodeYReady(),nodeYStamp:isolatedArchNodeYField?.contentStamp()??null,station:archOpeningStationInput(),stationOwner:isolatedArchOpeningStationField,stationSession:archOpeningStationSession,stationFrame:isolatedArchOpeningStationField?.frame,stationDocument:isolatedArchOpeningStationField?.document,stationOpening:archOpeningStationOpening,stationSeed:archOpeningStationSeed,stationReady:archOpeningStationReady(),stationStamp:isolatedArchOpeningStationField?.contentStamp()??null,width:archOpeningWidthInput(),widthOwner:isolatedArchOpeningWidthField,widthSession:archOpeningWidthSession,widthFrame:isolatedArchOpeningWidthField?.frame,widthDocument:isolatedArchOpeningWidthField?.document,widthOpening:archOpeningWidthOpening,widthSeed:archOpeningWidthSeed,widthReady:archOpeningWidthReady(),widthStamp:isolatedArchOpeningWidthField?.contentStamp()??null,sill:archOpeningSillInput(),sillOwner:isolatedArchOpeningSillField,sillSession:archOpeningSillSession,sillFrame:isolatedArchOpeningSillField?.frame,sillDocument:isolatedArchOpeningSillField?.document,sillOpening:archOpeningSillOpening,sillSeed:archOpeningSillSeed,sillReady:archOpeningSillReady(),sillStamp:isolatedArchOpeningSillField?.contentStamp()??null,head:archOpeningHeadInput(),headOwner:isolatedArchOpeningHeadField,headSession:archOpeningHeadSession,headFrame:isolatedArchOpeningHeadField?.frame,headDocument:isolatedArchOpeningHeadField?.document,headOpening:archOpeningHeadOpening,headSeed:archOpeningHeadSeed,headReady:archOpeningHeadReady(),headStamp:isolatedArchOpeningHeadField?.contentStamp()??null,span:archSpanValueInput(),spanOwner:isolatedArchSpanValueField,spanSession:archSpanValueSession,spanFrame:isolatedArchSpanValueField?.frame,spanDocument:isolatedArchSpanValueField?.document,spanOpening:archSpanValueOpening,spanSeed:archSpanValueSeed,spanReady:archSpanValueReady(),spanStamp:isolatedArchSpanValueField?.contentStamp()??null,roomLabel:archRoomLabelInput(),roomLabelOwner:isolatedArchRoomLabelField,roomLabelSession:archRoomLabelSession,roomLabelFrame:isolatedArchRoomLabelField?.frame,roomLabelDocument:isolatedArchRoomLabelField?.document,roomLabelOpening:archRoomLabelOpening,roomLabelSeed:archRoomLabelSeed,roomLabelReady:archRoomLabelReady(),roomLabelStamp:isolatedArchRoomLabelField?.contentStamp()??null,ceiling:archRoomCeilingInput(),ceilingOwner:isolatedArchRoomCeilingField,ceilingSession:archRoomCeilingSession,ceilingFrame:isolatedArchRoomCeilingField?.frame,ceilingDocument:isolatedArchRoomCeilingField?.document,ceilingOpening:archRoomCeilingOpening,ceilingSeed:archRoomCeilingSeed,ceilingReady:archRoomCeilingReady(),ceilingStamp:isolatedArchRoomCeilingField?.contentStamp()??null,target:archRoomTargetInput(),targetOwner:isolatedArchRoomTargetField,targetSession:archRoomTargetSession,targetFrame:isolatedArchRoomTargetField?.frame,targetDocument:isolatedArchRoomTargetField?.document,targetOpening:archRoomTargetOpening,targetSeed:archRoomTargetSeed,targetReady:archRoomTargetReady(),targetStamp:isolatedArchRoomTargetField?.contentStamp()??null,roofMinX:archRoofMinXInput(),roofMinXOwner:isolatedArchRoofMinXField,roofMinXSession:archRoofMinXSession,roofMinXFrame:isolatedArchRoofMinXField?.frame,roofMinXDocument:isolatedArchRoofMinXField?.document,roofMinXOpening:archRoofMinXOpening,roofMinXSeed:archRoofMinXSeed,roofMinXReady:archRoofMinXReady(),roofMinXStamp:isolatedArchRoofMinXField?.contentStamp()??null,roofMinXQuantity:isolatedArchRoofMinXField?.metadataStamp()??null,roofConfirmation:archRoofMinXConfirmationStamp(),parentRevision:architectureParentRevision,tab:architectureTab,path:architectureBoundaryEntityId,peers:JSON.stringify([...$('architecture-dialog').querySelectorAll('input,select,textarea')].map(element=>[element.id,element.value,element.checked,element.disabled,element.readOnly,element.dataset?.exactValue,element.dataset?.originalDisplay,element.title])),settings:JSON.stringify(state().settings)};
+}
+function sameArchWallStartXTextContext(before){if(!before)return true;const current=archWallStartXTextContext({element:before.owner.element});return !!current&&Object.keys(before).every(key=>current[key]===before[key]);}
+function retainArchWallStartX(){if(desktop?.adoptDocument)archWallStartXSeed=Object.freeze({value:archWallStartXValue()});}
+function hideArchWallStartXMenu(){const menu=$('arch-wall-x1-menu');if(menu)menu.hidden=true;}
+function destroyArchWallStartX(){archWallStartXOpening=null;archWallStartXSession=null;isolatedArchWallStartXField?.destroy();isolatedArchWallStartXField=null;hideArchWallStartXMenu();}
+function updateArchWallStartX(){
+  if(!desktop?.adoptDocument||!archWallStartXSession&&!archWallStartXSeed&&!isolatedArchWallStartXField||!$('architecture-dialog')?.open)return;
+  if(archWallStartXSession&&!archWallStartXTargetMatches(archWallStartXSession)){retainArchWallStartX();destroyArchWallStartX();$('arch-wall-x1-status').textContent='The drawing changed. Reopen Architecture; your Start X draft is retained.';$('arch-wall-x1-retry').hidden=true;}
+  const field=isolatedArchWallStartXField;if(field){const disabled=architectureTab!=='walls';if(field.element.disabled!==disabled)field.element.disabled=disabled;field.frame.tabIndex=disabled?-1:0;}
+  updateArchitectureWallActions();
+}
+let archWallStartXMenuIndex=0;
+function selectArchWallStartXMenu(index){const buttons=[...$('arch-wall-x1-menu').querySelectorAll('button')];archWallStartXMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===archWallStartXMenuIndex?'2px solid #aff0df':'');$('arch-wall-x1-menu-status').textContent=buttons[archWallStartXMenuIndex].textContent;}
+function showArchWallStartXMenu(){if(!isolatedArchWallStartXField?.focused()||!archWallStartXEditable())return;$('arch-wall-x1-menu').hidden=false;selectArchWallStartXMenu(0);}
+function archWallStartXMenuKey(event){if($('arch-wall-x1-menu').hidden)return false;if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectArchWallStartXMenu(event.key==='Home'?0:event.key==='End'?4:archWallStartXMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('arch-wall-x1-menu').querySelectorAll('button')[archWallStartXMenuIndex].dataset.textAction;hideArchWallStartXMenu();void editBoundFocusedText(action);return true;}if(event.key==='Escape'){event.preventDefault();hideArchWallStartXMenu();return true;}if(event.key==='Tab')hideArchWallStartXMenu();return false;}
+async function openArchWallStartX(seed){
+  const dialog=$('architecture-dialog');if(!dialog.open)return;const session=captureArchWallStartX(),opening=Object.freeze({});archWallStartXSession=session;archWallStartXOpening=opening;
+  $('arch-wall-x1-status').textContent='Opening wall Start X…';$('arch-wall-x1-retry').hidden=true;updateArchWallStartX();
+  try{
+    const field=await createArchWallStartXField({host:$('arch-wall-x1-host'),dialog,value:seed.value,onAction:action=>{hideArchWallStartXMenu();void editBoundFocusedText(action);},onSubmit:()=>{},onCancel:closeArchitecture,onTab:backward=>{const target=backward?['arch-wall-apply','arch-wall-convert'].map(id=>$(id)).find(element=>!element.disabled&&!element.hidden)||archWallBearingInput():archWallStartYInput();target?.focus();},onContext:showArchWallStartXMenu,onMenuKey:archWallStartXMenuKey,onInput:()=>{}});
+    if(archWallStartXOpening!==opening||archWallStartXSeed!==seed||!archWallStartXTargetMatches(session)||!dialog.open){field.destroy();return;}
+    isolatedArchWallStartXField=Object.freeze({...field,session});archWallStartXOpening=null;archWallStartXSeed=null;$('arch-wall-x1-status').textContent='';updateArchWallStartX();
+  }catch{if(archWallStartXOpening===opening&&archWallStartXSeed===seed&&archWallStartXSession===session){archWallStartXOpening=null;$('arch-wall-x1-status').textContent='Wall Start X unavailable. Your draft is retained.';$('arch-wall-x1-retry').hidden=false;updateArchWallStartX();}}
+}
+function replaceArchWallStartX(value){if(!desktop?.adoptDocument){$('arch-wall-x1').value=value;return;}destroyArchWallStartX();archWallStartXDraft=Object.freeze({});archWallStartXSeed=Object.freeze({value:String(value)});if($('architecture-dialog').open)void openArchWallStartX(archWallStartXSeed);}
+function retryArchWallStartX(){if(!desktop?.adoptDocument||archWallStartXOpening||isolatedArchWallStartXField||!archWallStartXSeed||!archWallStartXTargetMatches(archWallStartXSession)||!$('architecture-dialog').open||documentActionBusy||documentActionLease)return false;void openArchWallStartX(archWallStartXSeed);return true;}
+
+function archRoofMinXInput(){return isolatedArchRoofMinXField?.element||(!desktop?.adoptDocument?$('arch-roof-min-x'):null);}
+function archRoofMinXValue(){return archRoofMinXInput()?.value??archRoofMinXSeed?.value??'';}
+function captureArchRoofMinX(){
+  const current=state(),source=current.architecture??null,id=$('arch-roof-id').value,componentId=$('arch-roof-component-id').value,groups=(source?.roofGroups||[]).filter(item=>item.id===id),group=groups[0],components=(group?.components||[]).filter(item=>item.id===componentId),component=components[0];
+  return Object.freeze({binding:bindingSnapshot(),bindingEpoch:documentBindingEpoch,revision:current.revision,source,sourceValue:JSON.stringify(source),sourceRevision:source?.revision,id,componentId,group,component,groupValue:JSON.stringify(group),componentValue:JSON.stringify(component),unique:!!id&&!!componentId&&groups.length===1&&components.length===1,dialog:$('architecture-dialog'),settings:JSON.stringify(current.settings),custody:editor.getDXFCustodyStatus?.()?.mode==='preserved-only'});
+}
+function archRoofMinXSourceMatches(session){
+  if(!session||!session.unique||!bindingSnapshotMatches(session.binding))return false;
+  const current=captureArchRoofMinX();
+  return current.unique&&current.bindingEpoch===session.bindingEpoch&&current.dialog===session.dialog&&current.id===session.id&&current.revision===session.revision&&current.sourceRevision===session.sourceRevision&&current.sourceValue===session.sourceValue&&current.componentId===session.componentId&&current.groupValue===session.groupValue&&current.componentValue===session.componentValue&&current.settings===session.settings&&current.custody===session.custody&&(session.custody||current.source===session.source&&current.group===session.group&&current.component===session.component);
+}
+function archRoofMinXTargetMatches(session){return session===archRoofMinXSession&&archRoofMinXSourceMatches(session);}
+function archRoofMinXReady(){return !desktop?.adoptDocument||!!isolatedArchRoofMinXField&&isolatedArchRoofMinXField.session===archRoofMinXSession&&!archRoofMinXOpening&&archRoofMinXTargetMatches(archRoofMinXSession)&&isolatedArchRoofMinXField.live()&&isolatedArchRoofMinXField.metadataStamp()===isolatedArchRoofMinXField.initialMetadataStamp;}
+function archRoofMinXEditable(){return archRoofMinXReady()&&$('architecture-dialog').open&&architectureTab==='roof'&&!$('arch-roof-footprint-controls').hidden&&!archRoofMinXInput()?.disabled&&!archRoofMinXInput()?.readOnly;}
+function requireArchRoofMinX(){if(desktop?.adoptDocument&&(!archRoofMinXEditable()||documentActionBusy||documentActionLease)){updateArchRoofMinX();throw Error('Minimum X is unavailable or changed. Finish the current operation, or select the roof component again. Your draft is retained.');}}
+function archRoofMinXTextContext(field){
+  const owner=isolatedArchRoofMinXField;if(!owner||field?.element!==owner.element)return null;
+  return {owner,session:archRoofMinXSession,eligible:archRoofMinXEditable(),peer:archWallBaseInput(),peerOwner:isolatedArchWallBaseField,peerSession:archWallBaseSession,peerFrame:isolatedArchWallBaseField?.frame,peerDocument:isolatedArchWallBaseField?.document,peerOpening:archWallBaseOpening,peerSeed:archWallBaseSeed,peerReady:archWallBaseReady(),peerStamp:isolatedArchWallBaseField?.contentStamp()??null,bearing:archWallBearingInput(),bearingOwner:isolatedArchWallBearingField,bearingSession:archWallBearingSession,bearingFrame:isolatedArchWallBearingField?.frame,bearingDocument:isolatedArchWallBearingField?.document,bearingOpening:archWallBearingOpening,bearingSeed:archWallBearingSeed,bearingReady:archWallBearingReady(),bearingStamp:isolatedArchWallBearingField?.contentStamp()??null,startX:archWallStartXInput(),startXOwner:isolatedArchWallStartXField,startXSession:archWallStartXSession,startXFrame:isolatedArchWallStartXField?.frame,startXDocument:isolatedArchWallStartXField?.document,startXOpening:archWallStartXOpening,startXSeed:archWallStartXSeed,startXReady:archWallStartXReady(),startXStamp:isolatedArchWallStartXField?.contentStamp()??null,startY:archWallStartYInput(),startYOwner:isolatedArchWallStartYField,startYSession:archWallStartYSession,startYFrame:isolatedArchWallStartYField?.frame,startYDocument:isolatedArchWallStartYField?.document,startYOpening:archWallStartYOpening,startYSeed:archWallStartYSeed,startYReady:archWallStartYReady(),startYStamp:isolatedArchWallStartYField?.contentStamp()??null,endX:archWallEndXInput(),endXOwner:isolatedArchWallEndXField,endXSession:archWallEndXSession,endXFrame:isolatedArchWallEndXField?.frame,endXDocument:isolatedArchWallEndXField?.document,endXOpening:archWallEndXOpening,endXSeed:archWallEndXSeed,endXReady:archWallEndXReady(),endXStamp:isolatedArchWallEndXField?.contentStamp()??null,endY:archWallEndYInput(),endYOwner:isolatedArchWallEndYField,endYSession:archWallEndYSession,endYFrame:isolatedArchWallEndYField?.frame,endYDocument:isolatedArchWallEndYField?.document,endYOpening:archWallEndYOpening,endYSeed:archWallEndYSeed,endYReady:archWallEndYReady(),endYStamp:isolatedArchWallEndYField?.contentStamp()??null,thickness:archWallThicknessInput(),thicknessOwner:isolatedArchWallThicknessField,thicknessSession:archWallThicknessSession,thicknessFrame:isolatedArchWallThicknessField?.frame,thicknessDocument:isolatedArchWallThicknessField?.document,thicknessOpening:archWallThicknessOpening,thicknessSeed:archWallThicknessSeed,thicknessReady:archWallThicknessReady(),thicknessStamp:isolatedArchWallThicknessField?.contentStamp()??null,nodeX:archNodeXInput(),nodeXOwner:isolatedArchNodeXField,nodeXSession:archNodeXSession,nodeXFrame:isolatedArchNodeXField?.frame,nodeXDocument:isolatedArchNodeXField?.document,nodeXOpening:archNodeXOpening,nodeXSeed:archNodeXSeed,nodeXReady:archNodeXReady(),nodeXStamp:isolatedArchNodeXField?.contentStamp()??null,nodeY:archNodeYInput(),nodeYOwner:isolatedArchNodeYField,nodeYSession:archNodeYSession,nodeYFrame:isolatedArchNodeYField?.frame,nodeYDocument:isolatedArchNodeYField?.document,nodeYOpening:archNodeYOpening,nodeYSeed:archNodeYSeed,nodeYReady:archNodeYReady(),nodeYStamp:isolatedArchNodeYField?.contentStamp()??null,station:archOpeningStationInput(),stationOwner:isolatedArchOpeningStationField,stationSession:archOpeningStationSession,stationFrame:isolatedArchOpeningStationField?.frame,stationDocument:isolatedArchOpeningStationField?.document,stationOpening:archOpeningStationOpening,stationSeed:archOpeningStationSeed,stationReady:archOpeningStationReady(),stationStamp:isolatedArchOpeningStationField?.contentStamp()??null,width:archOpeningWidthInput(),widthOwner:isolatedArchOpeningWidthField,widthSession:archOpeningWidthSession,widthFrame:isolatedArchOpeningWidthField?.frame,widthDocument:isolatedArchOpeningWidthField?.document,widthOpening:archOpeningWidthOpening,widthSeed:archOpeningWidthSeed,widthReady:archOpeningWidthReady(),widthStamp:isolatedArchOpeningWidthField?.contentStamp()??null,sill:archOpeningSillInput(),sillOwner:isolatedArchOpeningSillField,sillSession:archOpeningSillSession,sillFrame:isolatedArchOpeningSillField?.frame,sillDocument:isolatedArchOpeningSillField?.document,sillOpening:archOpeningSillOpening,sillSeed:archOpeningSillSeed,sillReady:archOpeningSillReady(),sillStamp:isolatedArchOpeningSillField?.contentStamp()??null,head:archOpeningHeadInput(),headOwner:isolatedArchOpeningHeadField,headSession:archOpeningHeadSession,headFrame:isolatedArchOpeningHeadField?.frame,headDocument:isolatedArchOpeningHeadField?.document,headOpening:archOpeningHeadOpening,headSeed:archOpeningHeadSeed,headReady:archOpeningHeadReady(),headStamp:isolatedArchOpeningHeadField?.contentStamp()??null,span:archSpanValueInput(),spanOwner:isolatedArchSpanValueField,spanSession:archSpanValueSession,spanFrame:isolatedArchSpanValueField?.frame,spanDocument:isolatedArchSpanValueField?.document,spanOpening:archSpanValueOpening,spanSeed:archSpanValueSeed,spanReady:archSpanValueReady(),spanStamp:isolatedArchSpanValueField?.contentStamp()??null,label:archRoomLabelInput(),labelOwner:isolatedArchRoomLabelField,labelSession:archRoomLabelSession,labelFrame:isolatedArchRoomLabelField?.frame,labelDocument:isolatedArchRoomLabelField?.document,labelOpening:archRoomLabelOpening,labelSeed:archRoomLabelSeed,labelReady:archRoomLabelReady(),labelStamp:isolatedArchRoomLabelField?.contentStamp()??null,ceiling:archRoomCeilingInput(),ceilingOwner:isolatedArchRoomCeilingField,ceilingSession:archRoomCeilingSession,ceilingFrame:isolatedArchRoomCeilingField?.frame,ceilingDocument:isolatedArchRoomCeilingField?.document,ceilingOpening:archRoomCeilingOpening,ceilingSeed:archRoomCeilingSeed,ceilingReady:archRoomCeilingReady(),ceilingStamp:isolatedArchRoomCeilingField?.contentStamp()??null,target:archRoomTargetInput(),targetOwner:isolatedArchRoomTargetField,targetSession:archRoomTargetSession,targetFrame:isolatedArchRoomTargetField?.frame,targetDocument:isolatedArchRoomTargetField?.document,targetOpening:archRoomTargetOpening,targetSeed:archRoomTargetSeed,targetReady:archRoomTargetReady(),targetStamp:isolatedArchRoomTargetField?.contentStamp()??null,quantity:isolatedArchRoofMinXField?.metadataStamp()??null,roofConfirmation:archRoofMinXConfirmationStamp(),parentRevision:architectureParentRevision,tab:architectureTab,path:architectureBoundaryEntityId,peers:JSON.stringify([...$('architecture-dialog').querySelectorAll('input,select,textarea')].map(element=>[element.id,element.value,element.checked,element.disabled,element.readOnly,element.dataset?.exactValue,element.dataset?.originalDisplay,element.title])),settings:JSON.stringify(state().settings)};
+}
+function sameArchRoofMinXTextContext(before){if(!before)return true;const current=archRoofMinXTextContext({element:before.owner.element});return !!current&&Object.keys(before).every(key=>current[key]===before[key]);}
+function retainArchRoofMinX(){if(desktop?.adoptDocument)archRoofMinXSeed=Object.freeze({value:archRoofMinXValue(),quantityMetadata:archRoofMinXQuantity(),owner:isolatedArchRoofMinXField&&isolatedArchRoofMinXField.metadataStamp()!==isolatedArchRoofMinXField.initialMetadataStamp?null:archRoofMinXSession??archRoofMinXSeed?.owner});}
+function hideArchRoofMinXMenu(){const menu=$('arch-roof-min-x-menu');if(menu)menu.hidden=true;}
+function destroyArchRoofMinX(){archRoofMinXOpening=null;archRoofMinXSession=null;isolatedArchRoofMinXField?.destroy();isolatedArchRoofMinXField=null;hideArchRoofMinXMenu();}
+function updateArchRoofMinX(){
+  if(!desktop?.adoptDocument||!archRoofMinXSession&&!archRoofMinXSeed&&!isolatedArchRoofMinXField||!$('architecture-dialog')?.open)return;
+  if(archRoofMinXSession&&(!archRoofMinXTargetMatches(archRoofMinXSession)||isolatedArchRoofMinXField&&isolatedArchRoofMinXField.metadataStamp()!==isolatedArchRoofMinXField.initialMetadataStamp)){retainArchRoofMinX();destroyArchRoofMinX();$('arch-roof-min-x-status').textContent='The drawing or selected roof component changed. Select the roof component again; your Minimum X draft is retained.';$('arch-roof-min-x-retry').hidden=true;}
+  const field=isolatedArchRoofMinXField;if(field){const disabled=architectureTab!=='roof'||$('arch-roof-footprint-controls').hidden;if(field.element.disabled!==disabled)field.element.disabled=disabled;field.frame.tabIndex=disabled?-1:0;}
+  updateArchRoofMinXActions();
+}
+let archRoofMinXMenuIndex=0;
+function selectArchRoofMinXMenu(index){const buttons=[...$('arch-roof-min-x-menu').querySelectorAll('button')];archRoofMinXMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===archRoofMinXMenuIndex?'2px solid #aff0df':'');$('arch-roof-min-x-menu-status').textContent=buttons[archRoofMinXMenuIndex].textContent;}
+function showArchRoofMinXMenu(){if(!isolatedArchRoofMinXField?.focused()||!archRoofMinXEditable())return;$('arch-roof-min-x-menu').hidden=false;selectArchRoofMinXMenu(0);}
+function archRoofMinXMenuKey(event){if($('arch-roof-min-x-menu').hidden)return false;if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectArchRoofMinXMenu(event.key==='Home'?0:event.key==='End'?4:archRoofMinXMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('arch-roof-min-x-menu').querySelectorAll('button')[archRoofMinXMenuIndex].dataset.textAction;hideArchRoofMinXMenu();void editBoundFocusedText(action);return true;}if(event.key==='Escape'){event.preventDefault();hideArchRoofMinXMenu();return true;}if(event.key==='Tab')hideArchRoofMinXMenu();return false;}
+async function openArchRoofMinX(seed){
+  const dialog=$('architecture-dialog');if(!dialog.open)return;const session=captureArchRoofMinX(),opening=Object.freeze({});archRoofMinXSession=session;archRoofMinXOpening=opening;
+  if(!session.unique){archRoofMinXOpening=null;$('arch-roof-min-x-status').textContent='Choose one available joined roof component.';$('arch-roof-min-x-retry').hidden=true;updateArchRoofMinXActions();return;}
+  $('arch-roof-min-x-status').textContent='Opening Minimum X…';$('arch-roof-min-x-retry').hidden=true;updateArchRoofMinX();
+  try{
+    const field=await createArchRoofMinXField({host:$('arch-roof-min-x-host'),dialog,value:seed.value,quantityMetadata:seed.quantityMetadata,onAction:action=>{hideArchRoofMinXMenu();void editBoundFocusedText(action);},onSubmit:()=>{},onCancel:closeArchitecture,onTab:backward=>{(backward?archRoofMinXBackwardTarget():archRoofMinXForwardTarget()).focus();},onContext:showArchRoofMinXMenu,onMenuKey:archRoofMinXMenuKey,onInput:()=>{const original=isolatedArchRoofMinXField;queueMicrotask(()=>{if(original&&isolatedArchRoofMinXField===original&&archRoofMinXSession===session&&original.session===session&&archRoofMinXTargetMatches(session)&&original.live())architectureFootprintDirty();});}});
+    if(archRoofMinXOpening!==opening||archRoofMinXSeed!==seed||!archRoofMinXTargetMatches(session)||!dialog.open){field.destroy();return;}
+    const expectedMetadata=JSON.stringify([seed.quantityMetadata.exactValue,seed.quantityMetadata.originalDisplay,seed.quantityMetadata.title||'',0]);if(field.metadataStamp()!==expectedMetadata){field.destroy();throw Error('Minimum X quantity changed during opening.');}isolatedArchRoofMinXField=Object.freeze({...field,session,quantityMetadata:seed.quantityMetadata,initialMetadataStamp:expectedMetadata});archRoofMinXOpening=null;archRoofMinXSeed=null;$('arch-roof-min-x-status').textContent='';updateArchRoofMinX();
+  }catch{if(archRoofMinXOpening===opening&&archRoofMinXSeed===seed&&archRoofMinXSession===session){archRoofMinXOpening=null;$('arch-roof-min-x-status').textContent='Minimum X unavailable. Your draft is retained.';$('arch-roof-min-x-retry').hidden=false;updateArchRoofMinX();}}
+}
+function replaceArchRoofMinX(value,quantityMetadata={}){if(!desktop?.adoptDocument){const field=$('arch-roof-min-x');field.value=value;for(const key of ['exactValue','originalDisplay']){if(quantityMetadata[key]!==undefined)field.dataset[key]=quantityMetadata[key];else delete field.dataset[key];}field.title=quantityMetadata.title||'';return;}destroyArchRoofMinX();archRoofMinXSeed=Object.freeze({value:String(value),quantityMetadata:Object.freeze({...quantityMetadata}),owner:captureArchRoofMinX()});if($('architecture-dialog').open)void openArchRoofMinX(archRoofMinXSeed);}
+function retryArchRoofMinX(){if(!desktop?.adoptDocument||archRoofMinXOpening||isolatedArchRoofMinXField||!archRoofMinXSeed||!archRoofMinXTargetMatches(archRoofMinXSession)||!$('architecture-dialog').open||documentActionBusy||documentActionLease)return false;void openArchRoofMinX(archRoofMinXSeed);return true;}
+
+function reopenArchitectureRoofMinX(){
+  if(!desktop?.adoptDocument)return;
+  const seed=archRoofMinXSeed;
+  if(seed?.owner&&archRoofMinXSourceMatches(seed.owner))replaceArchRoofMinX(seed.value,seed.quantityMetadata);
+  else {retainArchRoofMinX();destroyArchRoofMinX();$('arch-roof-min-x-status').textContent='Select the roof component again to use the retained Minimum X draft.';$('arch-roof-min-x-retry').hidden=true;updateArchRoofMinXActions();}
+}
+
+
+
+function archRoofMinXForwardTarget(){return [$('arch-roof-max-x'),$('arch-roof-min-y'),$('arch-roof-max-y'),$('arch-roof-name'),$('arch-roof-id')].find(element=>element&&!element.hidden&&!element.disabled&&!element.readOnly);}
+function archRoofMinXTabTarget(){const retry=$('arch-roof-min-x-retry');return archRoofMinXEditable()?archRoofMinXInput():!retry.hidden&&!retry.disabled?retry:archRoofMinXForwardTarget();}
+
+function archRoofMinXBackwardTarget(){return [$('arch-roof-component-id'),$('arch-roof-load'),$('arch-roof-id')].find(element=>element&&!element.hidden&&!element.disabled&&!element.readOnly);}
+function archRoofMinXQuantity(){return isolatedArchRoofMinXField?.quantityMetadata??archRoofMinXSeed?.quantityMetadata??Object.freeze({});}
+function archRoofMinXConfirmationStamp(){return JSON.stringify([architectureFootprintConfirmed,architectureBearingConfirmed,architectureGableConfirmed,architecturePitchConfirmed]);}
+function updateArchRoofMinXActions(){if(!desktop?.adoptDocument)return;const current=captureArchRoofMinX();if(current.unique)$('arch-roof-apply').disabled=!archRoofMinXEditable()||architectureTab!=='roof'||documentActionBusy||!!documentActionLease;}
+function archRoofMinXQuantityField(){if(!desktop?.adoptDocument)return $('arch-roof-min-x');if(archRoofMinXReady())return archRoofMinXInput();const seed=archRoofMinXSeed;if(!isolatedArchRoofMinXField&&seed&&archRoofMinXSourceMatches(seed.owner))return{value:seed.value,dataset:seed.quantityMetadata,title:seed.quantityMetadata.title};throw Error('Reload the selected component before reading Minimum X.');}
+function archRoomTargetInput(){return isolatedArchRoomTargetField?.element||(!desktop?.adoptDocument?$('arch-room-target'):null);}
+function archRoomTargetValue(){return archRoomTargetInput()?.value??archRoomTargetSeed?.value??"9'";}
+function captureArchRoomTarget(){
+  const current=state(),source=current.architecture??null,id=$('arch-room-id').value,rooms=(source?.rooms||[]).filter(room=>room.id===id),room=rooms[0];
+  return Object.freeze({binding:bindingSnapshot(),bindingEpoch:documentBindingEpoch,revision:current.revision,source,sourceValue:JSON.stringify(source),sourceRevision:source?.revision,id,room,roomValue:JSON.stringify(room),unique:!!id&&rooms.length===1,dialog:$('architecture-dialog'),settings:JSON.stringify(current.settings),custody:editor.getDXFCustodyStatus?.()?.mode==='preserved-only'});
+}
+function archRoomTargetSourceMatches(session){
+  if(!session||!session.unique||!bindingSnapshotMatches(session.binding))return false;
+  const current=captureArchRoomTarget();
+  return current.unique&&current.bindingEpoch===session.bindingEpoch&&current.dialog===session.dialog&&current.id===session.id&&current.revision===session.revision&&current.sourceRevision===session.sourceRevision&&current.sourceValue===session.sourceValue&&current.roomValue===session.roomValue&&current.settings===session.settings&&current.custody===session.custody&&(session.custody||current.source===session.source&&current.room===session.room);
+}
+function archRoomTargetTargetMatches(session){return session===archRoomTargetSession&&archRoomTargetSourceMatches(session);}
+function archRoomTargetReady(){return !desktop?.adoptDocument||!!isolatedArchRoomTargetField&&isolatedArchRoomTargetField.session===archRoomTargetSession&&!archRoomTargetOpening&&archRoomTargetTargetMatches(archRoomTargetSession)&&isolatedArchRoomTargetField.live();}
+function archRoomTargetEditable(){return archRoomTargetReady()&&$('architecture-dialog').open&&architectureTab==='rooms'&&!archRoomTargetInput()?.disabled&&!archRoomTargetInput()?.readOnly;}
+function requireArchRoomTarget(){if(desktop?.adoptDocument&&(!archRoomTargetEditable()||documentActionBusy||documentActionLease)){updateArchRoomTarget();throw Error('Target ceiling is unavailable or changed. Finish the current operation, or select the room again. Your draft is retained.');}}
+function archRoomTargetTextContext(field){
+  const owner=isolatedArchRoomTargetField;if(!owner||field?.element!==owner.element)return null;
+  return {owner,session:archRoomTargetSession,eligible:archRoomTargetEditable(),peer:archWallBaseInput(),peerOwner:isolatedArchWallBaseField,peerSession:archWallBaseSession,peerFrame:isolatedArchWallBaseField?.frame,peerDocument:isolatedArchWallBaseField?.document,peerOpening:archWallBaseOpening,peerSeed:archWallBaseSeed,peerReady:archWallBaseReady(),peerStamp:isolatedArchWallBaseField?.contentStamp()??null,bearing:archWallBearingInput(),bearingOwner:isolatedArchWallBearingField,bearingSession:archWallBearingSession,bearingFrame:isolatedArchWallBearingField?.frame,bearingDocument:isolatedArchWallBearingField?.document,bearingOpening:archWallBearingOpening,bearingSeed:archWallBearingSeed,bearingReady:archWallBearingReady(),bearingStamp:isolatedArchWallBearingField?.contentStamp()??null,startX:archWallStartXInput(),startXOwner:isolatedArchWallStartXField,startXSession:archWallStartXSession,startXFrame:isolatedArchWallStartXField?.frame,startXDocument:isolatedArchWallStartXField?.document,startXOpening:archWallStartXOpening,startXSeed:archWallStartXSeed,startXReady:archWallStartXReady(),startXStamp:isolatedArchWallStartXField?.contentStamp()??null,startY:archWallStartYInput(),startYOwner:isolatedArchWallStartYField,startYSession:archWallStartYSession,startYFrame:isolatedArchWallStartYField?.frame,startYDocument:isolatedArchWallStartYField?.document,startYOpening:archWallStartYOpening,startYSeed:archWallStartYSeed,startYReady:archWallStartYReady(),startYStamp:isolatedArchWallStartYField?.contentStamp()??null,endX:archWallEndXInput(),endXOwner:isolatedArchWallEndXField,endXSession:archWallEndXSession,endXFrame:isolatedArchWallEndXField?.frame,endXDocument:isolatedArchWallEndXField?.document,endXOpening:archWallEndXOpening,endXSeed:archWallEndXSeed,endXReady:archWallEndXReady(),endXStamp:isolatedArchWallEndXField?.contentStamp()??null,endY:archWallEndYInput(),endYOwner:isolatedArchWallEndYField,endYSession:archWallEndYSession,endYFrame:isolatedArchWallEndYField?.frame,endYDocument:isolatedArchWallEndYField?.document,endYOpening:archWallEndYOpening,endYSeed:archWallEndYSeed,endYReady:archWallEndYReady(),endYStamp:isolatedArchWallEndYField?.contentStamp()??null,thickness:archWallThicknessInput(),thicknessOwner:isolatedArchWallThicknessField,thicknessSession:archWallThicknessSession,thicknessFrame:isolatedArchWallThicknessField?.frame,thicknessDocument:isolatedArchWallThicknessField?.document,thicknessOpening:archWallThicknessOpening,thicknessSeed:archWallThicknessSeed,thicknessReady:archWallThicknessReady(),thicknessStamp:isolatedArchWallThicknessField?.contentStamp()??null,nodeX:archNodeXInput(),nodeXOwner:isolatedArchNodeXField,nodeXSession:archNodeXSession,nodeXFrame:isolatedArchNodeXField?.frame,nodeXDocument:isolatedArchNodeXField?.document,nodeXOpening:archNodeXOpening,nodeXSeed:archNodeXSeed,nodeXReady:archNodeXReady(),nodeXStamp:isolatedArchNodeXField?.contentStamp()??null,nodeY:archNodeYInput(),nodeYOwner:isolatedArchNodeYField,nodeYSession:archNodeYSession,nodeYFrame:isolatedArchNodeYField?.frame,nodeYDocument:isolatedArchNodeYField?.document,nodeYOpening:archNodeYOpening,nodeYSeed:archNodeYSeed,nodeYReady:archNodeYReady(),nodeYStamp:isolatedArchNodeYField?.contentStamp()??null,station:archOpeningStationInput(),stationOwner:isolatedArchOpeningStationField,stationSession:archOpeningStationSession,stationFrame:isolatedArchOpeningStationField?.frame,stationDocument:isolatedArchOpeningStationField?.document,stationOpening:archOpeningStationOpening,stationSeed:archOpeningStationSeed,stationReady:archOpeningStationReady(),stationStamp:isolatedArchOpeningStationField?.contentStamp()??null,width:archOpeningWidthInput(),widthOwner:isolatedArchOpeningWidthField,widthSession:archOpeningWidthSession,widthFrame:isolatedArchOpeningWidthField?.frame,widthDocument:isolatedArchOpeningWidthField?.document,widthOpening:archOpeningWidthOpening,widthSeed:archOpeningWidthSeed,widthReady:archOpeningWidthReady(),widthStamp:isolatedArchOpeningWidthField?.contentStamp()??null,sill:archOpeningSillInput(),sillOwner:isolatedArchOpeningSillField,sillSession:archOpeningSillSession,sillFrame:isolatedArchOpeningSillField?.frame,sillDocument:isolatedArchOpeningSillField?.document,sillOpening:archOpeningSillOpening,sillSeed:archOpeningSillSeed,sillReady:archOpeningSillReady(),sillStamp:isolatedArchOpeningSillField?.contentStamp()??null,head:archOpeningHeadInput(),headOwner:isolatedArchOpeningHeadField,headSession:archOpeningHeadSession,headFrame:isolatedArchOpeningHeadField?.frame,headDocument:isolatedArchOpeningHeadField?.document,headOpening:archOpeningHeadOpening,headSeed:archOpeningHeadSeed,headReady:archOpeningHeadReady(),headStamp:isolatedArchOpeningHeadField?.contentStamp()??null,span:archSpanValueInput(),spanOwner:isolatedArchSpanValueField,spanSession:archSpanValueSession,spanFrame:isolatedArchSpanValueField?.frame,spanDocument:isolatedArchSpanValueField?.document,spanOpening:archSpanValueOpening,spanSeed:archSpanValueSeed,spanReady:archSpanValueReady(),spanStamp:isolatedArchSpanValueField?.contentStamp()??null,label:archRoomLabelInput(),labelOwner:isolatedArchRoomLabelField,labelSession:archRoomLabelSession,labelFrame:isolatedArchRoomLabelField?.frame,labelDocument:isolatedArchRoomLabelField?.document,labelOpening:archRoomLabelOpening,labelSeed:archRoomLabelSeed,labelReady:archRoomLabelReady(),labelStamp:isolatedArchRoomLabelField?.contentStamp()??null,ceiling:archRoomCeilingInput(),ceilingOwner:isolatedArchRoomCeilingField,ceilingSession:archRoomCeilingSession,ceilingFrame:isolatedArchRoomCeilingField?.frame,ceilingDocument:isolatedArchRoomCeilingField?.document,ceilingOpening:archRoomCeilingOpening,ceilingSeed:archRoomCeilingSeed,ceilingReady:archRoomCeilingReady(),ceilingStamp:isolatedArchRoomCeilingField?.contentStamp()??null,roofMinX:archRoofMinXInput(),roofMinXOwner:isolatedArchRoofMinXField,roofMinXSession:archRoofMinXSession,roofMinXFrame:isolatedArchRoofMinXField?.frame,roofMinXDocument:isolatedArchRoofMinXField?.document,roofMinXOpening:archRoofMinXOpening,roofMinXSeed:archRoofMinXSeed,roofMinXReady:archRoofMinXReady(),roofMinXStamp:isolatedArchRoofMinXField?.contentStamp()??null,roofMinXQuantity:isolatedArchRoofMinXField?.metadataStamp()??null,roofConfirmation:archRoofMinXConfirmationStamp(),parentRevision:architectureParentRevision,tab:architectureTab,path:architectureBoundaryEntityId,peers:JSON.stringify([...$('architecture-dialog').querySelectorAll('input,select,textarea')].map(element=>[element.id,element.value,element.checked,element.disabled,element.readOnly,element.dataset?.exactValue,element.dataset?.originalDisplay,element.title])),settings:JSON.stringify(state().settings)};
+}
+function sameArchRoomTargetTextContext(before){if(!before)return true;const current=archRoomTargetTextContext({element:before.owner.element});return !!current&&Object.keys(before).every(key=>current[key]===before[key]);}
+function retainArchRoomTarget(){if(desktop?.adoptDocument)archRoomTargetSeed=Object.freeze({value:archRoomTargetValue(),owner:archRoomTargetSession??archRoomTargetSeed?.owner});}
+function hideArchRoomTargetMenu(){const menu=$('arch-room-target-menu');if(menu)menu.hidden=true;}
+function destroyArchRoomTarget(){archRoomTargetOpening=null;archRoomTargetSession=null;isolatedArchRoomTargetField?.destroy();isolatedArchRoomTargetField=null;hideArchRoomTargetMenu();}
+function updateArchRoomTarget(){
+  if(!desktop?.adoptDocument||!archRoomTargetSession&&!archRoomTargetSeed&&!isolatedArchRoomTargetField||!$('architecture-dialog')?.open)return;
+  if(archRoomTargetSession&&!archRoomTargetTargetMatches(archRoomTargetSession)){retainArchRoomTarget();destroyArchRoomTarget();$('arch-room-target-status').textContent='The drawing or selected room changed. Select the room again; your target ceiling draft is retained.';$('arch-room-target-retry').hidden=true;}
+  const field=isolatedArchRoomTargetField;if(field){const disabled=architectureTab!=='rooms';if(field.element.disabled!==disabled)field.element.disabled=disabled;field.frame.tabIndex=disabled?-1:0;}
+  updateArchitectureWallActions();
+}
+let archRoomTargetMenuIndex=0;
+function selectArchRoomTargetMenu(index){const buttons=[...$('arch-room-target-menu').querySelectorAll('button')];archRoomTargetMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===archRoomTargetMenuIndex?'2px solid #aff0df':'');$('arch-room-target-menu-status').textContent=buttons[archRoomTargetMenuIndex].textContent;}
+function showArchRoomTargetMenu(){if(!isolatedArchRoomTargetField?.focused()||!archRoomTargetEditable())return;$('arch-room-target-menu').hidden=false;selectArchRoomTargetMenu(0);}
+function archRoomTargetMenuKey(event){if($('arch-room-target-menu').hidden)return false;if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectArchRoomTargetMenu(event.key==='Home'?0:event.key==='End'?4:archRoomTargetMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('arch-room-target-menu').querySelectorAll('button')[archRoomTargetMenuIndex].dataset.textAction;hideArchRoomTargetMenu();void editBoundFocusedText(action);return true;}if(event.key==='Escape'){event.preventDefault();hideArchRoomTargetMenu();return true;}if(event.key==='Tab')hideArchRoomTargetMenu();return false;}
+async function openArchRoomTarget(seed){
+  const dialog=$('architecture-dialog');if(!dialog.open)return;const session=captureArchRoomTarget(),opening=Object.freeze({});archRoomTargetSession=session;archRoomTargetOpening=opening;
+  if(!session.unique){archRoomTargetOpening=null;$('arch-room-target-status').textContent='Choose one available room.';$('arch-room-target-retry').hidden=true;updateArchitectureWallActions();return;}
+  $('arch-room-target-status').textContent='Opening target ceiling…';$('arch-room-target-retry').hidden=true;updateArchRoomTarget();
+  try{
+    const field=await createArchRoomTargetField({host:$('arch-room-target-host'),dialog,value:seed.value,onAction:action=>{hideArchRoomTargetMenu();void editBoundFocusedText(action);},onSubmit:()=>{},onCancel:closeArchitecture,onTab:backward=>{(backward?archRoomTargetBackwardTarget():archRoomTargetForwardTarget()).focus();},onContext:showArchRoomTargetMenu,onMenuKey:archRoomTargetMenuKey,onInput:()=>{}});
+    if(archRoomTargetOpening!==opening||archRoomTargetSeed!==seed||!archRoomTargetTargetMatches(session)||!dialog.open){field.destroy();return;}
+    isolatedArchRoomTargetField=Object.freeze({...field,session});archRoomTargetOpening=null;archRoomTargetSeed=null;$('arch-room-target-status').textContent='';updateArchRoomTarget();
+  }catch{if(archRoomTargetOpening===opening&&archRoomTargetSeed===seed&&archRoomTargetSession===session){archRoomTargetOpening=null;$('arch-room-target-status').textContent='Target ceiling unavailable. Your draft is retained.';$('arch-room-target-retry').hidden=false;updateArchRoomTarget();}}
+}
+function replaceArchRoomTarget(value){if(!desktop?.adoptDocument){$('arch-room-target').value=value;return;}destroyArchRoomTarget();archRoomTargetSeed=Object.freeze({value:String(value),owner:captureArchRoomTarget()});if($('architecture-dialog').open)void openArchRoomTarget(archRoomTargetSeed);}
+function retryArchRoomTarget(){if(!desktop?.adoptDocument||archRoomTargetOpening||isolatedArchRoomTargetField||!archRoomTargetSeed||!archRoomTargetTargetMatches(archRoomTargetSession)||!$('architecture-dialog').open||documentActionBusy||documentActionLease)return false;void openArchRoomTarget(archRoomTargetSeed);return true;}
+
+function reopenArchitectureRoomTarget(){
+  if(!desktop?.adoptDocument)return;
+  const seed=archRoomTargetSeed;
+  if(seed?.owner&&archRoomTargetSourceMatches(seed.owner))replaceArchRoomTarget(seed.value);
+  else {retainArchRoomTarget();destroyArchRoomTarget();$('arch-room-target-status').textContent='Select the room again to use the retained target ceiling draft.';$('arch-room-target-retry').hidden=true;updateArchitectureWallActions();}
+}
+
+
+
+function archRoomTargetForwardTarget(){return [$('arch-room-allow'),$('arch-room-apply'),$('arch-room-id')].find(element=>element&&!element.hidden&&!element.disabled);}
+function archRoomTargetTabTarget(){const retry=$('arch-room-target-retry');return archRoomTargetEditable()?archRoomTargetInput():!retry.hidden&&!retry.disabled?retry:archRoomTargetForwardTarget();}
+
+function archRoomTargetBackwardTarget(){const retry=$('arch-room-ceiling-retry');if(archRoomCeilingApplicable()){if(archRoomCeilingEditable())return archRoomCeilingInput();if(!retry.hidden&&!retry.disabled)return retry;}return archRoomCeilingBackwardTarget();}
+function archRoomCeilingInput(){return isolatedArchRoomCeilingField?.element||(!desktop?.adoptDocument?$('arch-room-ceiling'):null);}
+function archRoomCeilingValue(){return archRoomCeilingInput()?.value??archRoomCeilingSeed?.value??"8'";}
+function captureArchRoomCeiling(){
+  const current=state(),source=current.architecture??null,id=$('arch-room-id').value,rooms=(source?.rooms||[]).filter(room=>room.id===id),room=rooms[0];
+  return Object.freeze({binding:bindingSnapshot(),bindingEpoch:documentBindingEpoch,revision:current.revision,source,sourceValue:JSON.stringify(source),sourceRevision:source?.revision,id,room,roomValue:JSON.stringify(room),unique:!!id&&rooms.length===1&&room.ceilingType==='flat',dialog:$('architecture-dialog'),settings:JSON.stringify(current.settings),custody:editor.getDXFCustodyStatus?.()?.mode==='preserved-only'});
+}
+function archRoomCeilingSourceMatches(session){
+  if(!session||!session.unique||!bindingSnapshotMatches(session.binding))return false;
+  const current=captureArchRoomCeiling();
+  return current.unique&&current.bindingEpoch===session.bindingEpoch&&current.dialog===session.dialog&&current.id===session.id&&current.revision===session.revision&&current.sourceRevision===session.sourceRevision&&current.sourceValue===session.sourceValue&&current.roomValue===session.roomValue&&current.settings===session.settings&&current.custody===session.custody&&(session.custody||current.source===session.source&&current.room===session.room);
+}
+function archRoomCeilingTargetMatches(session){return session===archRoomCeilingSession&&archRoomCeilingSourceMatches(session);}
+function archRoomCeilingReady(){return !desktop?.adoptDocument||!!isolatedArchRoomCeilingField&&isolatedArchRoomCeilingField.session===archRoomCeilingSession&&!archRoomCeilingOpening&&archRoomCeilingTargetMatches(archRoomCeilingSession)&&isolatedArchRoomCeilingField.live();}
+function archRoomCeilingEditable(){return archRoomCeilingReady()&&$('architecture-dialog').open&&architectureTab==='rooms'&&!archRoomCeilingInput()?.disabled&&!archRoomCeilingInput()?.readOnly;}
+function requireArchRoomCeiling(){if(desktop?.adoptDocument&&(!archRoomCeilingEditable()||documentActionBusy||documentActionLease)){updateArchRoomCeiling();throw Error('Current ceiling is unavailable or changed. Finish the current operation, or select the room again. Your draft is retained.');}}
+function archRoomCeilingTextContext(field){
+  const owner=isolatedArchRoomCeilingField;if(!owner||field?.element!==owner.element)return null;
+  return {owner,session:archRoomCeilingSession,eligible:archRoomCeilingEditable(),peer:archWallBaseInput(),peerOwner:isolatedArchWallBaseField,peerSession:archWallBaseSession,peerFrame:isolatedArchWallBaseField?.frame,peerDocument:isolatedArchWallBaseField?.document,peerOpening:archWallBaseOpening,peerSeed:archWallBaseSeed,peerReady:archWallBaseReady(),peerStamp:isolatedArchWallBaseField?.contentStamp()??null,bearing:archWallBearingInput(),bearingOwner:isolatedArchWallBearingField,bearingSession:archWallBearingSession,bearingFrame:isolatedArchWallBearingField?.frame,bearingDocument:isolatedArchWallBearingField?.document,bearingOpening:archWallBearingOpening,bearingSeed:archWallBearingSeed,bearingReady:archWallBearingReady(),bearingStamp:isolatedArchWallBearingField?.contentStamp()??null,startX:archWallStartXInput(),startXOwner:isolatedArchWallStartXField,startXSession:archWallStartXSession,startXFrame:isolatedArchWallStartXField?.frame,startXDocument:isolatedArchWallStartXField?.document,startXOpening:archWallStartXOpening,startXSeed:archWallStartXSeed,startXReady:archWallStartXReady(),startXStamp:isolatedArchWallStartXField?.contentStamp()??null,startY:archWallStartYInput(),startYOwner:isolatedArchWallStartYField,startYSession:archWallStartYSession,startYFrame:isolatedArchWallStartYField?.frame,startYDocument:isolatedArchWallStartYField?.document,startYOpening:archWallStartYOpening,startYSeed:archWallStartYSeed,startYReady:archWallStartYReady(),startYStamp:isolatedArchWallStartYField?.contentStamp()??null,endX:archWallEndXInput(),endXOwner:isolatedArchWallEndXField,endXSession:archWallEndXSession,endXFrame:isolatedArchWallEndXField?.frame,endXDocument:isolatedArchWallEndXField?.document,endXOpening:archWallEndXOpening,endXSeed:archWallEndXSeed,endXReady:archWallEndXReady(),endXStamp:isolatedArchWallEndXField?.contentStamp()??null,endY:archWallEndYInput(),endYOwner:isolatedArchWallEndYField,endYSession:archWallEndYSession,endYFrame:isolatedArchWallEndYField?.frame,endYDocument:isolatedArchWallEndYField?.document,endYOpening:archWallEndYOpening,endYSeed:archWallEndYSeed,endYReady:archWallEndYReady(),endYStamp:isolatedArchWallEndYField?.contentStamp()??null,thickness:archWallThicknessInput(),thicknessOwner:isolatedArchWallThicknessField,thicknessSession:archWallThicknessSession,thicknessFrame:isolatedArchWallThicknessField?.frame,thicknessDocument:isolatedArchWallThicknessField?.document,thicknessOpening:archWallThicknessOpening,thicknessSeed:archWallThicknessSeed,thicknessReady:archWallThicknessReady(),thicknessStamp:isolatedArchWallThicknessField?.contentStamp()??null,nodeX:archNodeXInput(),nodeXOwner:isolatedArchNodeXField,nodeXSession:archNodeXSession,nodeXFrame:isolatedArchNodeXField?.frame,nodeXDocument:isolatedArchNodeXField?.document,nodeXOpening:archNodeXOpening,nodeXSeed:archNodeXSeed,nodeXReady:archNodeXReady(),nodeXStamp:isolatedArchNodeXField?.contentStamp()??null,nodeY:archNodeYInput(),nodeYOwner:isolatedArchNodeYField,nodeYSession:archNodeYSession,nodeYFrame:isolatedArchNodeYField?.frame,nodeYDocument:isolatedArchNodeYField?.document,nodeYOpening:archNodeYOpening,nodeYSeed:archNodeYSeed,nodeYReady:archNodeYReady(),nodeYStamp:isolatedArchNodeYField?.contentStamp()??null,station:archOpeningStationInput(),stationOwner:isolatedArchOpeningStationField,stationSession:archOpeningStationSession,stationFrame:isolatedArchOpeningStationField?.frame,stationDocument:isolatedArchOpeningStationField?.document,stationOpening:archOpeningStationOpening,stationSeed:archOpeningStationSeed,stationReady:archOpeningStationReady(),stationStamp:isolatedArchOpeningStationField?.contentStamp()??null,width:archOpeningWidthInput(),widthOwner:isolatedArchOpeningWidthField,widthSession:archOpeningWidthSession,widthFrame:isolatedArchOpeningWidthField?.frame,widthDocument:isolatedArchOpeningWidthField?.document,widthOpening:archOpeningWidthOpening,widthSeed:archOpeningWidthSeed,widthReady:archOpeningWidthReady(),widthStamp:isolatedArchOpeningWidthField?.contentStamp()??null,sill:archOpeningSillInput(),sillOwner:isolatedArchOpeningSillField,sillSession:archOpeningSillSession,sillFrame:isolatedArchOpeningSillField?.frame,sillDocument:isolatedArchOpeningSillField?.document,sillOpening:archOpeningSillOpening,sillSeed:archOpeningSillSeed,sillReady:archOpeningSillReady(),sillStamp:isolatedArchOpeningSillField?.contentStamp()??null,head:archOpeningHeadInput(),headOwner:isolatedArchOpeningHeadField,headSession:archOpeningHeadSession,headFrame:isolatedArchOpeningHeadField?.frame,headDocument:isolatedArchOpeningHeadField?.document,headOpening:archOpeningHeadOpening,headSeed:archOpeningHeadSeed,headReady:archOpeningHeadReady(),headStamp:isolatedArchOpeningHeadField?.contentStamp()??null,span:archSpanValueInput(),spanOwner:isolatedArchSpanValueField,spanSession:archSpanValueSession,spanFrame:isolatedArchSpanValueField?.frame,spanDocument:isolatedArchSpanValueField?.document,spanOpening:archSpanValueOpening,spanSeed:archSpanValueSeed,spanReady:archSpanValueReady(),spanStamp:isolatedArchSpanValueField?.contentStamp()??null,label:archRoomLabelInput(),labelOwner:isolatedArchRoomLabelField,labelSession:archRoomLabelSession,labelFrame:isolatedArchRoomLabelField?.frame,labelDocument:isolatedArchRoomLabelField?.document,labelOpening:archRoomLabelOpening,labelSeed:archRoomLabelSeed,labelReady:archRoomLabelReady(),labelStamp:isolatedArchRoomLabelField?.contentStamp()??null,target:archRoomTargetInput(),targetOwner:isolatedArchRoomTargetField,targetSession:archRoomTargetSession,targetFrame:isolatedArchRoomTargetField?.frame,targetDocument:isolatedArchRoomTargetField?.document,targetOpening:archRoomTargetOpening,targetSeed:archRoomTargetSeed,targetReady:archRoomTargetReady(),targetStamp:isolatedArchRoomTargetField?.contentStamp()??null,roofMinX:archRoofMinXInput(),roofMinXOwner:isolatedArchRoofMinXField,roofMinXSession:archRoofMinXSession,roofMinXFrame:isolatedArchRoofMinXField?.frame,roofMinXDocument:isolatedArchRoofMinXField?.document,roofMinXOpening:archRoofMinXOpening,roofMinXSeed:archRoofMinXSeed,roofMinXReady:archRoofMinXReady(),roofMinXStamp:isolatedArchRoofMinXField?.contentStamp()??null,roofMinXQuantity:isolatedArchRoofMinXField?.metadataStamp()??null,roofConfirmation:archRoofMinXConfirmationStamp(),parentRevision:architectureParentRevision,tab:architectureTab,path:architectureBoundaryEntityId,peers:JSON.stringify([...$('architecture-dialog').querySelectorAll('input,select,textarea')].map(element=>[element.id,element.value,element.checked,element.disabled,element.readOnly,element.dataset?.exactValue,element.dataset?.originalDisplay,element.title])),settings:JSON.stringify(state().settings)};
+}
+function sameArchRoomCeilingTextContext(before){if(!before)return true;const current=archRoomCeilingTextContext({element:before.owner.element});return !!current&&Object.keys(before).every(key=>current[key]===before[key]);}
+function retainArchRoomCeiling(){if(desktop?.adoptDocument)archRoomCeilingSeed=Object.freeze({value:archRoomCeilingValue(),owner:archRoomCeilingSession??archRoomCeilingSeed?.owner});}
+function hideArchRoomCeilingMenu(){const menu=$('arch-room-ceiling-menu');if(menu)menu.hidden=true;}
+function destroyArchRoomCeiling(){archRoomCeilingOpening=null;archRoomCeilingSession=null;isolatedArchRoomCeilingField?.destroy();isolatedArchRoomCeilingField=null;hideArchRoomCeilingMenu();}
+function updateArchRoomCeiling(){
+  if(!desktop?.adoptDocument||!archRoomCeilingSession&&!archRoomCeilingSeed&&!isolatedArchRoomCeilingField||!$('architecture-dialog')?.open)return;
+  if(archRoomCeilingSession&&!archRoomCeilingTargetMatches(archRoomCeilingSession)){retainArchRoomCeiling();destroyArchRoomCeiling();$('arch-room-ceiling-status').textContent='The drawing or selected room changed. Select the room again; your current ceiling draft is retained.';$('arch-room-ceiling-retry').hidden=true;}
+  const field=isolatedArchRoomCeilingField;if(field){const disabled=architectureTab!=='rooms';if(field.element.disabled!==disabled)field.element.disabled=disabled;field.frame.tabIndex=disabled?-1:0;}
+  updateArchitectureWallActions();
+}
+let archRoomCeilingMenuIndex=0;
+function selectArchRoomCeilingMenu(index){const buttons=[...$('arch-room-ceiling-menu').querySelectorAll('button')];archRoomCeilingMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===archRoomCeilingMenuIndex?'2px solid #aff0df':'');$('arch-room-ceiling-menu-status').textContent=buttons[archRoomCeilingMenuIndex].textContent;}
+function showArchRoomCeilingMenu(){if(!isolatedArchRoomCeilingField?.focused()||!archRoomCeilingEditable())return;$('arch-room-ceiling-menu').hidden=false;selectArchRoomCeilingMenu(0);}
+function archRoomCeilingMenuKey(event){if($('arch-room-ceiling-menu').hidden)return false;if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectArchRoomCeilingMenu(event.key==='Home'?0:event.key==='End'?4:archRoomCeilingMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('arch-room-ceiling-menu').querySelectorAll('button')[archRoomCeilingMenuIndex].dataset.textAction;hideArchRoomCeilingMenu();void editBoundFocusedText(action);return true;}if(event.key==='Escape'){event.preventDefault();hideArchRoomCeilingMenu();return true;}if(event.key==='Tab')hideArchRoomCeilingMenu();return false;}
+async function openArchRoomCeiling(seed){
+  const dialog=$('architecture-dialog');if(!dialog.open)return;const session=captureArchRoomCeiling(),opening=Object.freeze({});archRoomCeilingSession=session;archRoomCeilingOpening=opening;
+  if(!session.unique){archRoomCeilingOpening=null;$('arch-room-ceiling-status').textContent='Choose one available flat-ceiling room.';$('arch-room-ceiling-retry').hidden=true;updateArchitectureWallActions();return;}
+  $('arch-room-ceiling-status').textContent='Opening current ceiling…';$('arch-room-ceiling-retry').hidden=true;updateArchRoomCeiling();
+  try{
+    const field=await createArchRoomCeilingField({host:$('arch-room-ceiling-host'),dialog,value:seed.value,onAction:action=>{hideArchRoomCeilingMenu();void editBoundFocusedText(action);},onSubmit:()=>{},onCancel:closeArchitecture,onTab:backward=>{(backward?archRoomCeilingBackwardTarget():archRoomCeilingForwardTarget()).focus();},onContext:showArchRoomCeilingMenu,onMenuKey:archRoomCeilingMenuKey,onInput:()=>{}});
+    if(archRoomCeilingOpening!==opening||archRoomCeilingSeed!==seed||!archRoomCeilingTargetMatches(session)||!dialog.open){field.destroy();return;}
+    isolatedArchRoomCeilingField=Object.freeze({...field,session});archRoomCeilingOpening=null;archRoomCeilingSeed=null;$('arch-room-ceiling-status').textContent='';updateArchRoomCeiling();
+  }catch{if(archRoomCeilingOpening===opening&&archRoomCeilingSeed===seed&&archRoomCeilingSession===session){archRoomCeilingOpening=null;$('arch-room-ceiling-status').textContent='Current ceiling unavailable. Your draft is retained.';$('arch-room-ceiling-retry').hidden=false;updateArchRoomCeiling();}}
+}
+function replaceArchRoomCeiling(value){if(!desktop?.adoptDocument){$('arch-room-ceiling').value=value;return;}destroyArchRoomCeiling();archRoomCeilingSeed=Object.freeze({value:String(value),owner:captureArchRoomCeiling()});if($('architecture-dialog').open)void openArchRoomCeiling(archRoomCeilingSeed);}
+function retryArchRoomCeiling(){if(!desktop?.adoptDocument||archRoomCeilingOpening||isolatedArchRoomCeilingField||!archRoomCeilingSeed||!archRoomCeilingTargetMatches(archRoomCeilingSession)||!$('architecture-dialog').open||documentActionBusy||documentActionLease)return false;void openArchRoomCeiling(archRoomCeilingSeed);return true;}
+
+function reopenArchitectureRoomCeiling(){
+  if(!desktop?.adoptDocument)return;
+  const seed=archRoomCeilingSeed;
+  if(seed?.owner&&archRoomCeilingSourceMatches(seed.owner))replaceArchRoomCeiling(seed.value);
+  else {retainArchRoomCeiling();destroyArchRoomCeiling();$('arch-room-ceiling-status').textContent='Select the room again to use the retained current ceiling draft.';$('arch-room-ceiling-retry').hidden=true;updateArchitectureWallActions();}
+}
+
+
+
+function archRoomCeilingForwardTarget(){return desktop?.adoptDocument?archRoomTargetTabTarget():[$('arch-room-target'),$('arch-room-allow'),$('arch-room-apply'),$('arch-room-id')].find(element=>element&&!element.hidden&&!element.disabled);}
+function archRoomCeilingTabTarget(){const retry=$('arch-room-ceiling-retry');return archRoomCeilingEditable()?archRoomCeilingInput():!retry.hidden&&!retry.disabled?retry:archRoomCeilingForwardTarget();}
+
+function archRoomCeilingBackwardTarget(){const retry=$('arch-room-label-retry');return archRoomLabelEditable()?archRoomLabelInput():!retry.hidden&&!retry.disabled?retry:$('arch-room-id');}
+function archRoomCeilingApplicable(){return captureArchRoomCeiling().unique;}
+
+function archRoomLabelInput(){return isolatedArchRoomLabelField?.element||(!desktop?.adoptDocument?$('arch-room-label'):null);}
+function archRoomLabelValue(){return archRoomLabelInput()?.value??archRoomLabelSeed?.value??'';}
+function captureArchRoomLabel(){
+  const current=state(),source=current.architecture??null,id=$('arch-room-id').value,rooms=(source?.rooms||[]).filter(room=>room.id===id),room=rooms[0];
+  return Object.freeze({binding:bindingSnapshot(),bindingEpoch:documentBindingEpoch,revision:current.revision,source,sourceValue:JSON.stringify(source),sourceRevision:source?.revision,id,room,roomValue:JSON.stringify(room),unique:!!id&&rooms.length===1,dialog:$('architecture-dialog'),settings:JSON.stringify(current.settings),custody:editor.getDXFCustodyStatus?.()?.mode==='preserved-only'});
+}
+function archRoomLabelSourceMatches(session){
+  if(!session||!session.unique||!bindingSnapshotMatches(session.binding))return false;
+  const current=captureArchRoomLabel();
+  return current.unique&&current.bindingEpoch===session.bindingEpoch&&current.dialog===session.dialog&&current.id===session.id&&current.revision===session.revision&&current.sourceRevision===session.sourceRevision&&current.sourceValue===session.sourceValue&&current.roomValue===session.roomValue&&current.settings===session.settings&&current.custody===session.custody&&(session.custody||current.source===session.source&&current.room===session.room);
+}
+function archRoomLabelTargetMatches(session){return session===archRoomLabelSession&&archRoomLabelSourceMatches(session);}
+function archRoomLabelReady(){return !desktop?.adoptDocument||!!isolatedArchRoomLabelField&&isolatedArchRoomLabelField.session===archRoomLabelSession&&!archRoomLabelOpening&&archRoomLabelTargetMatches(archRoomLabelSession)&&isolatedArchRoomLabelField.live();}
+function archRoomLabelEditable(){return archRoomLabelReady()&&$('architecture-dialog').open&&architectureTab==='rooms'&&!archRoomLabelInput()?.disabled&&!archRoomLabelInput()?.readOnly;}
+function requireArchRoomLabel(){if(desktop?.adoptDocument&&(!archRoomLabelEditable()||documentActionBusy||documentActionLease)){updateArchRoomLabel();throw Error('Room label is unavailable or changed. Finish the current operation, or select the room again. Your draft is retained.');}}
+function archRoomLabelTextContext(field){
+  const owner=isolatedArchRoomLabelField;if(!owner||field?.element!==owner.element)return null;
+  return {owner,session:archRoomLabelSession,eligible:archRoomLabelEditable(),peer:archWallBaseInput(),peerOwner:isolatedArchWallBaseField,peerSession:archWallBaseSession,peerFrame:isolatedArchWallBaseField?.frame,peerDocument:isolatedArchWallBaseField?.document,peerOpening:archWallBaseOpening,peerSeed:archWallBaseSeed,peerReady:archWallBaseReady(),peerStamp:isolatedArchWallBaseField?.contentStamp()??null,bearing:archWallBearingInput(),bearingOwner:isolatedArchWallBearingField,bearingSession:archWallBearingSession,bearingFrame:isolatedArchWallBearingField?.frame,bearingDocument:isolatedArchWallBearingField?.document,bearingOpening:archWallBearingOpening,bearingSeed:archWallBearingSeed,bearingReady:archWallBearingReady(),bearingStamp:isolatedArchWallBearingField?.contentStamp()??null,startX:archWallStartXInput(),startXOwner:isolatedArchWallStartXField,startXSession:archWallStartXSession,startXFrame:isolatedArchWallStartXField?.frame,startXDocument:isolatedArchWallStartXField?.document,startXOpening:archWallStartXOpening,startXSeed:archWallStartXSeed,startXReady:archWallStartXReady(),startXStamp:isolatedArchWallStartXField?.contentStamp()??null,startY:archWallStartYInput(),startYOwner:isolatedArchWallStartYField,startYSession:archWallStartYSession,startYFrame:isolatedArchWallStartYField?.frame,startYDocument:isolatedArchWallStartYField?.document,startYOpening:archWallStartYOpening,startYSeed:archWallStartYSeed,startYReady:archWallStartYReady(),startYStamp:isolatedArchWallStartYField?.contentStamp()??null,endX:archWallEndXInput(),endXOwner:isolatedArchWallEndXField,endXSession:archWallEndXSession,endXFrame:isolatedArchWallEndXField?.frame,endXDocument:isolatedArchWallEndXField?.document,endXOpening:archWallEndXOpening,endXSeed:archWallEndXSeed,endXReady:archWallEndXReady(),endXStamp:isolatedArchWallEndXField?.contentStamp()??null,endY:archWallEndYInput(),endYOwner:isolatedArchWallEndYField,endYSession:archWallEndYSession,endYFrame:isolatedArchWallEndYField?.frame,endYDocument:isolatedArchWallEndYField?.document,endYOpening:archWallEndYOpening,endYSeed:archWallEndYSeed,endYReady:archWallEndYReady(),endYStamp:isolatedArchWallEndYField?.contentStamp()??null,thickness:archWallThicknessInput(),thicknessOwner:isolatedArchWallThicknessField,thicknessSession:archWallThicknessSession,thicknessFrame:isolatedArchWallThicknessField?.frame,thicknessDocument:isolatedArchWallThicknessField?.document,thicknessOpening:archWallThicknessOpening,thicknessSeed:archWallThicknessSeed,thicknessReady:archWallThicknessReady(),thicknessStamp:isolatedArchWallThicknessField?.contentStamp()??null,nodeX:archNodeXInput(),nodeXOwner:isolatedArchNodeXField,nodeXSession:archNodeXSession,nodeXFrame:isolatedArchNodeXField?.frame,nodeXDocument:isolatedArchNodeXField?.document,nodeXOpening:archNodeXOpening,nodeXSeed:archNodeXSeed,nodeXReady:archNodeXReady(),nodeXStamp:isolatedArchNodeXField?.contentStamp()??null,nodeY:archNodeYInput(),nodeYOwner:isolatedArchNodeYField,nodeYSession:archNodeYSession,nodeYFrame:isolatedArchNodeYField?.frame,nodeYDocument:isolatedArchNodeYField?.document,nodeYOpening:archNodeYOpening,nodeYSeed:archNodeYSeed,nodeYReady:archNodeYReady(),nodeYStamp:isolatedArchNodeYField?.contentStamp()??null,station:archOpeningStationInput(),stationOwner:isolatedArchOpeningStationField,stationSession:archOpeningStationSession,stationFrame:isolatedArchOpeningStationField?.frame,stationDocument:isolatedArchOpeningStationField?.document,stationOpening:archOpeningStationOpening,stationSeed:archOpeningStationSeed,stationReady:archOpeningStationReady(),stationStamp:isolatedArchOpeningStationField?.contentStamp()??null,width:archOpeningWidthInput(),widthOwner:isolatedArchOpeningWidthField,widthSession:archOpeningWidthSession,widthFrame:isolatedArchOpeningWidthField?.frame,widthDocument:isolatedArchOpeningWidthField?.document,widthOpening:archOpeningWidthOpening,widthSeed:archOpeningWidthSeed,widthReady:archOpeningWidthReady(),widthStamp:isolatedArchOpeningWidthField?.contentStamp()??null,sill:archOpeningSillInput(),sillOwner:isolatedArchOpeningSillField,sillSession:archOpeningSillSession,sillFrame:isolatedArchOpeningSillField?.frame,sillDocument:isolatedArchOpeningSillField?.document,sillOpening:archOpeningSillOpening,sillSeed:archOpeningSillSeed,sillReady:archOpeningSillReady(),sillStamp:isolatedArchOpeningSillField?.contentStamp()??null,head:archOpeningHeadInput(),headOwner:isolatedArchOpeningHeadField,headSession:archOpeningHeadSession,headFrame:isolatedArchOpeningHeadField?.frame,headDocument:isolatedArchOpeningHeadField?.document,headOpening:archOpeningHeadOpening,headSeed:archOpeningHeadSeed,headReady:archOpeningHeadReady(),headStamp:isolatedArchOpeningHeadField?.contentStamp()??null,span:archSpanValueInput(),spanOwner:isolatedArchSpanValueField,spanSession:archSpanValueSession,spanFrame:isolatedArchSpanValueField?.frame,spanDocument:isolatedArchSpanValueField?.document,spanOpening:archSpanValueOpening,spanSeed:archSpanValueSeed,spanReady:archSpanValueReady(),spanStamp:isolatedArchSpanValueField?.contentStamp()??null,ceiling:archRoomCeilingInput(),ceilingOwner:isolatedArchRoomCeilingField,ceilingSession:archRoomCeilingSession,ceilingFrame:isolatedArchRoomCeilingField?.frame,ceilingDocument:isolatedArchRoomCeilingField?.document,ceilingOpening:archRoomCeilingOpening,ceilingSeed:archRoomCeilingSeed,ceilingReady:archRoomCeilingReady(),ceilingStamp:isolatedArchRoomCeilingField?.contentStamp()??null,target:archRoomTargetInput(),targetOwner:isolatedArchRoomTargetField,targetSession:archRoomTargetSession,targetFrame:isolatedArchRoomTargetField?.frame,targetDocument:isolatedArchRoomTargetField?.document,targetOpening:archRoomTargetOpening,targetSeed:archRoomTargetSeed,targetReady:archRoomTargetReady(),targetStamp:isolatedArchRoomTargetField?.contentStamp()??null,roofMinX:archRoofMinXInput(),roofMinXOwner:isolatedArchRoofMinXField,roofMinXSession:archRoofMinXSession,roofMinXFrame:isolatedArchRoofMinXField?.frame,roofMinXDocument:isolatedArchRoofMinXField?.document,roofMinXOpening:archRoofMinXOpening,roofMinXSeed:archRoofMinXSeed,roofMinXReady:archRoofMinXReady(),roofMinXStamp:isolatedArchRoofMinXField?.contentStamp()??null,roofMinXQuantity:isolatedArchRoofMinXField?.metadataStamp()??null,roofConfirmation:archRoofMinXConfirmationStamp(),parentRevision:architectureParentRevision,tab:architectureTab,path:architectureBoundaryEntityId,peers:JSON.stringify([...$('architecture-dialog').querySelectorAll('input,select,textarea')].map(element=>[element.id,element.value,element.checked,element.disabled,element.readOnly,element.dataset?.exactValue,element.dataset?.originalDisplay,element.title])),settings:JSON.stringify(state().settings)};
+}
+function sameArchRoomLabelTextContext(before){if(!before)return true;const current=archRoomLabelTextContext({element:before.owner.element});return !!current&&Object.keys(before).every(key=>current[key]===before[key]);}
+function retainArchRoomLabel(){if(desktop?.adoptDocument)archRoomLabelSeed=Object.freeze({value:archRoomLabelValue(),owner:archRoomLabelSession??archRoomLabelSeed?.owner});}
+function hideArchRoomLabelMenu(){const menu=$('arch-room-label-menu');if(menu)menu.hidden=true;}
+function destroyArchRoomLabel(){archRoomLabelOpening=null;archRoomLabelSession=null;isolatedArchRoomLabelField?.destroy();isolatedArchRoomLabelField=null;hideArchRoomLabelMenu();}
+function updateArchRoomLabel(){
+  if(!desktop?.adoptDocument||!archRoomLabelSession&&!archRoomLabelSeed&&!isolatedArchRoomLabelField||!$('architecture-dialog')?.open)return;
+  if(archRoomLabelSession&&!archRoomLabelTargetMatches(archRoomLabelSession)){retainArchRoomLabel();destroyArchRoomLabel();$('arch-room-label-status').textContent='The drawing or selected room changed. Select the room again; your room label draft is retained.';$('arch-room-label-retry').hidden=true;}
+  const field=isolatedArchRoomLabelField;if(field){const disabled=architectureTab!=='rooms';if(field.element.disabled!==disabled)field.element.disabled=disabled;field.frame.tabIndex=disabled?-1:0;}
+  updateArchitectureWallActions();
+}
+let archRoomLabelMenuIndex=0;
+function selectArchRoomLabelMenu(index){const buttons=[...$('arch-room-label-menu').querySelectorAll('button')];archRoomLabelMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===archRoomLabelMenuIndex?'2px solid #aff0df':'');$('arch-room-label-menu-status').textContent=buttons[archRoomLabelMenuIndex].textContent;}
+function showArchRoomLabelMenu(){if(!isolatedArchRoomLabelField?.focused()||!archRoomLabelEditable())return;$('arch-room-label-menu').hidden=false;selectArchRoomLabelMenu(0);}
+function archRoomLabelMenuKey(event){if($('arch-room-label-menu').hidden)return false;if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectArchRoomLabelMenu(event.key==='Home'?0:event.key==='End'?4:archRoomLabelMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('arch-room-label-menu').querySelectorAll('button')[archRoomLabelMenuIndex].dataset.textAction;hideArchRoomLabelMenu();void editBoundFocusedText(action);return true;}if(event.key==='Escape'){event.preventDefault();hideArchRoomLabelMenu();return true;}if(event.key==='Tab')hideArchRoomLabelMenu();return false;}
+async function openArchRoomLabel(seed){
+  const dialog=$('architecture-dialog');if(!dialog.open)return;const session=captureArchRoomLabel(),opening=Object.freeze({});archRoomLabelSession=session;archRoomLabelOpening=opening;
+  if(!session.unique){archRoomLabelOpening=null;$('arch-room-label-status').textContent='Choose one available room.';$('arch-room-label-retry').hidden=true;updateArchitectureWallActions();return;}
+  $('arch-room-label-status').textContent='Opening room label…';$('arch-room-label-retry').hidden=true;updateArchRoomLabel();
+  try{
+    const field=await createArchRoomLabelField({host:$('arch-room-label-host'),dialog,value:seed.value,onAction:action=>{hideArchRoomLabelMenu();void editBoundFocusedText(action);},onSubmit:()=>{},onCancel:closeArchitecture,onTab:backward=>{(backward?$('arch-room-id'):archRoomLabelForwardTarget()).focus();},onContext:showArchRoomLabelMenu,onMenuKey:archRoomLabelMenuKey,onInput:()=>{}});
+    if(archRoomLabelOpening!==opening||archRoomLabelSeed!==seed||!archRoomLabelTargetMatches(session)||!dialog.open){field.destroy();return;}
+    isolatedArchRoomLabelField=Object.freeze({...field,session});archRoomLabelOpening=null;archRoomLabelSeed=null;$('arch-room-label-status').textContent='';updateArchRoomLabel();
+  }catch{if(archRoomLabelOpening===opening&&archRoomLabelSeed===seed&&archRoomLabelSession===session){archRoomLabelOpening=null;$('arch-room-label-status').textContent='Room label unavailable. Your draft is retained.';$('arch-room-label-retry').hidden=false;updateArchRoomLabel();}}
+}
+function replaceArchRoomLabel(value){if(!desktop?.adoptDocument){$('arch-room-label').value=value;return;}destroyArchRoomLabel();archRoomLabelSeed=Object.freeze({value:String(value),owner:captureArchRoomLabel()});if($('architecture-dialog').open)void openArchRoomLabel(archRoomLabelSeed);}
+function retryArchRoomLabel(){if(!desktop?.adoptDocument||archRoomLabelOpening||isolatedArchRoomLabelField||!archRoomLabelSeed||!archRoomLabelTargetMatches(archRoomLabelSession)||!$('architecture-dialog').open||documentActionBusy||documentActionLease)return false;void openArchRoomLabel(archRoomLabelSeed);return true;}
+
+function reopenArchitectureRoomLabel(){
+  if(!desktop?.adoptDocument)return;
+  const seed=archRoomLabelSeed;
+  if(seed?.owner&&archRoomLabelSourceMatches(seed.owner))replaceArchRoomLabel(seed.value);
+  else {retainArchRoomLabel();destroyArchRoomLabel();$('arch-room-label-status').textContent='Select the room again to use the retained room label draft.';$('arch-room-label-retry').hidden=true;updateArchitectureWallActions();}
+}
+
+
+
+function archRoomLabelForwardTarget(){return desktop?.adoptDocument?archRoomCeilingTabTarget():[$('arch-room-ceiling'),$('arch-room-target'),$('arch-room-allow'),$('arch-room-apply'),$('arch-room-id')].find(element=>!element.hidden&&!element.disabled);}
+function archRoomLabelTabTarget(){const retry=$('arch-room-label-retry');return archRoomLabelEditable()?archRoomLabelInput():!retry.hidden&&!retry.disabled?retry:archRoomLabelForwardTarget();}
+
+function archSpanValueInput(){return isolatedArchSpanValueField?.element||(!desktop?.adoptDocument?$('arch-span-value'):null);}
+function archSpanValueValue(){return archSpanValueInput()?.value??archSpanValueSeed?.value??"40'";}
+function captureArchSpanValue(){
+  const current=state(),source=current.architecture??null,startId=$('arch-span-start').value,endId=$('arch-span-end').value,axis=$('arch-span-axis').value,starts=(source?.wallNodes||[]).filter(node=>node.id===startId),ends=(source?.wallNodes||[]).filter(node=>node.id===endId),start=starts[0],end=ends[0];
+  return Object.freeze({binding:bindingSnapshot(),bindingEpoch:documentBindingEpoch,revision:current.revision,source,sourceValue:JSON.stringify(source),sourceRevision:source?.revision,startId,endId,axis,start,end,startValue:JSON.stringify(start),endValue:JSON.stringify(end),unique:!!startId&&!!endId&&startId!==endId&&starts.length===1&&ends.length===1&&['x','y'].includes(axis),dialog:$('architecture-dialog'),settings:JSON.stringify(current.settings),custody:editor.getDXFCustodyStatus?.()?.mode==='preserved-only'});
+}
+function archSpanValueSourceMatches(session){
+  if(!session||!session.unique||!bindingSnapshotMatches(session.binding))return false;
+  const current=captureArchSpanValue();
+  return current.unique&&current.bindingEpoch===session.bindingEpoch&&current.dialog===session.dialog&&current.startId===session.startId&&current.endId===session.endId&&current.axis===session.axis&&current.revision===session.revision&&current.sourceRevision===session.sourceRevision&&current.sourceValue===session.sourceValue&&current.startValue===session.startValue&&current.endValue===session.endValue&&current.settings===session.settings&&current.custody===session.custody&&(session.custody||current.source===session.source&&current.start===session.start&&current.end===session.end);
+}
+function archSpanValueTargetMatches(session){return session===archSpanValueSession&&archSpanValueSourceMatches(session);}
+function archSpanValueReady(){return !desktop?.adoptDocument||!!isolatedArchSpanValueField&&isolatedArchSpanValueField.session===archSpanValueSession&&!archSpanValueOpening&&archSpanValueTargetMatches(archSpanValueSession)&&isolatedArchSpanValueField.live();}
+function archSpanValueEditable(){return archSpanValueReady()&&$('architecture-dialog').open&&architectureTab==='walls'&&!archSpanValueInput()?.disabled&&!archSpanValueInput()?.readOnly;}
+function requireArchSpanValue(){if(desktop?.adoptDocument&&(!archSpanValueEditable()||documentActionBusy||documentActionLease)){updateArchSpanValue();throw Error('Signed span is unavailable or changed. Finish the current operation, or select the span endpoints and axis again. Your draft is retained.');}}
+function archSpanValueTextContext(field){
+  const owner=isolatedArchSpanValueField;if(!owner||field?.element!==owner.element)return null;
+  return {owner,session:archSpanValueSession,eligible:archSpanValueEditable(),peer:archWallBaseInput(),peerOwner:isolatedArchWallBaseField,peerSession:archWallBaseSession,peerFrame:isolatedArchWallBaseField?.frame,peerDocument:isolatedArchWallBaseField?.document,peerOpening:archWallBaseOpening,peerSeed:archWallBaseSeed,peerReady:archWallBaseReady(),peerStamp:isolatedArchWallBaseField?.contentStamp()??null,bearing:archWallBearingInput(),bearingOwner:isolatedArchWallBearingField,bearingSession:archWallBearingSession,bearingFrame:isolatedArchWallBearingField?.frame,bearingDocument:isolatedArchWallBearingField?.document,bearingOpening:archWallBearingOpening,bearingSeed:archWallBearingSeed,bearingReady:archWallBearingReady(),bearingStamp:isolatedArchWallBearingField?.contentStamp()??null,startX:archWallStartXInput(),startXOwner:isolatedArchWallStartXField,startXSession:archWallStartXSession,startXFrame:isolatedArchWallStartXField?.frame,startXDocument:isolatedArchWallStartXField?.document,startXOpening:archWallStartXOpening,startXSeed:archWallStartXSeed,startXReady:archWallStartXReady(),startXStamp:isolatedArchWallStartXField?.contentStamp()??null,startY:archWallStartYInput(),startYOwner:isolatedArchWallStartYField,startYSession:archWallStartYSession,startYFrame:isolatedArchWallStartYField?.frame,startYDocument:isolatedArchWallStartYField?.document,startYOpening:archWallStartYOpening,startYSeed:archWallStartYSeed,startYReady:archWallStartYReady(),startYStamp:isolatedArchWallStartYField?.contentStamp()??null,endX:archWallEndXInput(),endXOwner:isolatedArchWallEndXField,endXSession:archWallEndXSession,endXFrame:isolatedArchWallEndXField?.frame,endXDocument:isolatedArchWallEndXField?.document,endXOpening:archWallEndXOpening,endXSeed:archWallEndXSeed,endXReady:archWallEndXReady(),endXStamp:isolatedArchWallEndXField?.contentStamp()??null,endY:archWallEndYInput(),endYOwner:isolatedArchWallEndYField,endYSession:archWallEndYSession,endYFrame:isolatedArchWallEndYField?.frame,endYDocument:isolatedArchWallEndYField?.document,endYOpening:archWallEndYOpening,endYSeed:archWallEndYSeed,endYReady:archWallEndYReady(),endYStamp:isolatedArchWallEndYField?.contentStamp()??null,thickness:archWallThicknessInput(),thicknessOwner:isolatedArchWallThicknessField,thicknessSession:archWallThicknessSession,thicknessFrame:isolatedArchWallThicknessField?.frame,thicknessDocument:isolatedArchWallThicknessField?.document,thicknessOpening:archWallThicknessOpening,thicknessSeed:archWallThicknessSeed,thicknessReady:archWallThicknessReady(),thicknessStamp:isolatedArchWallThicknessField?.contentStamp()??null,nodeX:archNodeXInput(),nodeXOwner:isolatedArchNodeXField,nodeXSession:archNodeXSession,nodeXFrame:isolatedArchNodeXField?.frame,nodeXDocument:isolatedArchNodeXField?.document,nodeXOpening:archNodeXOpening,nodeXSeed:archNodeXSeed,nodeXReady:archNodeXReady(),nodeXStamp:isolatedArchNodeXField?.contentStamp()??null,nodeY:archNodeYInput(),nodeYOwner:isolatedArchNodeYField,nodeYSession:archNodeYSession,nodeYFrame:isolatedArchNodeYField?.frame,nodeYDocument:isolatedArchNodeYField?.document,nodeYOpening:archNodeYOpening,nodeYSeed:archNodeYSeed,nodeYReady:archNodeYReady(),nodeYStamp:isolatedArchNodeYField?.contentStamp()??null,station:archOpeningStationInput(),stationOwner:isolatedArchOpeningStationField,stationSession:archOpeningStationSession,stationFrame:isolatedArchOpeningStationField?.frame,stationDocument:isolatedArchOpeningStationField?.document,stationOpening:archOpeningStationOpening,stationSeed:archOpeningStationSeed,stationReady:archOpeningStationReady(),stationStamp:isolatedArchOpeningStationField?.contentStamp()??null,width:archOpeningWidthInput(),widthOwner:isolatedArchOpeningWidthField,widthSession:archOpeningWidthSession,widthFrame:isolatedArchOpeningWidthField?.frame,widthDocument:isolatedArchOpeningWidthField?.document,widthOpening:archOpeningWidthOpening,widthSeed:archOpeningWidthSeed,widthReady:archOpeningWidthReady(),widthStamp:isolatedArchOpeningWidthField?.contentStamp()??null,sill:archOpeningSillInput(),sillOwner:isolatedArchOpeningSillField,sillSession:archOpeningSillSession,sillFrame:isolatedArchOpeningSillField?.frame,sillDocument:isolatedArchOpeningSillField?.document,sillOpening:archOpeningSillOpening,sillSeed:archOpeningSillSeed,sillReady:archOpeningSillReady(),sillStamp:isolatedArchOpeningSillField?.contentStamp()??null,head:archOpeningHeadInput(),headOwner:isolatedArchOpeningHeadField,headSession:archOpeningHeadSession,headFrame:isolatedArchOpeningHeadField?.frame,headDocument:isolatedArchOpeningHeadField?.document,headOpening:archOpeningHeadOpening,headSeed:archOpeningHeadSeed,headReady:archOpeningHeadReady(),headStamp:isolatedArchOpeningHeadField?.contentStamp()??null,roomLabel:archRoomLabelInput(),roomLabelOwner:isolatedArchRoomLabelField,roomLabelSession:archRoomLabelSession,roomLabelFrame:isolatedArchRoomLabelField?.frame,roomLabelDocument:isolatedArchRoomLabelField?.document,roomLabelOpening:archRoomLabelOpening,roomLabelSeed:archRoomLabelSeed,roomLabelReady:archRoomLabelReady(),roomLabelStamp:isolatedArchRoomLabelField?.contentStamp()??null,ceiling:archRoomCeilingInput(),ceilingOwner:isolatedArchRoomCeilingField,ceilingSession:archRoomCeilingSession,ceilingFrame:isolatedArchRoomCeilingField?.frame,ceilingDocument:isolatedArchRoomCeilingField?.document,ceilingOpening:archRoomCeilingOpening,ceilingSeed:archRoomCeilingSeed,ceilingReady:archRoomCeilingReady(),ceilingStamp:isolatedArchRoomCeilingField?.contentStamp()??null,target:archRoomTargetInput(),targetOwner:isolatedArchRoomTargetField,targetSession:archRoomTargetSession,targetFrame:isolatedArchRoomTargetField?.frame,targetDocument:isolatedArchRoomTargetField?.document,targetOpening:archRoomTargetOpening,targetSeed:archRoomTargetSeed,targetReady:archRoomTargetReady(),targetStamp:isolatedArchRoomTargetField?.contentStamp()??null,roofMinX:archRoofMinXInput(),roofMinXOwner:isolatedArchRoofMinXField,roofMinXSession:archRoofMinXSession,roofMinXFrame:isolatedArchRoofMinXField?.frame,roofMinXDocument:isolatedArchRoofMinXField?.document,roofMinXOpening:archRoofMinXOpening,roofMinXSeed:archRoofMinXSeed,roofMinXReady:archRoofMinXReady(),roofMinXStamp:isolatedArchRoofMinXField?.contentStamp()??null,roofMinXQuantity:isolatedArchRoofMinXField?.metadataStamp()??null,roofConfirmation:archRoofMinXConfirmationStamp(),parentRevision:architectureParentRevision,tab:architectureTab,path:architectureBoundaryEntityId,peers:JSON.stringify([...$('architecture-dialog').querySelectorAll('input,select,textarea')].map(element=>[element.id,element.value,element.checked,element.disabled,element.readOnly,element.dataset?.exactValue,element.dataset?.originalDisplay,element.title])),settings:JSON.stringify(state().settings)};
+}
+function sameArchSpanValueTextContext(before){if(!before)return true;const current=archSpanValueTextContext({element:before.owner.element});return !!current&&Object.keys(before).every(key=>current[key]===before[key]);}
+function retainArchSpanValue(){if(desktop?.adoptDocument)archSpanValueSeed=Object.freeze({value:archSpanValueValue(),owner:archSpanValueSession??archSpanValueSeed?.owner});}
+function hideArchSpanValueMenu(){const menu=$('arch-span-value-menu');if(menu)menu.hidden=true;}
+function destroyArchSpanValue(){archSpanValueOpening=null;archSpanValueSession=null;isolatedArchSpanValueField?.destroy();isolatedArchSpanValueField=null;hideArchSpanValueMenu();}
+function updateArchSpanValue(){
+  if(!desktop?.adoptDocument||!archSpanValueSession&&!archSpanValueSeed&&!isolatedArchSpanValueField||!$('architecture-dialog')?.open)return;
+  if(archSpanValueSession&&!archSpanValueTargetMatches(archSpanValueSession)){retainArchSpanValue();destroyArchSpanValue();$('arch-span-value-status').textContent='The drawing or span selection changed. Select the endpoints and axis again; your signed span draft is retained.';$('arch-span-value-retry').hidden=true;}
+  const field=isolatedArchSpanValueField;if(field){const disabled=architectureTab!=='walls';if(field.element.disabled!==disabled)field.element.disabled=disabled;field.frame.tabIndex=disabled?-1:0;}
+  updateArchitectureWallActions();
+}
+let archSpanValueMenuIndex=0;
+function selectArchSpanValueMenu(index){const buttons=[...$('arch-span-value-menu').querySelectorAll('button')];archSpanValueMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===archSpanValueMenuIndex?'2px solid #aff0df':'');$('arch-span-value-menu-status').textContent=buttons[archSpanValueMenuIndex].textContent;}
+function showArchSpanValueMenu(){if(!isolatedArchSpanValueField?.focused()||!archSpanValueEditable())return;$('arch-span-value-menu').hidden=false;selectArchSpanValueMenu(0);}
+function archSpanValueMenuKey(event){if($('arch-span-value-menu').hidden)return false;if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectArchSpanValueMenu(event.key==='Home'?0:event.key==='End'?4:archSpanValueMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('arch-span-value-menu').querySelectorAll('button')[archSpanValueMenuIndex].dataset.textAction;hideArchSpanValueMenu();void editBoundFocusedText(action);return true;}if(event.key==='Escape'){event.preventDefault();hideArchSpanValueMenu();return true;}if(event.key==='Tab')hideArchSpanValueMenu();return false;}
+async function openArchSpanValue(seed){
+  const dialog=$('architecture-dialog');if(!dialog.open)return;const session=captureArchSpanValue(),opening=Object.freeze({});archSpanValueSession=session;archSpanValueOpening=opening;
+  if(!session.unique){archSpanValueOpening=null;$('arch-span-value-status').textContent='Choose two distinct available junctions and a valid axis.';$('arch-span-value-retry').hidden=true;updateArchitectureWallActions();return;}
+  $('arch-span-value-status').textContent='Opening signed span…';$('arch-span-value-retry').hidden=true;updateArchSpanValue();
+  try{
+    const field=await createArchSpanValueField({host:$('arch-span-value-host'),dialog,value:seed.value,onAction:action=>{hideArchSpanValueMenu();void editBoundFocusedText(action);},onSubmit:()=>{},onCancel:closeArchitecture,onTab:backward=>{(backward?$('arch-span-axis'):archSpanValueForwardTarget()).focus();},onContext:showArchSpanValueMenu,onMenuKey:archSpanValueMenuKey,onInput:()=>{}});
+    if(archSpanValueOpening!==opening||archSpanValueSeed!==seed||!archSpanValueTargetMatches(session)||!dialog.open){field.destroy();return;}
+    isolatedArchSpanValueField=Object.freeze({...field,session});archSpanValueOpening=null;archSpanValueSeed=null;$('arch-span-value-status').textContent='';updateArchSpanValue();
+  }catch{if(archSpanValueOpening===opening&&archSpanValueSeed===seed&&archSpanValueSession===session){archSpanValueOpening=null;$('arch-span-value-status').textContent='Signed span unavailable. Your draft is retained.';$('arch-span-value-retry').hidden=false;updateArchSpanValue();}}
+}
+function replaceArchSpanValue(value){if(!desktop?.adoptDocument){$('arch-span-value').value=value;return;}destroyArchSpanValue();archSpanValueSeed=Object.freeze({value:String(value),owner:captureArchSpanValue()});if($('architecture-dialog').open)void openArchSpanValue(archSpanValueSeed);}
+function retryArchSpanValue(){if(!desktop?.adoptDocument||archSpanValueOpening||isolatedArchSpanValueField||!archSpanValueSeed||!archSpanValueTargetMatches(archSpanValueSession)||!$('architecture-dialog').open||documentActionBusy||documentActionLease)return false;void openArchSpanValue(archSpanValueSeed);return true;}
+
+function reopenArchitectureSpanValue(){
+  if(!desktop?.adoptDocument)return;
+  const seed=archSpanValueSeed;
+  if(seed?.owner&&archSpanValueSourceMatches(seed.owner))replaceArchSpanValue(seed.value);
+  else {retainArchSpanValue();destroyArchSpanValue();$('arch-span-value-status').textContent='Select the endpoints and axis again to use the retained span draft.';$('arch-span-value-retry').hidden=true;updateArchitectureWallActions();}
+}
+
+
+
+function archSpanValueForwardTarget(){const apply=$('arch-span-apply');return !apply.hidden&&!apply.disabled?apply:$('arch-footprint-preset');}
+function archSpanValueTabTarget(){const retry=$('arch-span-value-retry');return archSpanValueEditable()?archSpanValueInput():!retry.hidden&&!retry.disabled?retry:archSpanValueForwardTarget();}
+
+function loadArchitectureSpan(){if(desktop?.adoptDocument)replaceArchSpanValue(archSpanValueValue());}
+
+function archOpeningHeadInput(){return isolatedArchOpeningHeadField?.element||(!desktop?.adoptDocument?$('arch-opening-head'):null);}
+function archOpeningHeadValue(){return archOpeningHeadInput()?.value??archOpeningHeadSeed?.value??"7'";}
+function captureArchOpeningHead(){
+  const current=state(),source=current.architecture??null,id=$('arch-wall-id').value,walls=(source?.walls||[]).filter(wall=>wall.id===id),wall=id?walls[0]:null,starts=(source?.wallNodes||[]).filter(node=>node.id===wall?.startNodeId),ends=(source?.wallNodes||[]).filter(node=>node.id===wall?.endNodeId),start=starts[0],end=ends[0];
+  return Object.freeze({binding:bindingSnapshot(),bindingEpoch:documentBindingEpoch,revision:current.revision,source,sourceValue:JSON.stringify(source),sourceRevision:source?.revision,id,wall,wallValue:JSON.stringify(wall),start,end,startValue:JSON.stringify(start),endValue:JSON.stringify(end),unique:!!id&&walls.length===1&&starts.length===1&&ends.length===1,dialog:$('architecture-dialog'),settings:JSON.stringify(current.settings),custody:editor.getDXFCustodyStatus?.()?.mode==='preserved-only'});
+}
+function archOpeningHeadSourceMatches(session){
+  if(!session||!session.unique||!bindingSnapshotMatches(session.binding))return false;
+  const current=captureArchOpeningHead();
+  return current.unique&&current.bindingEpoch===session.bindingEpoch&&current.dialog===session.dialog&&current.id===session.id&&current.revision===session.revision&&current.sourceRevision===session.sourceRevision&&current.sourceValue===session.sourceValue&&current.wallValue===session.wallValue&&current.startValue===session.startValue&&current.endValue===session.endValue&&current.settings===session.settings&&current.custody===session.custody&&(session.custody||current.source===session.source&&current.wall===session.wall&&current.start===session.start&&current.end===session.end);
+}
+function archOpeningHeadTargetMatches(session){return session===archOpeningHeadSession&&archOpeningHeadSourceMatches(session);}
+function archOpeningHeadReady(){return !desktop?.adoptDocument||!!isolatedArchOpeningHeadField&&isolatedArchOpeningHeadField.session===archOpeningHeadSession&&!archOpeningHeadOpening&&archOpeningHeadTargetMatches(archOpeningHeadSession)&&isolatedArchOpeningHeadField.live();}
+function archOpeningHeadEditable(){return archOpeningHeadReady()&&$('architecture-dialog').open&&architectureTab==='walls'&&!archOpeningHeadInput()?.disabled&&!archOpeningHeadInput()?.readOnly;}
+function requireArchOpeningHead(){if(desktop?.adoptDocument&&(!archOpeningHeadEditable()||documentActionBusy||documentActionLease)){updateArchOpeningHead();throw Error('Opening head elevation is unavailable or changed. Finish the current operation, or reload the host wall. Your draft is retained.');}}
+function archOpeningHeadTextContext(field){
+  const owner=isolatedArchOpeningHeadField;if(!owner||field?.element!==owner.element)return null;
+  return {owner,session:archOpeningHeadSession,eligible:archOpeningHeadEditable(),peer:archWallBaseInput(),peerOwner:isolatedArchWallBaseField,peerSession:archWallBaseSession,peerFrame:isolatedArchWallBaseField?.frame,peerDocument:isolatedArchWallBaseField?.document,peerOpening:archWallBaseOpening,peerSeed:archWallBaseSeed,peerReady:archWallBaseReady(),peerStamp:isolatedArchWallBaseField?.contentStamp()??null,bearing:archWallBearingInput(),bearingOwner:isolatedArchWallBearingField,bearingSession:archWallBearingSession,bearingFrame:isolatedArchWallBearingField?.frame,bearingDocument:isolatedArchWallBearingField?.document,bearingOpening:archWallBearingOpening,bearingSeed:archWallBearingSeed,bearingReady:archWallBearingReady(),bearingStamp:isolatedArchWallBearingField?.contentStamp()??null,startX:archWallStartXInput(),startXOwner:isolatedArchWallStartXField,startXSession:archWallStartXSession,startXFrame:isolatedArchWallStartXField?.frame,startXDocument:isolatedArchWallStartXField?.document,startXOpening:archWallStartXOpening,startXSeed:archWallStartXSeed,startXReady:archWallStartXReady(),startXStamp:isolatedArchWallStartXField?.contentStamp()??null,startY:archWallStartYInput(),startYOwner:isolatedArchWallStartYField,startYSession:archWallStartYSession,startYFrame:isolatedArchWallStartYField?.frame,startYDocument:isolatedArchWallStartYField?.document,startYOpening:archWallStartYOpening,startYSeed:archWallStartYSeed,startYReady:archWallStartYReady(),startYStamp:isolatedArchWallStartYField?.contentStamp()??null,endX:archWallEndXInput(),endXOwner:isolatedArchWallEndXField,endXSession:archWallEndXSession,endXFrame:isolatedArchWallEndXField?.frame,endXDocument:isolatedArchWallEndXField?.document,endXOpening:archWallEndXOpening,endXSeed:archWallEndXSeed,endXReady:archWallEndXReady(),endXStamp:isolatedArchWallEndXField?.contentStamp()??null,endY:archWallEndYInput(),endYOwner:isolatedArchWallEndYField,endYSession:archWallEndYSession,endYFrame:isolatedArchWallEndYField?.frame,endYDocument:isolatedArchWallEndYField?.document,endYOpening:archWallEndYOpening,endYSeed:archWallEndYSeed,endYReady:archWallEndYReady(),endYStamp:isolatedArchWallEndYField?.contentStamp()??null,thickness:archWallThicknessInput(),thicknessOwner:isolatedArchWallThicknessField,thicknessSession:archWallThicknessSession,thicknessFrame:isolatedArchWallThicknessField?.frame,thicknessDocument:isolatedArchWallThicknessField?.document,thicknessOpening:archWallThicknessOpening,thicknessSeed:archWallThicknessSeed,thicknessReady:archWallThicknessReady(),thicknessStamp:isolatedArchWallThicknessField?.contentStamp()??null,nodeX:archNodeXInput(),nodeXOwner:isolatedArchNodeXField,nodeXSession:archNodeXSession,nodeXFrame:isolatedArchNodeXField?.frame,nodeXDocument:isolatedArchNodeXField?.document,nodeXOpening:archNodeXOpening,nodeXSeed:archNodeXSeed,nodeXReady:archNodeXReady(),nodeXStamp:isolatedArchNodeXField?.contentStamp()??null,nodeY:archNodeYInput(),nodeYOwner:isolatedArchNodeYField,nodeYSession:archNodeYSession,nodeYFrame:isolatedArchNodeYField?.frame,nodeYDocument:isolatedArchNodeYField?.document,nodeYOpening:archNodeYOpening,nodeYSeed:archNodeYSeed,nodeYReady:archNodeYReady(),nodeYStamp:isolatedArchNodeYField?.contentStamp()??null,station:archOpeningStationInput(),stationOwner:isolatedArchOpeningStationField,stationSession:archOpeningStationSession,stationFrame:isolatedArchOpeningStationField?.frame,stationDocument:isolatedArchOpeningStationField?.document,stationOpening:archOpeningStationOpening,stationSeed:archOpeningStationSeed,stationReady:archOpeningStationReady(),stationStamp:isolatedArchOpeningStationField?.contentStamp()??null,width:archOpeningWidthInput(),widthOwner:isolatedArchOpeningWidthField,widthSession:archOpeningWidthSession,widthFrame:isolatedArchOpeningWidthField?.frame,widthDocument:isolatedArchOpeningWidthField?.document,widthOpening:archOpeningWidthOpening,widthSeed:archOpeningWidthSeed,widthReady:archOpeningWidthReady(),widthStamp:isolatedArchOpeningWidthField?.contentStamp()??null,sill:archOpeningSillInput(),sillOwner:isolatedArchOpeningSillField,sillSession:archOpeningSillSession,sillFrame:isolatedArchOpeningSillField?.frame,sillDocument:isolatedArchOpeningSillField?.document,sillOpening:archOpeningSillOpening,sillSeed:archOpeningSillSeed,sillReady:archOpeningSillReady(),sillStamp:isolatedArchOpeningSillField?.contentStamp()??null,span:archSpanValueInput(),spanOwner:isolatedArchSpanValueField,spanSession:archSpanValueSession,spanFrame:isolatedArchSpanValueField?.frame,spanDocument:isolatedArchSpanValueField?.document,spanOpening:archSpanValueOpening,spanSeed:archSpanValueSeed,spanReady:archSpanValueReady(),spanStamp:isolatedArchSpanValueField?.contentStamp()??null,roomLabel:archRoomLabelInput(),roomLabelOwner:isolatedArchRoomLabelField,roomLabelSession:archRoomLabelSession,roomLabelFrame:isolatedArchRoomLabelField?.frame,roomLabelDocument:isolatedArchRoomLabelField?.document,roomLabelOpening:archRoomLabelOpening,roomLabelSeed:archRoomLabelSeed,roomLabelReady:archRoomLabelReady(),roomLabelStamp:isolatedArchRoomLabelField?.contentStamp()??null,ceiling:archRoomCeilingInput(),ceilingOwner:isolatedArchRoomCeilingField,ceilingSession:archRoomCeilingSession,ceilingFrame:isolatedArchRoomCeilingField?.frame,ceilingDocument:isolatedArchRoomCeilingField?.document,ceilingOpening:archRoomCeilingOpening,ceilingSeed:archRoomCeilingSeed,ceilingReady:archRoomCeilingReady(),ceilingStamp:isolatedArchRoomCeilingField?.contentStamp()??null,target:archRoomTargetInput(),targetOwner:isolatedArchRoomTargetField,targetSession:archRoomTargetSession,targetFrame:isolatedArchRoomTargetField?.frame,targetDocument:isolatedArchRoomTargetField?.document,targetOpening:archRoomTargetOpening,targetSeed:archRoomTargetSeed,targetReady:archRoomTargetReady(),targetStamp:isolatedArchRoomTargetField?.contentStamp()??null,roofMinX:archRoofMinXInput(),roofMinXOwner:isolatedArchRoofMinXField,roofMinXSession:archRoofMinXSession,roofMinXFrame:isolatedArchRoofMinXField?.frame,roofMinXDocument:isolatedArchRoofMinXField?.document,roofMinXOpening:archRoofMinXOpening,roofMinXSeed:archRoofMinXSeed,roofMinXReady:archRoofMinXReady(),roofMinXStamp:isolatedArchRoofMinXField?.contentStamp()??null,roofMinXQuantity:isolatedArchRoofMinXField?.metadataStamp()??null,roofConfirmation:archRoofMinXConfirmationStamp(),parentRevision:architectureParentRevision,tab:architectureTab,path:architectureBoundaryEntityId,peers:JSON.stringify([...$('architecture-dialog').querySelectorAll('input,select,textarea')].map(element=>[element.id,element.value,element.checked,element.disabled,element.readOnly,element.dataset?.exactValue,element.dataset?.originalDisplay,element.title])),settings:JSON.stringify(state().settings)};
+}
+function sameArchOpeningHeadTextContext(before){if(!before)return true;const current=archOpeningHeadTextContext({element:before.owner.element});return !!current&&Object.keys(before).every(key=>current[key]===before[key]);}
+function retainArchOpeningHead(){if(desktop?.adoptDocument)archOpeningHeadSeed=Object.freeze({value:archOpeningHeadValue(),owner:archOpeningHeadSession??archOpeningHeadSeed?.owner});}
+function hideArchOpeningHeadMenu(){const menu=$('arch-opening-head-menu');if(menu)menu.hidden=true;}
+function destroyArchOpeningHead(){archOpeningHeadOpening=null;archOpeningHeadSession=null;isolatedArchOpeningHeadField?.destroy();isolatedArchOpeningHeadField=null;hideArchOpeningHeadMenu();}
+function updateArchOpeningHead(){
+  if(!desktop?.adoptDocument||!archOpeningHeadSession&&!archOpeningHeadSeed&&!isolatedArchOpeningHeadField||!$('architecture-dialog')?.open)return;
+  if(archOpeningHeadSession&&!archOpeningHeadTargetMatches(archOpeningHeadSession)){retainArchOpeningHead();destroyArchOpeningHead();$('arch-opening-head-status').textContent='The drawing or host wall changed. Select the host wall again; your opening head elevation draft is retained.';$('arch-opening-head-retry').hidden=true;}
+  const field=isolatedArchOpeningHeadField;if(field){const disabled=architectureTab!=='walls';if(field.element.disabled!==disabled)field.element.disabled=disabled;field.frame.tabIndex=disabled?-1:0;}
+  updateArchitectureWallActions();
+}
+let archOpeningHeadMenuIndex=0;
+function selectArchOpeningHeadMenu(index){const buttons=[...$('arch-opening-head-menu').querySelectorAll('button')];archOpeningHeadMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===archOpeningHeadMenuIndex?'2px solid #aff0df':'');$('arch-opening-head-menu-status').textContent=buttons[archOpeningHeadMenuIndex].textContent;}
+function showArchOpeningHeadMenu(){if(!isolatedArchOpeningHeadField?.focused()||!archOpeningHeadEditable())return;$('arch-opening-head-menu').hidden=false;selectArchOpeningHeadMenu(0);}
+function archOpeningHeadMenuKey(event){if($('arch-opening-head-menu').hidden)return false;if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectArchOpeningHeadMenu(event.key==='Home'?0:event.key==='End'?4:archOpeningHeadMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('arch-opening-head-menu').querySelectorAll('button')[archOpeningHeadMenuIndex].dataset.textAction;hideArchOpeningHeadMenu();void editBoundFocusedText(action);return true;}if(event.key==='Escape'){event.preventDefault();hideArchOpeningHeadMenu();return true;}if(event.key==='Tab')hideArchOpeningHeadMenu();return false;}
+async function openArchOpeningHead(seed){
+  const dialog=$('architecture-dialog');if(!dialog.open)return;const session=captureArchOpeningHead(),opening=Object.freeze({});archOpeningHeadSession=session;archOpeningHeadOpening=opening;
+  if(!session.unique){archOpeningHeadOpening=null;$('arch-opening-head-status').textContent='Choose one available host wall.';$('arch-opening-head-retry').hidden=true;updateArchitectureWallActions();return;}
+  $('arch-opening-head-status').textContent='Opening opening head elevation…';$('arch-opening-head-retry').hidden=true;updateArchOpeningHead();
+  try{
+    const field=await createArchOpeningHeadField({host:$('arch-opening-head-host'),dialog,value:seed.value,onAction:action=>{hideArchOpeningHeadMenu();void editBoundFocusedText(action);},onSubmit:()=>{},onCancel:closeArchitecture,onTab:backward=>{if(backward){const sillRetry=$('arch-opening-sill-retry'),widthRetry=$('arch-opening-width-retry'),stationRetry=$('arch-opening-station-retry');(archOpeningSillEditable()?archOpeningSillInput():!sillRetry.hidden&&!sillRetry.disabled?sillRetry:archOpeningWidthEditable()?archOpeningWidthInput():!widthRetry.hidden&&!widthRetry.disabled?widthRetry:archOpeningStationEditable()?archOpeningStationInput():!stationRetry.hidden&&!stationRetry.disabled?stationRetry:$('arch-opening-type')).focus();}else archOpeningHeadForwardTarget().focus();},onContext:showArchOpeningHeadMenu,onMenuKey:archOpeningHeadMenuKey,onInput:()=>{}});
+    if(archOpeningHeadOpening!==opening||archOpeningHeadSeed!==seed||!archOpeningHeadTargetMatches(session)||!dialog.open){field.destroy();return;}
+    isolatedArchOpeningHeadField=Object.freeze({...field,session});archOpeningHeadOpening=null;archOpeningHeadSeed=null;$('arch-opening-head-status').textContent='';updateArchOpeningHead();
+  }catch{if(archOpeningHeadOpening===opening&&archOpeningHeadSeed===seed&&archOpeningHeadSession===session){archOpeningHeadOpening=null;$('arch-opening-head-status').textContent='Opening head elevation unavailable. Your draft is retained.';$('arch-opening-head-retry').hidden=false;updateArchOpeningHead();}}
+}
+function replaceArchOpeningHead(value){if(!desktop?.adoptDocument){$('arch-opening-head').value=value;return;}destroyArchOpeningHead();archOpeningHeadSeed=Object.freeze({value:String(value),owner:captureArchOpeningHead()});if($('architecture-dialog').open)void openArchOpeningHead(archOpeningHeadSeed);}
+function retryArchOpeningHead(){if(!desktop?.adoptDocument||archOpeningHeadOpening||isolatedArchOpeningHeadField||!archOpeningHeadSeed||!archOpeningHeadTargetMatches(archOpeningHeadSession)||!$('architecture-dialog').open||documentActionBusy||documentActionLease)return false;void openArchOpeningHead(archOpeningHeadSeed);return true;}
+
+function reopenArchitectureOpeningHead(){
+  if(!desktop?.adoptDocument)return;
+  const seed=archOpeningHeadSeed;
+  if(seed?.owner&&archOpeningHeadSourceMatches(seed.owner))replaceArchOpeningHead(seed.value);
+  else {retainArchOpeningHead();destroyArchOpeningHead();$('arch-opening-head-status').textContent='Select the host wall again to use the retained head draft.';$('arch-opening-head-retry').hidden=true;updateArchitectureWallActions();}
+}
+
+
+
+function archOpeningHeadForwardTarget(){const add=$('arch-opening-add');return !add.hidden&&!add.disabled?add:$('arch-span-start');}
+function archOpeningHeadTabTarget(){const retry=$('arch-opening-head-retry');return archOpeningHeadEditable()?archOpeningHeadInput():!retry.hidden&&!retry.disabled?retry:archOpeningHeadForwardTarget();}
+
+function archOpeningSillInput(){return isolatedArchOpeningSillField?.element||(!desktop?.adoptDocument?$('arch-opening-sill'):null);}
+function archOpeningSillValue(){return archOpeningSillInput()?.value??archOpeningSillSeed?.value??'0';}
+function captureArchOpeningSill(){
+  const current=state(),source=current.architecture??null,id=$('arch-wall-id').value,walls=(source?.walls||[]).filter(wall=>wall.id===id),wall=id?walls[0]:null,starts=(source?.wallNodes||[]).filter(node=>node.id===wall?.startNodeId),ends=(source?.wallNodes||[]).filter(node=>node.id===wall?.endNodeId),start=starts[0],end=ends[0];
+  return Object.freeze({binding:bindingSnapshot(),bindingEpoch:documentBindingEpoch,revision:current.revision,source,sourceValue:JSON.stringify(source),sourceRevision:source?.revision,id,wall,wallValue:JSON.stringify(wall),start,end,startValue:JSON.stringify(start),endValue:JSON.stringify(end),unique:!!id&&walls.length===1&&starts.length===1&&ends.length===1,dialog:$('architecture-dialog'),settings:JSON.stringify(current.settings),custody:editor.getDXFCustodyStatus?.()?.mode==='preserved-only'});
+}
+function archOpeningSillSourceMatches(session){
+  if(!session||!session.unique||!bindingSnapshotMatches(session.binding))return false;
+  const current=captureArchOpeningSill();
+  return current.unique&&current.bindingEpoch===session.bindingEpoch&&current.dialog===session.dialog&&current.id===session.id&&current.revision===session.revision&&current.sourceRevision===session.sourceRevision&&current.sourceValue===session.sourceValue&&current.wallValue===session.wallValue&&current.startValue===session.startValue&&current.endValue===session.endValue&&current.settings===session.settings&&current.custody===session.custody&&(session.custody||current.source===session.source&&current.wall===session.wall&&current.start===session.start&&current.end===session.end);
+}
+function archOpeningSillTargetMatches(session){return session===archOpeningSillSession&&archOpeningSillSourceMatches(session);}
+function archOpeningSillReady(){return !desktop?.adoptDocument||!!isolatedArchOpeningSillField&&isolatedArchOpeningSillField.session===archOpeningSillSession&&!archOpeningSillOpening&&archOpeningSillTargetMatches(archOpeningSillSession)&&isolatedArchOpeningSillField.live();}
+function archOpeningSillEditable(){return archOpeningSillReady()&&$('architecture-dialog').open&&architectureTab==='walls'&&!archOpeningSillInput()?.disabled&&!archOpeningSillInput()?.readOnly;}
+function requireArchOpeningSill(){if(desktop?.adoptDocument&&(!archOpeningSillEditable()||documentActionBusy||documentActionLease)){updateArchOpeningSill();throw Error('Opening sill elevation is unavailable or changed. Finish the current operation, or reload the host wall. Your draft is retained.');}}
+function archOpeningSillTextContext(field){
+  const owner=isolatedArchOpeningSillField;if(!owner||field?.element!==owner.element)return null;
+  return {owner,session:archOpeningSillSession,eligible:archOpeningSillEditable(),peer:archWallBaseInput(),peerOwner:isolatedArchWallBaseField,peerSession:archWallBaseSession,peerFrame:isolatedArchWallBaseField?.frame,peerDocument:isolatedArchWallBaseField?.document,peerOpening:archWallBaseOpening,peerSeed:archWallBaseSeed,peerReady:archWallBaseReady(),peerStamp:isolatedArchWallBaseField?.contentStamp()??null,bearing:archWallBearingInput(),bearingOwner:isolatedArchWallBearingField,bearingSession:archWallBearingSession,bearingFrame:isolatedArchWallBearingField?.frame,bearingDocument:isolatedArchWallBearingField?.document,bearingOpening:archWallBearingOpening,bearingSeed:archWallBearingSeed,bearingReady:archWallBearingReady(),bearingStamp:isolatedArchWallBearingField?.contentStamp()??null,startX:archWallStartXInput(),startXOwner:isolatedArchWallStartXField,startXSession:archWallStartXSession,startXFrame:isolatedArchWallStartXField?.frame,startXDocument:isolatedArchWallStartXField?.document,startXOpening:archWallStartXOpening,startXSeed:archWallStartXSeed,startXReady:archWallStartXReady(),startXStamp:isolatedArchWallStartXField?.contentStamp()??null,startY:archWallStartYInput(),startYOwner:isolatedArchWallStartYField,startYSession:archWallStartYSession,startYFrame:isolatedArchWallStartYField?.frame,startYDocument:isolatedArchWallStartYField?.document,startYOpening:archWallStartYOpening,startYSeed:archWallStartYSeed,startYReady:archWallStartYReady(),startYStamp:isolatedArchWallStartYField?.contentStamp()??null,endX:archWallEndXInput(),endXOwner:isolatedArchWallEndXField,endXSession:archWallEndXSession,endXFrame:isolatedArchWallEndXField?.frame,endXDocument:isolatedArchWallEndXField?.document,endXOpening:archWallEndXOpening,endXSeed:archWallEndXSeed,endXReady:archWallEndXReady(),endXStamp:isolatedArchWallEndXField?.contentStamp()??null,endY:archWallEndYInput(),endYOwner:isolatedArchWallEndYField,endYSession:archWallEndYSession,endYFrame:isolatedArchWallEndYField?.frame,endYDocument:isolatedArchWallEndYField?.document,endYOpening:archWallEndYOpening,endYSeed:archWallEndYSeed,endYReady:archWallEndYReady(),endYStamp:isolatedArchWallEndYField?.contentStamp()??null,thickness:archWallThicknessInput(),thicknessOwner:isolatedArchWallThicknessField,thicknessSession:archWallThicknessSession,thicknessFrame:isolatedArchWallThicknessField?.frame,thicknessDocument:isolatedArchWallThicknessField?.document,thicknessOpening:archWallThicknessOpening,thicknessSeed:archWallThicknessSeed,thicknessReady:archWallThicknessReady(),thicknessStamp:isolatedArchWallThicknessField?.contentStamp()??null,nodeX:archNodeXInput(),nodeXOwner:isolatedArchNodeXField,nodeXSession:archNodeXSession,nodeXFrame:isolatedArchNodeXField?.frame,nodeXDocument:isolatedArchNodeXField?.document,nodeXOpening:archNodeXOpening,nodeXSeed:archNodeXSeed,nodeXReady:archNodeXReady(),nodeXStamp:isolatedArchNodeXField?.contentStamp()??null,nodeY:archNodeYInput(),nodeYOwner:isolatedArchNodeYField,nodeYSession:archNodeYSession,nodeYFrame:isolatedArchNodeYField?.frame,nodeYDocument:isolatedArchNodeYField?.document,nodeYOpening:archNodeYOpening,nodeYSeed:archNodeYSeed,nodeYReady:archNodeYReady(),nodeYStamp:isolatedArchNodeYField?.contentStamp()??null,station:archOpeningStationInput(),stationOwner:isolatedArchOpeningStationField,stationSession:archOpeningStationSession,stationFrame:isolatedArchOpeningStationField?.frame,stationDocument:isolatedArchOpeningStationField?.document,stationOpening:archOpeningStationOpening,stationSeed:archOpeningStationSeed,stationReady:archOpeningStationReady(),stationStamp:isolatedArchOpeningStationField?.contentStamp()??null,width:archOpeningWidthInput(),widthOwner:isolatedArchOpeningWidthField,widthSession:archOpeningWidthSession,widthFrame:isolatedArchOpeningWidthField?.frame,widthDocument:isolatedArchOpeningWidthField?.document,widthOpening:archOpeningWidthOpening,widthSeed:archOpeningWidthSeed,widthReady:archOpeningWidthReady(),widthStamp:isolatedArchOpeningWidthField?.contentStamp()??null,head:archOpeningHeadInput(),headOwner:isolatedArchOpeningHeadField,headSession:archOpeningHeadSession,headFrame:isolatedArchOpeningHeadField?.frame,headDocument:isolatedArchOpeningHeadField?.document,headOpening:archOpeningHeadOpening,headSeed:archOpeningHeadSeed,headReady:archOpeningHeadReady(),headStamp:isolatedArchOpeningHeadField?.contentStamp()??null,span:archSpanValueInput(),spanOwner:isolatedArchSpanValueField,spanSession:archSpanValueSession,spanFrame:isolatedArchSpanValueField?.frame,spanDocument:isolatedArchSpanValueField?.document,spanOpening:archSpanValueOpening,spanSeed:archSpanValueSeed,spanReady:archSpanValueReady(),spanStamp:isolatedArchSpanValueField?.contentStamp()??null,roomLabel:archRoomLabelInput(),roomLabelOwner:isolatedArchRoomLabelField,roomLabelSession:archRoomLabelSession,roomLabelFrame:isolatedArchRoomLabelField?.frame,roomLabelDocument:isolatedArchRoomLabelField?.document,roomLabelOpening:archRoomLabelOpening,roomLabelSeed:archRoomLabelSeed,roomLabelReady:archRoomLabelReady(),roomLabelStamp:isolatedArchRoomLabelField?.contentStamp()??null,ceiling:archRoomCeilingInput(),ceilingOwner:isolatedArchRoomCeilingField,ceilingSession:archRoomCeilingSession,ceilingFrame:isolatedArchRoomCeilingField?.frame,ceilingDocument:isolatedArchRoomCeilingField?.document,ceilingOpening:archRoomCeilingOpening,ceilingSeed:archRoomCeilingSeed,ceilingReady:archRoomCeilingReady(),ceilingStamp:isolatedArchRoomCeilingField?.contentStamp()??null,target:archRoomTargetInput(),targetOwner:isolatedArchRoomTargetField,targetSession:archRoomTargetSession,targetFrame:isolatedArchRoomTargetField?.frame,targetDocument:isolatedArchRoomTargetField?.document,targetOpening:archRoomTargetOpening,targetSeed:archRoomTargetSeed,targetReady:archRoomTargetReady(),targetStamp:isolatedArchRoomTargetField?.contentStamp()??null,roofMinX:archRoofMinXInput(),roofMinXOwner:isolatedArchRoofMinXField,roofMinXSession:archRoofMinXSession,roofMinXFrame:isolatedArchRoofMinXField?.frame,roofMinXDocument:isolatedArchRoofMinXField?.document,roofMinXOpening:archRoofMinXOpening,roofMinXSeed:archRoofMinXSeed,roofMinXReady:archRoofMinXReady(),roofMinXStamp:isolatedArchRoofMinXField?.contentStamp()??null,roofMinXQuantity:isolatedArchRoofMinXField?.metadataStamp()??null,roofConfirmation:archRoofMinXConfirmationStamp(),parentRevision:architectureParentRevision,tab:architectureTab,path:architectureBoundaryEntityId,peers:JSON.stringify([...$('architecture-dialog').querySelectorAll('input,select,textarea')].map(element=>[element.id,element.value,element.checked,element.disabled,element.readOnly,element.dataset?.exactValue,element.dataset?.originalDisplay,element.title])),settings:JSON.stringify(state().settings)};
+}
+function sameArchOpeningSillTextContext(before){if(!before)return true;const current=archOpeningSillTextContext({element:before.owner.element});return !!current&&Object.keys(before).every(key=>current[key]===before[key]);}
+function retainArchOpeningSill(){if(desktop?.adoptDocument)archOpeningSillSeed=Object.freeze({value:archOpeningSillValue(),owner:archOpeningSillSession??archOpeningSillSeed?.owner});}
+function hideArchOpeningSillMenu(){const menu=$('arch-opening-sill-menu');if(menu)menu.hidden=true;}
+function destroyArchOpeningSill(){archOpeningSillOpening=null;archOpeningSillSession=null;isolatedArchOpeningSillField?.destroy();isolatedArchOpeningSillField=null;hideArchOpeningSillMenu();}
+function updateArchOpeningSill(){
+  if(!desktop?.adoptDocument||!archOpeningSillSession&&!archOpeningSillSeed&&!isolatedArchOpeningSillField||!$('architecture-dialog')?.open)return;
+  if(archOpeningSillSession&&!archOpeningSillTargetMatches(archOpeningSillSession)){retainArchOpeningSill();destroyArchOpeningSill();$('arch-opening-sill-status').textContent='The drawing or host wall changed. Select the host wall again; your opening sill elevation draft is retained.';$('arch-opening-sill-retry').hidden=true;}
+  const field=isolatedArchOpeningSillField;if(field){const disabled=architectureTab!=='walls';if(field.element.disabled!==disabled)field.element.disabled=disabled;field.frame.tabIndex=disabled?-1:0;}
+  updateArchitectureWallActions();
+}
+let archOpeningSillMenuIndex=0;
+function selectArchOpeningSillMenu(index){const buttons=[...$('arch-opening-sill-menu').querySelectorAll('button')];archOpeningSillMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===archOpeningSillMenuIndex?'2px solid #aff0df':'');$('arch-opening-sill-menu-status').textContent=buttons[archOpeningSillMenuIndex].textContent;}
+function showArchOpeningSillMenu(){if(!isolatedArchOpeningSillField?.focused()||!archOpeningSillEditable())return;$('arch-opening-sill-menu').hidden=false;selectArchOpeningSillMenu(0);}
+function archOpeningSillMenuKey(event){if($('arch-opening-sill-menu').hidden)return false;if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectArchOpeningSillMenu(event.key==='Home'?0:event.key==='End'?4:archOpeningSillMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('arch-opening-sill-menu').querySelectorAll('button')[archOpeningSillMenuIndex].dataset.textAction;hideArchOpeningSillMenu();void editBoundFocusedText(action);return true;}if(event.key==='Escape'){event.preventDefault();hideArchOpeningSillMenu();return true;}if(event.key==='Tab')hideArchOpeningSillMenu();return false;}
+async function openArchOpeningSill(seed){
+  const dialog=$('architecture-dialog');if(!dialog.open)return;const session=captureArchOpeningSill(),opening=Object.freeze({});archOpeningSillSession=session;archOpeningSillOpening=opening;
+  if(!session.unique){archOpeningSillOpening=null;$('arch-opening-sill-status').textContent='Choose one available host wall.';$('arch-opening-sill-retry').hidden=true;updateArchitectureWallActions();return;}
+  $('arch-opening-sill-status').textContent='Opening opening sill elevation…';$('arch-opening-sill-retry').hidden=true;updateArchOpeningSill();
+  try{
+    const field=await createArchOpeningSillField({host:$('arch-opening-sill-host'),dialog,value:seed.value,onAction:action=>{hideArchOpeningSillMenu();void editBoundFocusedText(action);},onSubmit:()=>{},onCancel:closeArchitecture,onTab:backward=>{if(backward){const widthRetry=$('arch-opening-width-retry'),stationRetry=$('arch-opening-station-retry');(archOpeningWidthEditable()?archOpeningWidthInput():!widthRetry.hidden&&!widthRetry.disabled?widthRetry:archOpeningStationEditable()?archOpeningStationInput():!stationRetry.hidden&&!stationRetry.disabled?stationRetry:$('arch-opening-type')).focus();}else archOpeningHeadTabTarget().focus();},onContext:showArchOpeningSillMenu,onMenuKey:archOpeningSillMenuKey,onInput:()=>{}});
+    if(archOpeningSillOpening!==opening||archOpeningSillSeed!==seed||!archOpeningSillTargetMatches(session)||!dialog.open){field.destroy();return;}
+    isolatedArchOpeningSillField=Object.freeze({...field,session});archOpeningSillOpening=null;archOpeningSillSeed=null;$('arch-opening-sill-status').textContent='';updateArchOpeningSill();
+  }catch{if(archOpeningSillOpening===opening&&archOpeningSillSeed===seed&&archOpeningSillSession===session){archOpeningSillOpening=null;$('arch-opening-sill-status').textContent='Opening sill elevation unavailable. Your draft is retained.';$('arch-opening-sill-retry').hidden=false;updateArchOpeningSill();}}
+}
+function replaceArchOpeningSill(value){if(!desktop?.adoptDocument){$('arch-opening-sill').value=value;return;}destroyArchOpeningSill();archOpeningSillSeed=Object.freeze({value:String(value),owner:captureArchOpeningSill()});if($('architecture-dialog').open)void openArchOpeningSill(archOpeningSillSeed);}
+function retryArchOpeningSill(){if(!desktop?.adoptDocument||archOpeningSillOpening||isolatedArchOpeningSillField||!archOpeningSillSeed||!archOpeningSillTargetMatches(archOpeningSillSession)||!$('architecture-dialog').open||documentActionBusy||documentActionLease)return false;void openArchOpeningSill(archOpeningSillSeed);return true;}
+
+function reopenArchitectureOpeningSill(){
+  if(!desktop?.adoptDocument)return;
+  const seed=archOpeningSillSeed;
+  if(seed?.owner&&archOpeningSillSourceMatches(seed.owner))replaceArchOpeningSill(seed.value);
+  else {retainArchOpeningSill();destroyArchOpeningSill();$('arch-opening-sill-status').textContent='Select the host wall again to use the retained sill draft.';$('arch-opening-sill-retry').hidden=true;updateArchitectureWallActions();}
+}
+
+
+
+function archOpeningWidthInput(){return isolatedArchOpeningWidthField?.element||(!desktop?.adoptDocument?$('arch-opening-width'):null);}
+function archOpeningWidthValue(){return archOpeningWidthInput()?.value??archOpeningWidthSeed?.value??'0';}
+function captureArchOpeningWidth(){
+  const current=state(),source=current.architecture??null,id=$('arch-wall-id').value,walls=(source?.walls||[]).filter(wall=>wall.id===id),wall=id?walls[0]:null,starts=(source?.wallNodes||[]).filter(node=>node.id===wall?.startNodeId),ends=(source?.wallNodes||[]).filter(node=>node.id===wall?.endNodeId),start=starts[0],end=ends[0];
+  return Object.freeze({binding:bindingSnapshot(),bindingEpoch:documentBindingEpoch,revision:current.revision,source,sourceValue:JSON.stringify(source),sourceRevision:source?.revision,id,wall,wallValue:JSON.stringify(wall),start,end,startValue:JSON.stringify(start),endValue:JSON.stringify(end),unique:!!id&&walls.length===1&&starts.length===1&&ends.length===1,dialog:$('architecture-dialog'),settings:JSON.stringify(current.settings),custody:editor.getDXFCustodyStatus?.()?.mode==='preserved-only'});
+}
+function archOpeningWidthSourceMatches(session){
+  if(!session||!session.unique||!bindingSnapshotMatches(session.binding))return false;
+  const current=captureArchOpeningWidth();
+  return current.unique&&current.bindingEpoch===session.bindingEpoch&&current.dialog===session.dialog&&current.id===session.id&&current.revision===session.revision&&current.sourceRevision===session.sourceRevision&&current.sourceValue===session.sourceValue&&current.wallValue===session.wallValue&&current.startValue===session.startValue&&current.endValue===session.endValue&&current.settings===session.settings&&current.custody===session.custody&&(session.custody||current.source===session.source&&current.wall===session.wall&&current.start===session.start&&current.end===session.end);
+}
+function archOpeningWidthTargetMatches(session){return session===archOpeningWidthSession&&archOpeningWidthSourceMatches(session);}
+function archOpeningWidthReady(){return !desktop?.adoptDocument||!!isolatedArchOpeningWidthField&&isolatedArchOpeningWidthField.session===archOpeningWidthSession&&!archOpeningWidthOpening&&archOpeningWidthTargetMatches(archOpeningWidthSession)&&isolatedArchOpeningWidthField.live();}
+function archOpeningWidthEditable(){return archOpeningWidthReady()&&$('architecture-dialog').open&&architectureTab==='walls'&&!archOpeningWidthInput()?.disabled&&!archOpeningWidthInput()?.readOnly;}
+function requireArchOpeningWidth(){if(desktop?.adoptDocument&&(!archOpeningWidthEditable()||documentActionBusy||documentActionLease)){updateArchOpeningWidth();throw Error('Opening width is unavailable or changed. Finish the current operation, or reload the host wall. Your draft is retained.');}}
+function archOpeningWidthTextContext(field){
+  const owner=isolatedArchOpeningWidthField;if(!owner||field?.element!==owner.element)return null;
+  return {owner,session:archOpeningWidthSession,eligible:archOpeningWidthEditable(),peer:archWallBaseInput(),peerOwner:isolatedArchWallBaseField,peerSession:archWallBaseSession,peerFrame:isolatedArchWallBaseField?.frame,peerDocument:isolatedArchWallBaseField?.document,peerOpening:archWallBaseOpening,peerSeed:archWallBaseSeed,peerReady:archWallBaseReady(),peerStamp:isolatedArchWallBaseField?.contentStamp()??null,bearing:archWallBearingInput(),bearingOwner:isolatedArchWallBearingField,bearingSession:archWallBearingSession,bearingFrame:isolatedArchWallBearingField?.frame,bearingDocument:isolatedArchWallBearingField?.document,bearingOpening:archWallBearingOpening,bearingSeed:archWallBearingSeed,bearingReady:archWallBearingReady(),bearingStamp:isolatedArchWallBearingField?.contentStamp()??null,startX:archWallStartXInput(),startXOwner:isolatedArchWallStartXField,startXSession:archWallStartXSession,startXFrame:isolatedArchWallStartXField?.frame,startXDocument:isolatedArchWallStartXField?.document,startXOpening:archWallStartXOpening,startXSeed:archWallStartXSeed,startXReady:archWallStartXReady(),startXStamp:isolatedArchWallStartXField?.contentStamp()??null,startY:archWallStartYInput(),startYOwner:isolatedArchWallStartYField,startYSession:archWallStartYSession,startYFrame:isolatedArchWallStartYField?.frame,startYDocument:isolatedArchWallStartYField?.document,startYOpening:archWallStartYOpening,startYSeed:archWallStartYSeed,startYReady:archWallStartYReady(),startYStamp:isolatedArchWallStartYField?.contentStamp()??null,endX:archWallEndXInput(),endXOwner:isolatedArchWallEndXField,endXSession:archWallEndXSession,endXFrame:isolatedArchWallEndXField?.frame,endXDocument:isolatedArchWallEndXField?.document,endXOpening:archWallEndXOpening,endXSeed:archWallEndXSeed,endXReady:archWallEndXReady(),endXStamp:isolatedArchWallEndXField?.contentStamp()??null,endY:archWallEndYInput(),endYOwner:isolatedArchWallEndYField,endYSession:archWallEndYSession,endYFrame:isolatedArchWallEndYField?.frame,endYDocument:isolatedArchWallEndYField?.document,endYOpening:archWallEndYOpening,endYSeed:archWallEndYSeed,endYReady:archWallEndYReady(),endYStamp:isolatedArchWallEndYField?.contentStamp()??null,thickness:archWallThicknessInput(),thicknessOwner:isolatedArchWallThicknessField,thicknessSession:archWallThicknessSession,thicknessFrame:isolatedArchWallThicknessField?.frame,thicknessDocument:isolatedArchWallThicknessField?.document,thicknessOpening:archWallThicknessOpening,thicknessSeed:archWallThicknessSeed,thicknessReady:archWallThicknessReady(),thicknessStamp:isolatedArchWallThicknessField?.contentStamp()??null,nodeX:archNodeXInput(),nodeXOwner:isolatedArchNodeXField,nodeXSession:archNodeXSession,nodeXFrame:isolatedArchNodeXField?.frame,nodeXDocument:isolatedArchNodeXField?.document,nodeXOpening:archNodeXOpening,nodeXSeed:archNodeXSeed,nodeXReady:archNodeXReady(),nodeXStamp:isolatedArchNodeXField?.contentStamp()??null,nodeY:archNodeYInput(),nodeYOwner:isolatedArchNodeYField,nodeYSession:archNodeYSession,nodeYFrame:isolatedArchNodeYField?.frame,nodeYDocument:isolatedArchNodeYField?.document,nodeYOpening:archNodeYOpening,nodeYSeed:archNodeYSeed,nodeYReady:archNodeYReady(),nodeYStamp:isolatedArchNodeYField?.contentStamp()??null,station:archOpeningStationInput(),stationOwner:isolatedArchOpeningStationField,stationSession:archOpeningStationSession,stationFrame:isolatedArchOpeningStationField?.frame,stationDocument:isolatedArchOpeningStationField?.document,stationOpening:archOpeningStationOpening,stationSeed:archOpeningStationSeed,stationReady:archOpeningStationReady(),stationStamp:isolatedArchOpeningStationField?.contentStamp()??null,sill:archOpeningSillInput(),sillOwner:isolatedArchOpeningSillField,sillSession:archOpeningSillSession,sillFrame:isolatedArchOpeningSillField?.frame,sillDocument:isolatedArchOpeningSillField?.document,sillOpening:archOpeningSillOpening,sillSeed:archOpeningSillSeed,sillReady:archOpeningSillReady(),sillStamp:isolatedArchOpeningSillField?.contentStamp()??null,head:archOpeningHeadInput(),headOwner:isolatedArchOpeningHeadField,headSession:archOpeningHeadSession,headFrame:isolatedArchOpeningHeadField?.frame,headDocument:isolatedArchOpeningHeadField?.document,headOpening:archOpeningHeadOpening,headSeed:archOpeningHeadSeed,headReady:archOpeningHeadReady(),headStamp:isolatedArchOpeningHeadField?.contentStamp()??null,span:archSpanValueInput(),spanOwner:isolatedArchSpanValueField,spanSession:archSpanValueSession,spanFrame:isolatedArchSpanValueField?.frame,spanDocument:isolatedArchSpanValueField?.document,spanOpening:archSpanValueOpening,spanSeed:archSpanValueSeed,spanReady:archSpanValueReady(),spanStamp:isolatedArchSpanValueField?.contentStamp()??null,roomLabel:archRoomLabelInput(),roomLabelOwner:isolatedArchRoomLabelField,roomLabelSession:archRoomLabelSession,roomLabelFrame:isolatedArchRoomLabelField?.frame,roomLabelDocument:isolatedArchRoomLabelField?.document,roomLabelOpening:archRoomLabelOpening,roomLabelSeed:archRoomLabelSeed,roomLabelReady:archRoomLabelReady(),roomLabelStamp:isolatedArchRoomLabelField?.contentStamp()??null,ceiling:archRoomCeilingInput(),ceilingOwner:isolatedArchRoomCeilingField,ceilingSession:archRoomCeilingSession,ceilingFrame:isolatedArchRoomCeilingField?.frame,ceilingDocument:isolatedArchRoomCeilingField?.document,ceilingOpening:archRoomCeilingOpening,ceilingSeed:archRoomCeilingSeed,ceilingReady:archRoomCeilingReady(),ceilingStamp:isolatedArchRoomCeilingField?.contentStamp()??null,target:archRoomTargetInput(),targetOwner:isolatedArchRoomTargetField,targetSession:archRoomTargetSession,targetFrame:isolatedArchRoomTargetField?.frame,targetDocument:isolatedArchRoomTargetField?.document,targetOpening:archRoomTargetOpening,targetSeed:archRoomTargetSeed,targetReady:archRoomTargetReady(),targetStamp:isolatedArchRoomTargetField?.contentStamp()??null,roofMinX:archRoofMinXInput(),roofMinXOwner:isolatedArchRoofMinXField,roofMinXSession:archRoofMinXSession,roofMinXFrame:isolatedArchRoofMinXField?.frame,roofMinXDocument:isolatedArchRoofMinXField?.document,roofMinXOpening:archRoofMinXOpening,roofMinXSeed:archRoofMinXSeed,roofMinXReady:archRoofMinXReady(),roofMinXStamp:isolatedArchRoofMinXField?.contentStamp()??null,roofMinXQuantity:isolatedArchRoofMinXField?.metadataStamp()??null,roofConfirmation:archRoofMinXConfirmationStamp(),parentRevision:architectureParentRevision,tab:architectureTab,path:architectureBoundaryEntityId,peers:JSON.stringify([...$('architecture-dialog').querySelectorAll('input,select,textarea')].map(element=>[element.id,element.value,element.checked,element.disabled,element.readOnly,element.dataset?.exactValue,element.dataset?.originalDisplay,element.title])),settings:JSON.stringify(state().settings)};
+}
+function sameArchOpeningWidthTextContext(before){if(!before)return true;const current=archOpeningWidthTextContext({element:before.owner.element});return !!current&&Object.keys(before).every(key=>current[key]===before[key]);}
+function retainArchOpeningWidth(){if(desktop?.adoptDocument)archOpeningWidthSeed=Object.freeze({value:archOpeningWidthValue(),owner:archOpeningWidthSession??archOpeningWidthSeed?.owner});}
+function hideArchOpeningWidthMenu(){const menu=$('arch-opening-width-menu');if(menu)menu.hidden=true;}
+function destroyArchOpeningWidth(){archOpeningWidthOpening=null;archOpeningWidthSession=null;isolatedArchOpeningWidthField?.destroy();isolatedArchOpeningWidthField=null;hideArchOpeningWidthMenu();}
+function updateArchOpeningWidth(){
+  if(!desktop?.adoptDocument||!archOpeningWidthSession&&!archOpeningWidthSeed&&!isolatedArchOpeningWidthField||!$('architecture-dialog')?.open)return;
+  if(archOpeningWidthSession&&!archOpeningWidthTargetMatches(archOpeningWidthSession)){retainArchOpeningWidth();destroyArchOpeningWidth();$('arch-opening-width-status').textContent='The drawing or host wall changed. Select the host wall again; your opening width draft is retained.';$('arch-opening-width-retry').hidden=true;}
+  const field=isolatedArchOpeningWidthField;if(field){const disabled=architectureTab!=='walls';if(field.element.disabled!==disabled)field.element.disabled=disabled;field.frame.tabIndex=disabled?-1:0;}
+  updateArchitectureWallActions();
+}
+let archOpeningWidthMenuIndex=0;
+function selectArchOpeningWidthMenu(index){const buttons=[...$('arch-opening-width-menu').querySelectorAll('button')];archOpeningWidthMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===archOpeningWidthMenuIndex?'2px solid #aff0df':'');$('arch-opening-width-menu-status').textContent=buttons[archOpeningWidthMenuIndex].textContent;}
+function showArchOpeningWidthMenu(){if(!isolatedArchOpeningWidthField?.focused()||!archOpeningWidthEditable())return;$('arch-opening-width-menu').hidden=false;selectArchOpeningWidthMenu(0);}
+function archOpeningWidthMenuKey(event){if($('arch-opening-width-menu').hidden)return false;if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectArchOpeningWidthMenu(event.key==='Home'?0:event.key==='End'?4:archOpeningWidthMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('arch-opening-width-menu').querySelectorAll('button')[archOpeningWidthMenuIndex].dataset.textAction;hideArchOpeningWidthMenu();void editBoundFocusedText(action);return true;}if(event.key==='Escape'){event.preventDefault();hideArchOpeningWidthMenu();return true;}if(event.key==='Tab')hideArchOpeningWidthMenu();return false;}
+async function openArchOpeningWidth(seed){
+  const dialog=$('architecture-dialog');if(!dialog.open)return;const session=captureArchOpeningWidth(),opening=Object.freeze({});archOpeningWidthSession=session;archOpeningWidthOpening=opening;
+  if(!session.unique){archOpeningWidthOpening=null;$('arch-opening-width-status').textContent='Choose one available host wall.';$('arch-opening-width-retry').hidden=true;updateArchitectureWallActions();return;}
+  $('arch-opening-width-status').textContent='Opening opening width…';$('arch-opening-width-retry').hidden=true;updateArchOpeningWidth();
+  try{
+    const field=await createArchOpeningWidthField({host:$('arch-opening-width-host'),dialog,value:seed.value,onAction:action=>{hideArchOpeningWidthMenu();void editBoundFocusedText(action);},onSubmit:()=>{},onCancel:closeArchitecture,onTab:backward=>{if(backward){const retry=$('arch-opening-station-retry');(archOpeningStationEditable()?archOpeningStationInput():!retry.hidden&&!retry.disabled?retry:$('arch-opening-type')).focus();}else{const retry=$('arch-opening-sill-retry');(archOpeningSillEditable()?archOpeningSillInput():!retry.hidden&&!retry.disabled?retry:archOpeningHeadTabTarget()).focus();}},onContext:showArchOpeningWidthMenu,onMenuKey:archOpeningWidthMenuKey,onInput:()=>{}});
+    if(archOpeningWidthOpening!==opening||archOpeningWidthSeed!==seed||!archOpeningWidthTargetMatches(session)||!dialog.open){field.destroy();return;}
+    isolatedArchOpeningWidthField=Object.freeze({...field,session});archOpeningWidthOpening=null;archOpeningWidthSeed=null;$('arch-opening-width-status').textContent='';updateArchOpeningWidth();
+  }catch{if(archOpeningWidthOpening===opening&&archOpeningWidthSeed===seed&&archOpeningWidthSession===session){archOpeningWidthOpening=null;$('arch-opening-width-status').textContent='Opening width unavailable. Your draft is retained.';$('arch-opening-width-retry').hidden=false;updateArchOpeningWidth();}}
+}
+function replaceArchOpeningWidth(value){if(!desktop?.adoptDocument){$('arch-opening-width').value=value;return;}destroyArchOpeningWidth();archOpeningWidthSeed=Object.freeze({value:String(value),owner:captureArchOpeningWidth()});if($('architecture-dialog').open)void openArchOpeningWidth(archOpeningWidthSeed);}
+function retryArchOpeningWidth(){if(!desktop?.adoptDocument||archOpeningWidthOpening||isolatedArchOpeningWidthField||!archOpeningWidthSeed||!archOpeningWidthTargetMatches(archOpeningWidthSession)||!$('architecture-dialog').open||documentActionBusy||documentActionLease)return false;void openArchOpeningWidth(archOpeningWidthSeed);return true;}
+
+function reopenArchitectureOpeningWidth(){
+  if(!desktop?.adoptDocument)return;
+  const seed=archOpeningWidthSeed;
+  if(seed?.owner&&archOpeningWidthSourceMatches(seed.owner))replaceArchOpeningWidth(seed.value);
+  else {retainArchOpeningWidth();destroyArchOpeningWidth();$('arch-opening-width-status').textContent='Select the host wall again to use the retained width draft.';$('arch-opening-width-retry').hidden=true;updateArchitectureWallActions();}
+}
+
+
+function archOpeningStationInput(){return isolatedArchOpeningStationField?.element||(!desktop?.adoptDocument?$('arch-opening-station'):null);}
+function archOpeningStationValue(){return archOpeningStationInput()?.value??archOpeningStationSeed?.value??'0';}
+function captureArchOpeningStation(){
+  const current=state(),source=current.architecture??null,id=$('arch-wall-id').value,walls=(source?.walls||[]).filter(wall=>wall.id===id),wall=id?walls[0]:null,starts=(source?.wallNodes||[]).filter(node=>node.id===wall?.startNodeId),ends=(source?.wallNodes||[]).filter(node=>node.id===wall?.endNodeId),start=starts[0],end=ends[0];
+  return Object.freeze({binding:bindingSnapshot(),bindingEpoch:documentBindingEpoch,revision:current.revision,source,sourceValue:JSON.stringify(source),sourceRevision:source?.revision,id,wall,wallValue:JSON.stringify(wall),start,end,startValue:JSON.stringify(start),endValue:JSON.stringify(end),unique:!!id&&walls.length===1&&starts.length===1&&ends.length===1,dialog:$('architecture-dialog'),settings:JSON.stringify(current.settings),custody:editor.getDXFCustodyStatus?.()?.mode==='preserved-only'});
+}
+function archOpeningStationSourceMatches(session){
+  if(!session||!session.unique||!bindingSnapshotMatches(session.binding))return false;
+  const current=captureArchOpeningStation();
+  return current.unique&&current.bindingEpoch===session.bindingEpoch&&current.dialog===session.dialog&&current.id===session.id&&current.revision===session.revision&&current.sourceRevision===session.sourceRevision&&current.sourceValue===session.sourceValue&&current.wallValue===session.wallValue&&current.startValue===session.startValue&&current.endValue===session.endValue&&current.settings===session.settings&&current.custody===session.custody&&(session.custody||current.source===session.source&&current.wall===session.wall&&current.start===session.start&&current.end===session.end);
+}
+function archOpeningStationTargetMatches(session){return session===archOpeningStationSession&&archOpeningStationSourceMatches(session);}
+function archOpeningStationReady(){return !desktop?.adoptDocument||!!isolatedArchOpeningStationField&&isolatedArchOpeningStationField.session===archOpeningStationSession&&!archOpeningStationOpening&&archOpeningStationTargetMatches(archOpeningStationSession)&&isolatedArchOpeningStationField.live();}
+function archOpeningStationEditable(){return archOpeningStationReady()&&$('architecture-dialog').open&&architectureTab==='walls'&&!archOpeningStationInput()?.disabled&&!archOpeningStationInput()?.readOnly;}
+function requireArchOpeningStation(){if(desktop?.adoptDocument&&(!archOpeningStationEditable()||documentActionBusy||documentActionLease)){updateArchOpeningStation();throw Error('Opening station is unavailable or changed. Finish the current operation, or reload the host wall. Your draft is retained.');}}
+function archOpeningStationTextContext(field){
+  const owner=isolatedArchOpeningStationField;if(!owner||field?.element!==owner.element)return null;
+  return {owner,session:archOpeningStationSession,eligible:archOpeningStationEditable(),peer:archWallBaseInput(),peerOwner:isolatedArchWallBaseField,peerSession:archWallBaseSession,peerFrame:isolatedArchWallBaseField?.frame,peerDocument:isolatedArchWallBaseField?.document,peerOpening:archWallBaseOpening,peerSeed:archWallBaseSeed,peerReady:archWallBaseReady(),peerStamp:isolatedArchWallBaseField?.contentStamp()??null,bearing:archWallBearingInput(),bearingOwner:isolatedArchWallBearingField,bearingSession:archWallBearingSession,bearingFrame:isolatedArchWallBearingField?.frame,bearingDocument:isolatedArchWallBearingField?.document,bearingOpening:archWallBearingOpening,bearingSeed:archWallBearingSeed,bearingReady:archWallBearingReady(),bearingStamp:isolatedArchWallBearingField?.contentStamp()??null,startX:archWallStartXInput(),startXOwner:isolatedArchWallStartXField,startXSession:archWallStartXSession,startXFrame:isolatedArchWallStartXField?.frame,startXDocument:isolatedArchWallStartXField?.document,startXOpening:archWallStartXOpening,startXSeed:archWallStartXSeed,startXReady:archWallStartXReady(),startXStamp:isolatedArchWallStartXField?.contentStamp()??null,startY:archWallStartYInput(),startYOwner:isolatedArchWallStartYField,startYSession:archWallStartYSession,startYFrame:isolatedArchWallStartYField?.frame,startYDocument:isolatedArchWallStartYField?.document,startYOpening:archWallStartYOpening,startYSeed:archWallStartYSeed,startYReady:archWallStartYReady(),startYStamp:isolatedArchWallStartYField?.contentStamp()??null,endX:archWallEndXInput(),endXOwner:isolatedArchWallEndXField,endXSession:archWallEndXSession,endXFrame:isolatedArchWallEndXField?.frame,endXDocument:isolatedArchWallEndXField?.document,endXOpening:archWallEndXOpening,endXSeed:archWallEndXSeed,endXReady:archWallEndXReady(),endXStamp:isolatedArchWallEndXField?.contentStamp()??null,endY:archWallEndYInput(),endYOwner:isolatedArchWallEndYField,endYSession:archWallEndYSession,endYFrame:isolatedArchWallEndYField?.frame,endYDocument:isolatedArchWallEndYField?.document,endYOpening:archWallEndYOpening,endYSeed:archWallEndYSeed,endYReady:archWallEndYReady(),endYStamp:isolatedArchWallEndYField?.contentStamp()??null,thickness:archWallThicknessInput(),thicknessOwner:isolatedArchWallThicknessField,thicknessSession:archWallThicknessSession,thicknessFrame:isolatedArchWallThicknessField?.frame,thicknessDocument:isolatedArchWallThicknessField?.document,thicknessOpening:archWallThicknessOpening,thicknessSeed:archWallThicknessSeed,thicknessReady:archWallThicknessReady(),thicknessStamp:isolatedArchWallThicknessField?.contentStamp()??null,nodeX:archNodeXInput(),nodeXOwner:isolatedArchNodeXField,nodeXSession:archNodeXSession,nodeXFrame:isolatedArchNodeXField?.frame,nodeXDocument:isolatedArchNodeXField?.document,nodeXOpening:archNodeXOpening,nodeXSeed:archNodeXSeed,nodeXReady:archNodeXReady(),nodeXStamp:isolatedArchNodeXField?.contentStamp()??null,nodeY:archNodeYInput(),nodeYOwner:isolatedArchNodeYField,nodeYSession:archNodeYSession,nodeYFrame:isolatedArchNodeYField?.frame,nodeYDocument:isolatedArchNodeYField?.document,nodeYOpening:archNodeYOpening,nodeYSeed:archNodeYSeed,nodeYReady:archNodeYReady(),nodeYStamp:isolatedArchNodeYField?.contentStamp()??null,width:archOpeningWidthInput(),widthOwner:isolatedArchOpeningWidthField,widthSession:archOpeningWidthSession,widthFrame:isolatedArchOpeningWidthField?.frame,widthDocument:isolatedArchOpeningWidthField?.document,widthOpening:archOpeningWidthOpening,widthSeed:archOpeningWidthSeed,widthReady:archOpeningWidthReady(),widthStamp:isolatedArchOpeningWidthField?.contentStamp()??null,sill:archOpeningSillInput(),sillOwner:isolatedArchOpeningSillField,sillSession:archOpeningSillSession,sillFrame:isolatedArchOpeningSillField?.frame,sillDocument:isolatedArchOpeningSillField?.document,sillOpening:archOpeningSillOpening,sillSeed:archOpeningSillSeed,sillReady:archOpeningSillReady(),sillStamp:isolatedArchOpeningSillField?.contentStamp()??null,head:archOpeningHeadInput(),headOwner:isolatedArchOpeningHeadField,headSession:archOpeningHeadSession,headFrame:isolatedArchOpeningHeadField?.frame,headDocument:isolatedArchOpeningHeadField?.document,headOpening:archOpeningHeadOpening,headSeed:archOpeningHeadSeed,headReady:archOpeningHeadReady(),headStamp:isolatedArchOpeningHeadField?.contentStamp()??null,span:archSpanValueInput(),spanOwner:isolatedArchSpanValueField,spanSession:archSpanValueSession,spanFrame:isolatedArchSpanValueField?.frame,spanDocument:isolatedArchSpanValueField?.document,spanOpening:archSpanValueOpening,spanSeed:archSpanValueSeed,spanReady:archSpanValueReady(),spanStamp:isolatedArchSpanValueField?.contentStamp()??null,roomLabel:archRoomLabelInput(),roomLabelOwner:isolatedArchRoomLabelField,roomLabelSession:archRoomLabelSession,roomLabelFrame:isolatedArchRoomLabelField?.frame,roomLabelDocument:isolatedArchRoomLabelField?.document,roomLabelOpening:archRoomLabelOpening,roomLabelSeed:archRoomLabelSeed,roomLabelReady:archRoomLabelReady(),roomLabelStamp:isolatedArchRoomLabelField?.contentStamp()??null,ceiling:archRoomCeilingInput(),ceilingOwner:isolatedArchRoomCeilingField,ceilingSession:archRoomCeilingSession,ceilingFrame:isolatedArchRoomCeilingField?.frame,ceilingDocument:isolatedArchRoomCeilingField?.document,ceilingOpening:archRoomCeilingOpening,ceilingSeed:archRoomCeilingSeed,ceilingReady:archRoomCeilingReady(),ceilingStamp:isolatedArchRoomCeilingField?.contentStamp()??null,target:archRoomTargetInput(),targetOwner:isolatedArchRoomTargetField,targetSession:archRoomTargetSession,targetFrame:isolatedArchRoomTargetField?.frame,targetDocument:isolatedArchRoomTargetField?.document,targetOpening:archRoomTargetOpening,targetSeed:archRoomTargetSeed,targetReady:archRoomTargetReady(),targetStamp:isolatedArchRoomTargetField?.contentStamp()??null,roofMinX:archRoofMinXInput(),roofMinXOwner:isolatedArchRoofMinXField,roofMinXSession:archRoofMinXSession,roofMinXFrame:isolatedArchRoofMinXField?.frame,roofMinXDocument:isolatedArchRoofMinXField?.document,roofMinXOpening:archRoofMinXOpening,roofMinXSeed:archRoofMinXSeed,roofMinXReady:archRoofMinXReady(),roofMinXStamp:isolatedArchRoofMinXField?.contentStamp()??null,roofMinXQuantity:isolatedArchRoofMinXField?.metadataStamp()??null,roofConfirmation:archRoofMinXConfirmationStamp(),parentRevision:architectureParentRevision,tab:architectureTab,path:architectureBoundaryEntityId,peers:JSON.stringify([...$('architecture-dialog').querySelectorAll('input,select,textarea')].map(element=>[element.id,element.value,element.checked,element.disabled,element.readOnly,element.dataset?.exactValue,element.dataset?.originalDisplay,element.title])),settings:JSON.stringify(state().settings)};
+}
+function sameArchOpeningStationTextContext(before){if(!before)return true;const current=archOpeningStationTextContext({element:before.owner.element});return !!current&&Object.keys(before).every(key=>current[key]===before[key]);}
+function retainArchOpeningStation(){if(desktop?.adoptDocument)archOpeningStationSeed=Object.freeze({value:archOpeningStationValue(),owner:archOpeningStationSession??archOpeningStationSeed?.owner});}
+function hideArchOpeningStationMenu(){const menu=$('arch-opening-station-menu');if(menu)menu.hidden=true;}
+function destroyArchOpeningStation(){archOpeningStationOpening=null;archOpeningStationSession=null;isolatedArchOpeningStationField?.destroy();isolatedArchOpeningStationField=null;hideArchOpeningStationMenu();}
+function updateArchOpeningStation(){
+  if(!desktop?.adoptDocument||!archOpeningStationSession&&!archOpeningStationSeed&&!isolatedArchOpeningStationField||!$('architecture-dialog')?.open)return;
+  if(archOpeningStationSession&&!archOpeningStationTargetMatches(archOpeningStationSession)){retainArchOpeningStation();destroyArchOpeningStation();$('arch-opening-station-status').textContent='The drawing or host wall changed. Select the host wall again; your opening station draft is retained.';$('arch-opening-station-retry').hidden=true;}
+  const field=isolatedArchOpeningStationField;if(field){const disabled=architectureTab!=='walls';if(field.element.disabled!==disabled)field.element.disabled=disabled;field.frame.tabIndex=disabled?-1:0;}
+  updateArchitectureWallActions();
+}
+let archOpeningStationMenuIndex=0;
+function selectArchOpeningStationMenu(index){const buttons=[...$('arch-opening-station-menu').querySelectorAll('button')];archOpeningStationMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===archOpeningStationMenuIndex?'2px solid #aff0df':'');$('arch-opening-station-menu-status').textContent=buttons[archOpeningStationMenuIndex].textContent;}
+function showArchOpeningStationMenu(){if(!isolatedArchOpeningStationField?.focused()||!archOpeningStationEditable())return;$('arch-opening-station-menu').hidden=false;selectArchOpeningStationMenu(0);}
+function archOpeningStationMenuKey(event){if($('arch-opening-station-menu').hidden)return false;if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectArchOpeningStationMenu(event.key==='Home'?0:event.key==='End'?4:archOpeningStationMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('arch-opening-station-menu').querySelectorAll('button')[archOpeningStationMenuIndex].dataset.textAction;hideArchOpeningStationMenu();void editBoundFocusedText(action);return true;}if(event.key==='Escape'){event.preventDefault();hideArchOpeningStationMenu();return true;}if(event.key==='Tab')hideArchOpeningStationMenu();return false;}
+async function openArchOpeningStation(seed){
+  const dialog=$('architecture-dialog');if(!dialog.open)return;const session=captureArchOpeningStation(),opening=Object.freeze({});archOpeningStationSession=session;archOpeningStationOpening=opening;
+  if(!session.unique){archOpeningStationOpening=null;$('arch-opening-station-status').textContent='Choose one available host wall.';$('arch-opening-station-retry').hidden=true;updateArchitectureWallActions();return;}
+  $('arch-opening-station-status').textContent='Opening opening station…';$('arch-opening-station-retry').hidden=true;updateArchOpeningStation();
+  try{
+    const field=await createArchOpeningStationField({host:$('arch-opening-station-host'),dialog,value:seed.value,onAction:action=>{hideArchOpeningStationMenu();void editBoundFocusedText(action);},onSubmit:()=>{},onCancel:closeArchitecture,onTab:backward=>{if(backward)$('arch-opening-type').focus();else{const retry=$('arch-opening-width-retry'),sillRetry=$('arch-opening-sill-retry');(archOpeningWidthEditable()?archOpeningWidthInput():!retry.hidden&&!retry.disabled?retry:archOpeningSillEditable()?archOpeningSillInput():!sillRetry.hidden&&!sillRetry.disabled?sillRetry:archOpeningHeadTabTarget()).focus();}},onContext:showArchOpeningStationMenu,onMenuKey:archOpeningStationMenuKey,onInput:()=>{}});
+    if(archOpeningStationOpening!==opening||archOpeningStationSeed!==seed||!archOpeningStationTargetMatches(session)||!dialog.open){field.destroy();return;}
+    isolatedArchOpeningStationField=Object.freeze({...field,session});archOpeningStationOpening=null;archOpeningStationSeed=null;$('arch-opening-station-status').textContent='';updateArchOpeningStation();
+  }catch{if(archOpeningStationOpening===opening&&archOpeningStationSeed===seed&&archOpeningStationSession===session){archOpeningStationOpening=null;$('arch-opening-station-status').textContent='Opening station unavailable. Your draft is retained.';$('arch-opening-station-retry').hidden=false;updateArchOpeningStation();}}
+}
+function replaceArchOpeningStation(value){if(!desktop?.adoptDocument){$('arch-opening-station').value=value;return;}destroyArchOpeningStation();archOpeningStationSeed=Object.freeze({value:String(value),owner:captureArchOpeningStation()});if($('architecture-dialog').open)void openArchOpeningStation(archOpeningStationSeed);}
+function retryArchOpeningStation(){if(!desktop?.adoptDocument||archOpeningStationOpening||isolatedArchOpeningStationField||!archOpeningStationSeed||!archOpeningStationTargetMatches(archOpeningStationSession)||!$('architecture-dialog').open||documentActionBusy||documentActionLease)return false;void openArchOpeningStation(archOpeningStationSeed);return true;}
+
+function reopenArchitectureOpeningStation(){
+  if(!desktop?.adoptDocument)return;
+  const seed=archOpeningStationSeed;
+  if(seed?.owner&&archOpeningStationSourceMatches(seed.owner))replaceArchOpeningStation(seed.value);
+  else {retainArchOpeningStation();destroyArchOpeningStation();$('arch-opening-station-status').textContent='Select the host wall again to use the retained station draft.';$('arch-opening-station-retry').hidden=true;updateArchitectureWallActions();}
+}
+
+function archNodeYInput(){return isolatedArchNodeYField?.element||(!desktop?.adoptDocument?$('arch-node-y'):null);}
+function archNodeYValue(){return archNodeYInput()?.value??archNodeYSeed?.value??'0';}
+function captureArchNodeY(){
+  const current=state(),source=current.architecture??null,id=$('arch-node-id').value,nodes=(source?.wallNodes||[]).filter(node=>node.id===id),node=id?nodes[0]:null;
+  return Object.freeze({binding:bindingSnapshot(),revision:current.revision,source,sourceValue:JSON.stringify(source),sourceRevision:source?.revision,id,node,nodeValue:JSON.stringify(node),unique:!!id&&nodes.length===1,dialog:$('architecture-dialog'),settings:JSON.stringify(current.settings),custody:editor.getDXFCustodyStatus?.()?.mode==='preserved-only'});
+}
+function archNodeYSourceMatches(session){
+  if(!session||!session.unique||session.dialog!==$('architecture-dialog')||!bindingSnapshotMatches(session.binding))return false;
+  const current=state(),source=current.architecture??null,id=$('arch-node-id').value,nodes=(source?.wallNodes||[]).filter(node=>node.id===id),node=id?nodes[0]:null;
+  return id===session.id&&!!id&&nodes.length===1&&current.revision===session.revision&&source?.revision===session.sourceRevision&&JSON.stringify(source)===session.sourceValue&&JSON.stringify(node)===session.nodeValue&&JSON.stringify(current.settings)===session.settings&&(editor.getDXFCustodyStatus?.()?.mode==='preserved-only')===session.custody&&(session.custody||source===session.source&&node===session.node);
+}
+function archNodeYTargetMatches(session){return session===archNodeYSession&&archNodeYSourceMatches(session);}
+function archNodeYReady(){return !desktop?.adoptDocument||!!isolatedArchNodeYField&&isolatedArchNodeYField.session===archNodeYSession&&!archNodeYOpening&&archNodeYTargetMatches(archNodeYSession)&&isolatedArchNodeYField.live();}
+function archNodeYEditable(){return archNodeYReady()&&$('architecture-dialog').open&&architectureTab==='walls'&&!archNodeYInput()?.disabled&&!archNodeYInput()?.readOnly;}
+function requireArchNodeY(){if(desktop?.adoptDocument&&(!archNodeYEditable()||documentActionBusy||documentActionLease)){updateArchNodeY();throw Error('Junction Y is unavailable or changed. Finish the current operation, or reload the junction. Your draft is retained.');}}
+function archNodeYTextContext(field){
+  const owner=isolatedArchNodeYField;if(!owner||field?.element!==owner.element)return null;
+  return {owner,session:archNodeYSession,eligible:archNodeYEditable(),peer:archWallBaseInput(),peerOwner:isolatedArchWallBaseField,peerSession:archWallBaseSession,peerFrame:isolatedArchWallBaseField?.frame,peerDocument:isolatedArchWallBaseField?.document,peerOpening:archWallBaseOpening,peerSeed:archWallBaseSeed,peerReady:archWallBaseReady(),peerStamp:isolatedArchWallBaseField?.contentStamp()??null,bearing:archWallBearingInput(),bearingOwner:isolatedArchWallBearingField,bearingSession:archWallBearingSession,bearingFrame:isolatedArchWallBearingField?.frame,bearingDocument:isolatedArchWallBearingField?.document,bearingOpening:archWallBearingOpening,bearingSeed:archWallBearingSeed,bearingReady:archWallBearingReady(),bearingStamp:isolatedArchWallBearingField?.contentStamp()??null,startX:archWallStartXInput(),startXOwner:isolatedArchWallStartXField,startXSession:archWallStartXSession,startXFrame:isolatedArchWallStartXField?.frame,startXDocument:isolatedArchWallStartXField?.document,startXOpening:archWallStartXOpening,startXSeed:archWallStartXSeed,startXReady:archWallStartXReady(),startXStamp:isolatedArchWallStartXField?.contentStamp()??null,startY:archWallStartYInput(),startYOwner:isolatedArchWallStartYField,startYSession:archWallStartYSession,startYFrame:isolatedArchWallStartYField?.frame,startYDocument:isolatedArchWallStartYField?.document,startYOpening:archWallStartYOpening,startYSeed:archWallStartYSeed,startYReady:archWallStartYReady(),startYStamp:isolatedArchWallStartYField?.contentStamp()??null,endX:archWallEndXInput(),endXOwner:isolatedArchWallEndXField,endXSession:archWallEndXSession,endXFrame:isolatedArchWallEndXField?.frame,endXDocument:isolatedArchWallEndXField?.document,endXOpening:archWallEndXOpening,endXSeed:archWallEndXSeed,endXReady:archWallEndXReady(),endXStamp:isolatedArchWallEndXField?.contentStamp()??null,endY:archWallEndYInput(),endYOwner:isolatedArchWallEndYField,endYSession:archWallEndYSession,endYFrame:isolatedArchWallEndYField?.frame,endYDocument:isolatedArchWallEndYField?.document,endYOpening:archWallEndYOpening,endYSeed:archWallEndYSeed,endYReady:archWallEndYReady(),endYStamp:isolatedArchWallEndYField?.contentStamp()??null,thickness:archWallThicknessInput(),thicknessOwner:isolatedArchWallThicknessField,thicknessSession:archWallThicknessSession,thicknessFrame:isolatedArchWallThicknessField?.frame,thicknessDocument:isolatedArchWallThicknessField?.document,thicknessOpening:archWallThicknessOpening,thicknessSeed:archWallThicknessSeed,thicknessReady:archWallThicknessReady(),thicknessStamp:isolatedArchWallThicknessField?.contentStamp()??null,nodeX:archNodeXInput(),nodeXOwner:isolatedArchNodeXField,nodeXSession:archNodeXSession,nodeXFrame:isolatedArchNodeXField?.frame,nodeXDocument:isolatedArchNodeXField?.document,nodeXOpening:archNodeXOpening,nodeXSeed:archNodeXSeed,nodeXReady:archNodeXReady(),nodeXStamp:isolatedArchNodeXField?.contentStamp()??null,station:archOpeningStationInput(),stationOwner:isolatedArchOpeningStationField,stationSession:archOpeningStationSession,stationFrame:isolatedArchOpeningStationField?.frame,stationDocument:isolatedArchOpeningStationField?.document,stationOpening:archOpeningStationOpening,stationSeed:archOpeningStationSeed,stationReady:archOpeningStationReady(),stationStamp:isolatedArchOpeningStationField?.contentStamp()??null,width:archOpeningWidthInput(),widthOwner:isolatedArchOpeningWidthField,widthSession:archOpeningWidthSession,widthFrame:isolatedArchOpeningWidthField?.frame,widthDocument:isolatedArchOpeningWidthField?.document,widthOpening:archOpeningWidthOpening,widthSeed:archOpeningWidthSeed,widthReady:archOpeningWidthReady(),widthStamp:isolatedArchOpeningWidthField?.contentStamp()??null,sill:archOpeningSillInput(),sillOwner:isolatedArchOpeningSillField,sillSession:archOpeningSillSession,sillFrame:isolatedArchOpeningSillField?.frame,sillDocument:isolatedArchOpeningSillField?.document,sillOpening:archOpeningSillOpening,sillSeed:archOpeningSillSeed,sillReady:archOpeningSillReady(),sillStamp:isolatedArchOpeningSillField?.contentStamp()??null,head:archOpeningHeadInput(),headOwner:isolatedArchOpeningHeadField,headSession:archOpeningHeadSession,headFrame:isolatedArchOpeningHeadField?.frame,headDocument:isolatedArchOpeningHeadField?.document,headOpening:archOpeningHeadOpening,headSeed:archOpeningHeadSeed,headReady:archOpeningHeadReady(),headStamp:isolatedArchOpeningHeadField?.contentStamp()??null,span:archSpanValueInput(),spanOwner:isolatedArchSpanValueField,spanSession:archSpanValueSession,spanFrame:isolatedArchSpanValueField?.frame,spanDocument:isolatedArchSpanValueField?.document,spanOpening:archSpanValueOpening,spanSeed:archSpanValueSeed,spanReady:archSpanValueReady(),spanStamp:isolatedArchSpanValueField?.contentStamp()??null,roomLabel:archRoomLabelInput(),roomLabelOwner:isolatedArchRoomLabelField,roomLabelSession:archRoomLabelSession,roomLabelFrame:isolatedArchRoomLabelField?.frame,roomLabelDocument:isolatedArchRoomLabelField?.document,roomLabelOpening:archRoomLabelOpening,roomLabelSeed:archRoomLabelSeed,roomLabelReady:archRoomLabelReady(),roomLabelStamp:isolatedArchRoomLabelField?.contentStamp()??null,ceiling:archRoomCeilingInput(),ceilingOwner:isolatedArchRoomCeilingField,ceilingSession:archRoomCeilingSession,ceilingFrame:isolatedArchRoomCeilingField?.frame,ceilingDocument:isolatedArchRoomCeilingField?.document,ceilingOpening:archRoomCeilingOpening,ceilingSeed:archRoomCeilingSeed,ceilingReady:archRoomCeilingReady(),ceilingStamp:isolatedArchRoomCeilingField?.contentStamp()??null,target:archRoomTargetInput(),targetOwner:isolatedArchRoomTargetField,targetSession:archRoomTargetSession,targetFrame:isolatedArchRoomTargetField?.frame,targetDocument:isolatedArchRoomTargetField?.document,targetOpening:archRoomTargetOpening,targetSeed:archRoomTargetSeed,targetReady:archRoomTargetReady(),targetStamp:isolatedArchRoomTargetField?.contentStamp()??null,roofMinX:archRoofMinXInput(),roofMinXOwner:isolatedArchRoofMinXField,roofMinXSession:archRoofMinXSession,roofMinXFrame:isolatedArchRoofMinXField?.frame,roofMinXDocument:isolatedArchRoofMinXField?.document,roofMinXOpening:archRoofMinXOpening,roofMinXSeed:archRoofMinXSeed,roofMinXReady:archRoofMinXReady(),roofMinXStamp:isolatedArchRoofMinXField?.contentStamp()??null,roofMinXQuantity:isolatedArchRoofMinXField?.metadataStamp()??null,roofConfirmation:archRoofMinXConfirmationStamp(),parentRevision:architectureParentRevision,tab:architectureTab,path:architectureBoundaryEntityId,peers:JSON.stringify([...$('architecture-dialog').querySelectorAll('input,select,textarea')].map(element=>[element.id,element.value,element.checked,element.disabled,element.readOnly,element.dataset?.exactValue,element.dataset?.originalDisplay,element.title])),settings:JSON.stringify(state().settings)};
+}
+function sameArchNodeYTextContext(before){if(!before)return true;const current=archNodeYTextContext({element:before.owner.element});return !!current&&Object.keys(before).every(key=>current[key]===before[key]);}
+function retainArchNodeY(){if(desktop?.adoptDocument)archNodeYSeed=Object.freeze({value:archNodeYValue(),owner:archNodeYSession??archNodeYSeed?.owner});}
+function hideArchNodeYMenu(){const menu=$('arch-node-y-menu');if(menu)menu.hidden=true;}
+function destroyArchNodeY(){archNodeYOpening=null;archNodeYSession=null;isolatedArchNodeYField?.destroy();isolatedArchNodeYField=null;hideArchNodeYMenu();}
+function updateArchNodeY(){
+  if(!desktop?.adoptDocument||!archNodeYSession&&!archNodeYSeed&&!isolatedArchNodeYField||!$('architecture-dialog')?.open)return;
+  if(archNodeYSession&&!archNodeYTargetMatches(archNodeYSession)){retainArchNodeY();destroyArchNodeY();$('arch-node-y-status').textContent='The drawing or junction changed. Reload the junction or reopen Architecture; your junction Y draft is retained.';$('arch-node-y-retry').hidden=true;}
+  const field=isolatedArchNodeYField;if(field){const disabled=architectureTab!=='walls';if(field.element.disabled!==disabled)field.element.disabled=disabled;field.frame.tabIndex=disabled?-1:0;}
+  updateArchitectureWallActions();
+}
+let archNodeYMenuIndex=0;
+function selectArchNodeYMenu(index){const buttons=[...$('arch-node-y-menu').querySelectorAll('button')];archNodeYMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===archNodeYMenuIndex?'2px solid #aff0df':'');$('arch-node-y-menu-status').textContent=buttons[archNodeYMenuIndex].textContent;}
+function showArchNodeYMenu(){if(!isolatedArchNodeYField?.focused()||!archNodeYEditable())return;$('arch-node-y-menu').hidden=false;selectArchNodeYMenu(0);}
+function archNodeYMenuKey(event){if($('arch-node-y-menu').hidden)return false;if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectArchNodeYMenu(event.key==='Home'?0:event.key==='End'?4:archNodeYMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('arch-node-y-menu').querySelectorAll('button')[archNodeYMenuIndex].dataset.textAction;hideArchNodeYMenu();void editBoundFocusedText(action);return true;}if(event.key==='Escape'){event.preventDefault();hideArchNodeYMenu();return true;}if(event.key==='Tab')hideArchNodeYMenu();return false;}
+async function openArchNodeY(seed){
+  const dialog=$('architecture-dialog');if(!dialog.open)return;const session=captureArchNodeY(),opening=Object.freeze({});archNodeYSession=session;archNodeYOpening=opening;
+  if(!session.unique){archNodeYOpening=null;$('arch-node-y-status').textContent='Choose one available shared junction.';$('arch-node-y-retry').hidden=true;updateArchitectureWallActions();return;}
+  $('arch-node-y-status').textContent='Opening junction Y…';$('arch-node-y-retry').hidden=true;updateArchNodeY();
+  try{
+    const field=await createArchNodeYField({host:$('arch-node-y-host'),dialog,value:seed.value,onAction:action=>{hideArchNodeYMenu();void editBoundFocusedText(action);},onSubmit:()=>{},onCancel:closeArchitecture,onTab:backward=>{
+      if(backward){const retry=$('arch-node-x-retry');(archNodeXEditable()?archNodeXInput():!retry.hidden&&!retry.disabled?retry:$('arch-node-id')).focus();}
+      else (!$('arch-node-apply').disabled?$('arch-node-apply'):$('arch-opening-type')).focus();
+    },onContext:showArchNodeYMenu,onMenuKey:archNodeYMenuKey,onInput:()=>{}});
+    if(archNodeYOpening!==opening||archNodeYSeed!==seed||!archNodeYTargetMatches(session)||!dialog.open){field.destroy();return;}
+    isolatedArchNodeYField=Object.freeze({...field,session});archNodeYOpening=null;archNodeYSeed=null;$('arch-node-y-status').textContent='';updateArchNodeY();
+  }catch{if(archNodeYOpening===opening&&archNodeYSeed===seed&&archNodeYSession===session){archNodeYOpening=null;$('arch-node-y-status').textContent='Junction Y unavailable. Your draft is retained.';$('arch-node-y-retry').hidden=false;updateArchNodeY();}}
+}
+function replaceArchNodeY(value){if(!desktop?.adoptDocument){$('arch-node-y').value=value;return;}destroyArchNodeY();archNodeYSeed=Object.freeze({value:String(value)});if($('architecture-dialog').open)void openArchNodeY(archNodeYSeed);}
+function retryArchNodeY(){if(!desktop?.adoptDocument||archNodeYOpening||isolatedArchNodeYField||!archNodeYSeed||!archNodeYTargetMatches(archNodeYSession)||!$('architecture-dialog').open||documentActionBusy||documentActionLease)return false;void openArchNodeY(archNodeYSeed);return true;}
+
+function archNodeXInput(){return isolatedArchNodeXField?.element||(!desktop?.adoptDocument?$('arch-node-x'):null);}
+function archNodeXValue(){return archNodeXInput()?.value??archNodeXSeed?.value??'0';}
+function captureArchNodeX(){
+  const current=state(),source=current.architecture??null,id=$('arch-node-id').value,nodes=(source?.wallNodes||[]).filter(node=>node.id===id),node=id?nodes[0]:null;
+  return Object.freeze({binding:bindingSnapshot(),revision:current.revision,source,sourceValue:JSON.stringify(source),sourceRevision:source?.revision,id,node,nodeValue:JSON.stringify(node),unique:!!id&&nodes.length===1,dialog:$('architecture-dialog'),settings:JSON.stringify(current.settings),custody:editor.getDXFCustodyStatus?.()?.mode==='preserved-only'});
+}
+function archNodeXSourceMatches(session){
+  if(!session||!session.unique||session.dialog!==$('architecture-dialog')||!bindingSnapshotMatches(session.binding))return false;
+  const current=state(),source=current.architecture??null,id=$('arch-node-id').value,nodes=(source?.wallNodes||[]).filter(node=>node.id===id),node=id?nodes[0]:null;
+  return id===session.id&&!!id&&nodes.length===1&&current.revision===session.revision&&source?.revision===session.sourceRevision&&JSON.stringify(source)===session.sourceValue&&JSON.stringify(node)===session.nodeValue&&JSON.stringify(current.settings)===session.settings&&(editor.getDXFCustodyStatus?.()?.mode==='preserved-only')===session.custody&&(session.custody||source===session.source&&node===session.node);
+}
+function archNodeXTargetMatches(session){return session===archNodeXSession&&archNodeXSourceMatches(session);}
+function reopenArchitectureNodeFields(){const x=archNodeXSeed,y=archNodeYSeed,keepX=!!x?.owner&&archNodeXSourceMatches(x.owner),keepY=!!y?.owner&&archNodeYSourceMatches(y.owner),id=$('arch-node-id').value,nodes=(architectureSource().wallNodes||[]).filter(node=>node.id===id),node=id&&nodes.length===1?nodes[0]:null;if(keepX)replaceArchNodeX(x.value);else if(node)architectureSetLength('arch-node-x',node.x);if(keepY)replaceArchNodeY(y.value);else if(node)architectureSetLength('arch-node-y',node.y);updateArchitectureWallActions();}
+function archNodeXReady(){return !desktop?.adoptDocument||!!isolatedArchNodeXField&&isolatedArchNodeXField.session===archNodeXSession&&!archNodeXOpening&&archNodeXTargetMatches(archNodeXSession)&&isolatedArchNodeXField.live();}
+function archNodeXEditable(){return archNodeXReady()&&$('architecture-dialog').open&&architectureTab==='walls'&&!archNodeXInput()?.disabled&&!archNodeXInput()?.readOnly;}
+function requireArchNodeX(){if(desktop?.adoptDocument&&(!archNodeXEditable()||documentActionBusy||documentActionLease)){updateArchNodeX();throw Error('Junction X is unavailable or changed. Finish the current operation, or reload the junction. Your draft is retained.');}}
+function archNodeXTextContext(field){
+  const owner=isolatedArchNodeXField;if(!owner||field?.element!==owner.element)return null;
+  return {owner,session:archNodeXSession,eligible:archNodeXEditable(),peer:archWallBaseInput(),peerOwner:isolatedArchWallBaseField,peerSession:archWallBaseSession,peerFrame:isolatedArchWallBaseField?.frame,peerDocument:isolatedArchWallBaseField?.document,peerOpening:archWallBaseOpening,peerSeed:archWallBaseSeed,peerReady:archWallBaseReady(),peerStamp:isolatedArchWallBaseField?.contentStamp()??null,bearing:archWallBearingInput(),bearingOwner:isolatedArchWallBearingField,bearingSession:archWallBearingSession,bearingFrame:isolatedArchWallBearingField?.frame,bearingDocument:isolatedArchWallBearingField?.document,bearingOpening:archWallBearingOpening,bearingSeed:archWallBearingSeed,bearingReady:archWallBearingReady(),bearingStamp:isolatedArchWallBearingField?.contentStamp()??null,startX:archWallStartXInput(),startXOwner:isolatedArchWallStartXField,startXSession:archWallStartXSession,startXFrame:isolatedArchWallStartXField?.frame,startXDocument:isolatedArchWallStartXField?.document,startXOpening:archWallStartXOpening,startXSeed:archWallStartXSeed,startXReady:archWallStartXReady(),startXStamp:isolatedArchWallStartXField?.contentStamp()??null,startY:archWallStartYInput(),startYOwner:isolatedArchWallStartYField,startYSession:archWallStartYSession,startYFrame:isolatedArchWallStartYField?.frame,startYDocument:isolatedArchWallStartYField?.document,startYOpening:archWallStartYOpening,startYSeed:archWallStartYSeed,startYReady:archWallStartYReady(),startYStamp:isolatedArchWallStartYField?.contentStamp()??null,endX:archWallEndXInput(),endXOwner:isolatedArchWallEndXField,endXSession:archWallEndXSession,endXFrame:isolatedArchWallEndXField?.frame,endXDocument:isolatedArchWallEndXField?.document,endXOpening:archWallEndXOpening,endXSeed:archWallEndXSeed,endXReady:archWallEndXReady(),endXStamp:isolatedArchWallEndXField?.contentStamp()??null,endY:archWallEndYInput(),endYOwner:isolatedArchWallEndYField,endYSession:archWallEndYSession,endYFrame:isolatedArchWallEndYField?.frame,endYDocument:isolatedArchWallEndYField?.document,endYOpening:archWallEndYOpening,endYSeed:archWallEndYSeed,endYReady:archWallEndYReady(),endYStamp:isolatedArchWallEndYField?.contentStamp()??null,thickness:archWallThicknessInput(),thicknessOwner:isolatedArchWallThicknessField,thicknessSession:archWallThicknessSession,thicknessFrame:isolatedArchWallThicknessField?.frame,thicknessDocument:isolatedArchWallThicknessField?.document,thicknessOpening:archWallThicknessOpening,thicknessSeed:archWallThicknessSeed,thicknessReady:archWallThicknessReady(),thicknessStamp:isolatedArchWallThicknessField?.contentStamp()??null,nodeY:archNodeYInput(),nodeYOwner:isolatedArchNodeYField,nodeYSession:archNodeYSession,nodeYFrame:isolatedArchNodeYField?.frame,nodeYDocument:isolatedArchNodeYField?.document,nodeYOpening:archNodeYOpening,nodeYSeed:archNodeYSeed,nodeYReady:archNodeYReady(),nodeYStamp:isolatedArchNodeYField?.contentStamp()??null,station:archOpeningStationInput(),stationOwner:isolatedArchOpeningStationField,stationSession:archOpeningStationSession,stationFrame:isolatedArchOpeningStationField?.frame,stationDocument:isolatedArchOpeningStationField?.document,stationOpening:archOpeningStationOpening,stationSeed:archOpeningStationSeed,stationReady:archOpeningStationReady(),stationStamp:isolatedArchOpeningStationField?.contentStamp()??null,width:archOpeningWidthInput(),widthOwner:isolatedArchOpeningWidthField,widthSession:archOpeningWidthSession,widthFrame:isolatedArchOpeningWidthField?.frame,widthDocument:isolatedArchOpeningWidthField?.document,widthOpening:archOpeningWidthOpening,widthSeed:archOpeningWidthSeed,widthReady:archOpeningWidthReady(),widthStamp:isolatedArchOpeningWidthField?.contentStamp()??null,sill:archOpeningSillInput(),sillOwner:isolatedArchOpeningSillField,sillSession:archOpeningSillSession,sillFrame:isolatedArchOpeningSillField?.frame,sillDocument:isolatedArchOpeningSillField?.document,sillOpening:archOpeningSillOpening,sillSeed:archOpeningSillSeed,sillReady:archOpeningSillReady(),sillStamp:isolatedArchOpeningSillField?.contentStamp()??null,head:archOpeningHeadInput(),headOwner:isolatedArchOpeningHeadField,headSession:archOpeningHeadSession,headFrame:isolatedArchOpeningHeadField?.frame,headDocument:isolatedArchOpeningHeadField?.document,headOpening:archOpeningHeadOpening,headSeed:archOpeningHeadSeed,headReady:archOpeningHeadReady(),headStamp:isolatedArchOpeningHeadField?.contentStamp()??null,span:archSpanValueInput(),spanOwner:isolatedArchSpanValueField,spanSession:archSpanValueSession,spanFrame:isolatedArchSpanValueField?.frame,spanDocument:isolatedArchSpanValueField?.document,spanOpening:archSpanValueOpening,spanSeed:archSpanValueSeed,spanReady:archSpanValueReady(),spanStamp:isolatedArchSpanValueField?.contentStamp()??null,roomLabel:archRoomLabelInput(),roomLabelOwner:isolatedArchRoomLabelField,roomLabelSession:archRoomLabelSession,roomLabelFrame:isolatedArchRoomLabelField?.frame,roomLabelDocument:isolatedArchRoomLabelField?.document,roomLabelOpening:archRoomLabelOpening,roomLabelSeed:archRoomLabelSeed,roomLabelReady:archRoomLabelReady(),roomLabelStamp:isolatedArchRoomLabelField?.contentStamp()??null,ceiling:archRoomCeilingInput(),ceilingOwner:isolatedArchRoomCeilingField,ceilingSession:archRoomCeilingSession,ceilingFrame:isolatedArchRoomCeilingField?.frame,ceilingDocument:isolatedArchRoomCeilingField?.document,ceilingOpening:archRoomCeilingOpening,ceilingSeed:archRoomCeilingSeed,ceilingReady:archRoomCeilingReady(),ceilingStamp:isolatedArchRoomCeilingField?.contentStamp()??null,target:archRoomTargetInput(),targetOwner:isolatedArchRoomTargetField,targetSession:archRoomTargetSession,targetFrame:isolatedArchRoomTargetField?.frame,targetDocument:isolatedArchRoomTargetField?.document,targetOpening:archRoomTargetOpening,targetSeed:archRoomTargetSeed,targetReady:archRoomTargetReady(),targetStamp:isolatedArchRoomTargetField?.contentStamp()??null,roofMinX:archRoofMinXInput(),roofMinXOwner:isolatedArchRoofMinXField,roofMinXSession:archRoofMinXSession,roofMinXFrame:isolatedArchRoofMinXField?.frame,roofMinXDocument:isolatedArchRoofMinXField?.document,roofMinXOpening:archRoofMinXOpening,roofMinXSeed:archRoofMinXSeed,roofMinXReady:archRoofMinXReady(),roofMinXStamp:isolatedArchRoofMinXField?.contentStamp()??null,roofMinXQuantity:isolatedArchRoofMinXField?.metadataStamp()??null,roofConfirmation:archRoofMinXConfirmationStamp(),parentRevision:architectureParentRevision,tab:architectureTab,path:architectureBoundaryEntityId,peers:JSON.stringify([...$('architecture-dialog').querySelectorAll('input,select,textarea')].map(element=>[element.id,element.value,element.checked,element.disabled,element.readOnly,element.dataset?.exactValue,element.dataset?.originalDisplay,element.title])),settings:JSON.stringify(state().settings)};
+}
+function sameArchNodeXTextContext(before){if(!before)return true;const current=archNodeXTextContext({element:before.owner.element});return !!current&&Object.keys(before).every(key=>current[key]===before[key]);}
+function retainArchNodeX(){if(desktop?.adoptDocument)archNodeXSeed=Object.freeze({value:archNodeXValue(),owner:archNodeXSession??archNodeXSeed?.owner});}
+function hideArchNodeXMenu(){const menu=$('arch-node-x-menu');if(menu)menu.hidden=true;}
+function destroyArchNodeX(){archNodeXOpening=null;archNodeXSession=null;isolatedArchNodeXField?.destroy();isolatedArchNodeXField=null;hideArchNodeXMenu();}
+function updateArchNodeX(){
+  if(!desktop?.adoptDocument||!archNodeXSession&&!archNodeXSeed&&!isolatedArchNodeXField||!$('architecture-dialog')?.open)return;
+  if(archNodeXSession&&!archNodeXTargetMatches(archNodeXSession)){retainArchNodeX();destroyArchNodeX();$('arch-node-x-status').textContent='The drawing or junction changed. Reload the junction or reopen Architecture; your junction X draft is retained.';$('arch-node-x-retry').hidden=true;}
+  const field=isolatedArchNodeXField;if(field){const disabled=architectureTab!=='walls';if(field.element.disabled!==disabled)field.element.disabled=disabled;field.frame.tabIndex=disabled?-1:0;}
+  updateArchitectureWallActions();
+}
+let archNodeXMenuIndex=0;
+function selectArchNodeXMenu(index){const buttons=[...$('arch-node-x-menu').querySelectorAll('button')];archNodeXMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===archNodeXMenuIndex?'2px solid #aff0df':'');$('arch-node-x-menu-status').textContent=buttons[archNodeXMenuIndex].textContent;}
+function showArchNodeXMenu(){if(!isolatedArchNodeXField?.focused()||!archNodeXEditable())return;$('arch-node-x-menu').hidden=false;selectArchNodeXMenu(0);}
+function archNodeXMenuKey(event){if($('arch-node-x-menu').hidden)return false;if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectArchNodeXMenu(event.key==='Home'?0:event.key==='End'?4:archNodeXMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('arch-node-x-menu').querySelectorAll('button')[archNodeXMenuIndex].dataset.textAction;hideArchNodeXMenu();void editBoundFocusedText(action);return true;}if(event.key==='Escape'){event.preventDefault();hideArchNodeXMenu();return true;}if(event.key==='Tab')hideArchNodeXMenu();return false;}
+async function openArchNodeX(seed){
+  const dialog=$('architecture-dialog');if(!dialog.open)return;const session=captureArchNodeX(),opening=Object.freeze({});archNodeXSession=session;archNodeXOpening=opening;
+  if(!session.unique){archNodeXOpening=null;$('arch-node-x-status').textContent='Choose one available shared junction.';$('arch-node-x-retry').hidden=true;updateArchitectureWallActions();return;}
+  $('arch-node-x-status').textContent='Opening junction X…';$('arch-node-x-retry').hidden=true;updateArchNodeX();
+  try{
+    const field=await createArchNodeXField({host:$('arch-node-x-host'),dialog,value:seed.value,onAction:action=>{hideArchNodeXMenu();void editBoundFocusedText(action);},onSubmit:()=>{},onCancel:closeArchitecture,onTab:backward=>{
+      if(backward){$('arch-node-id').focus();return;}
+      const retry=$('arch-node-y-retry');(archNodeYEditable()?archNodeYInput():!retry.hidden&&!retry.disabled?retry:!$('arch-node-apply').disabled?$('arch-node-apply'):$('arch-opening-type')).focus();
+    },onContext:showArchNodeXMenu,onMenuKey:archNodeXMenuKey,onInput:()=>{}});
+    if(archNodeXOpening!==opening||archNodeXSeed!==seed||!archNodeXTargetMatches(session)||!dialog.open){field.destroy();return;}
+    isolatedArchNodeXField=Object.freeze({...field,session});archNodeXOpening=null;archNodeXSeed=null;$('arch-node-x-status').textContent='';updateArchNodeX();
+  }catch{if(archNodeXOpening===opening&&archNodeXSeed===seed&&archNodeXSession===session){archNodeXOpening=null;$('arch-node-x-status').textContent='Junction X unavailable. Your draft is retained.';$('arch-node-x-retry').hidden=false;updateArchNodeX();}}
+}
+function replaceArchNodeX(value){if(!desktop?.adoptDocument){$('arch-node-x').value=value;return;}destroyArchNodeX();archNodeXSeed=Object.freeze({value:String(value)});if($('architecture-dialog').open)void openArchNodeX(archNodeXSeed);}
+function retryArchNodeX(){if(!desktop?.adoptDocument||archNodeXOpening||isolatedArchNodeXField||!archNodeXSeed||!archNodeXTargetMatches(archNodeXSession)||!$('architecture-dialog').open||documentActionBusy||documentActionLease)return false;void openArchNodeX(archNodeXSeed);return true;}
+
+function archWallThicknessInput(){return isolatedArchWallThicknessField?.element||(!desktop?.adoptDocument?$('arch-wall-thickness'):null);}
+function archWallThicknessValue(){return archWallThicknessInput()?.value??archWallThicknessSeed?.value??'6"';}
+function captureArchWallThickness(){
+  const current=state(),source=current.architecture??null,id=$('arch-wall-id').value,walls=(source?.walls||[]).filter(wall=>wall.id===id),wall=id?walls[0]:null;
+  return Object.freeze({binding:bindingSnapshot(),revision:current.revision,source,sourceValue:JSON.stringify(source),sourceRevision:source?.revision,id,wall,wallValue:JSON.stringify(wall),unique:!id||walls.length===1,settings:JSON.stringify(current.settings),custody:editor.getDXFCustodyStatus?.()?.mode==='preserved-only'});
+}
+function archWallThicknessTargetMatches(session){
+  if(!session||session!==archWallThicknessSession||!session.unique||!bindingSnapshotMatches(session.binding))return false;
+  const current=state(),source=current.architecture??null,id=$('arch-wall-id').value,walls=(source?.walls||[]).filter(wall=>wall.id===id),wall=id?walls[0]:null;
+  return id===session.id&&(!id||walls.length===1)&&current.revision===session.revision&&source?.revision===session.sourceRevision&&JSON.stringify(source)===session.sourceValue&&JSON.stringify(wall)===session.wallValue&&JSON.stringify(current.settings)===session.settings&&(editor.getDXFCustodyStatus?.()?.mode==='preserved-only')===session.custody&&(session.custody||source===session.source&&wall===session.wall);
+}
+function archWallThicknessReady(){return !desktop?.adoptDocument||!!isolatedArchWallThicknessField&&isolatedArchWallThicknessField.session===archWallThicknessSession&&!archWallThicknessOpening&&archWallThicknessTargetMatches(archWallThicknessSession)&&isolatedArchWallThicknessField.live();}
+function archWallThicknessEditable(){return archWallThicknessReady()&&$('architecture-dialog').open&&architectureTab==='walls'&&!archWallThicknessInput()?.disabled&&!archWallThicknessInput()?.readOnly;}
+function requireArchWallThickness(){if(desktop?.adoptDocument&&(!archWallThicknessEditable()||documentActionBusy||documentActionLease)){updateArchWallThickness();throw Error('Wall thickness is unavailable or changed. Finish the current operation, or reload the wall. Your draft is retained.');}}
+function archWallThicknessTextContext(field){
+  const owner=isolatedArchWallThicknessField;if(!owner||field?.element!==owner.element)return null;
+  return {owner,session:archWallThicknessSession,eligible:archWallThicknessEditable(),peer:archWallBaseInput(),peerOwner:isolatedArchWallBaseField,peerSession:archWallBaseSession,peerFrame:isolatedArchWallBaseField?.frame,peerDocument:isolatedArchWallBaseField?.document,peerOpening:archWallBaseOpening,peerSeed:archWallBaseSeed,peerReady:archWallBaseReady(),peerStamp:isolatedArchWallBaseField?.contentStamp()??null,bearing:archWallBearingInput(),bearingOwner:isolatedArchWallBearingField,bearingSession:archWallBearingSession,bearingFrame:isolatedArchWallBearingField?.frame,bearingDocument:isolatedArchWallBearingField?.document,bearingOpening:archWallBearingOpening,bearingSeed:archWallBearingSeed,bearingReady:archWallBearingReady(),bearingStamp:isolatedArchWallBearingField?.contentStamp()??null,startX:archWallStartXInput(),startXOwner:isolatedArchWallStartXField,startXSession:archWallStartXSession,startXFrame:isolatedArchWallStartXField?.frame,startXDocument:isolatedArchWallStartXField?.document,startXOpening:archWallStartXOpening,startXSeed:archWallStartXSeed,startXReady:archWallStartXReady(),startXStamp:isolatedArchWallStartXField?.contentStamp()??null,startY:archWallStartYInput(),startYOwner:isolatedArchWallStartYField,startYSession:archWallStartYSession,startYFrame:isolatedArchWallStartYField?.frame,startYDocument:isolatedArchWallStartYField?.document,startYOpening:archWallStartYOpening,startYSeed:archWallStartYSeed,startYReady:archWallStartYReady(),startYStamp:isolatedArchWallStartYField?.contentStamp()??null,endX:archWallEndXInput(),endXOwner:isolatedArchWallEndXField,endXSession:archWallEndXSession,endXFrame:isolatedArchWallEndXField?.frame,endXDocument:isolatedArchWallEndXField?.document,endXOpening:archWallEndXOpening,endXSeed:archWallEndXSeed,endXReady:archWallEndXReady(),endXStamp:isolatedArchWallEndXField?.contentStamp()??null,endY:archWallEndYInput(),endYOwner:isolatedArchWallEndYField,endYSession:archWallEndYSession,endYFrame:isolatedArchWallEndYField?.frame,endYDocument:isolatedArchWallEndYField?.document,endYOpening:archWallEndYOpening,endYSeed:archWallEndYSeed,endYReady:archWallEndYReady(),endYStamp:isolatedArchWallEndYField?.contentStamp()??null,nodeX:archNodeXInput(),nodeXOwner:isolatedArchNodeXField,nodeXSession:archNodeXSession,nodeXFrame:isolatedArchNodeXField?.frame,nodeXDocument:isolatedArchNodeXField?.document,nodeXOpening:archNodeXOpening,nodeXSeed:archNodeXSeed,nodeXReady:archNodeXReady(),nodeXStamp:isolatedArchNodeXField?.contentStamp()??null,nodeY:archNodeYInput(),nodeYOwner:isolatedArchNodeYField,nodeYSession:archNodeYSession,nodeYFrame:isolatedArchNodeYField?.frame,nodeYDocument:isolatedArchNodeYField?.document,nodeYOpening:archNodeYOpening,nodeYSeed:archNodeYSeed,nodeYReady:archNodeYReady(),nodeYStamp:isolatedArchNodeYField?.contentStamp()??null,station:archOpeningStationInput(),stationOwner:isolatedArchOpeningStationField,stationSession:archOpeningStationSession,stationFrame:isolatedArchOpeningStationField?.frame,stationDocument:isolatedArchOpeningStationField?.document,stationOpening:archOpeningStationOpening,stationSeed:archOpeningStationSeed,stationReady:archOpeningStationReady(),stationStamp:isolatedArchOpeningStationField?.contentStamp()??null,width:archOpeningWidthInput(),widthOwner:isolatedArchOpeningWidthField,widthSession:archOpeningWidthSession,widthFrame:isolatedArchOpeningWidthField?.frame,widthDocument:isolatedArchOpeningWidthField?.document,widthOpening:archOpeningWidthOpening,widthSeed:archOpeningWidthSeed,widthReady:archOpeningWidthReady(),widthStamp:isolatedArchOpeningWidthField?.contentStamp()??null,sill:archOpeningSillInput(),sillOwner:isolatedArchOpeningSillField,sillSession:archOpeningSillSession,sillFrame:isolatedArchOpeningSillField?.frame,sillDocument:isolatedArchOpeningSillField?.document,sillOpening:archOpeningSillOpening,sillSeed:archOpeningSillSeed,sillReady:archOpeningSillReady(),sillStamp:isolatedArchOpeningSillField?.contentStamp()??null,head:archOpeningHeadInput(),headOwner:isolatedArchOpeningHeadField,headSession:archOpeningHeadSession,headFrame:isolatedArchOpeningHeadField?.frame,headDocument:isolatedArchOpeningHeadField?.document,headOpening:archOpeningHeadOpening,headSeed:archOpeningHeadSeed,headReady:archOpeningHeadReady(),headStamp:isolatedArchOpeningHeadField?.contentStamp()??null,span:archSpanValueInput(),spanOwner:isolatedArchSpanValueField,spanSession:archSpanValueSession,spanFrame:isolatedArchSpanValueField?.frame,spanDocument:isolatedArchSpanValueField?.document,spanOpening:archSpanValueOpening,spanSeed:archSpanValueSeed,spanReady:archSpanValueReady(),spanStamp:isolatedArchSpanValueField?.contentStamp()??null,roomLabel:archRoomLabelInput(),roomLabelOwner:isolatedArchRoomLabelField,roomLabelSession:archRoomLabelSession,roomLabelFrame:isolatedArchRoomLabelField?.frame,roomLabelDocument:isolatedArchRoomLabelField?.document,roomLabelOpening:archRoomLabelOpening,roomLabelSeed:archRoomLabelSeed,roomLabelReady:archRoomLabelReady(),roomLabelStamp:isolatedArchRoomLabelField?.contentStamp()??null,ceiling:archRoomCeilingInput(),ceilingOwner:isolatedArchRoomCeilingField,ceilingSession:archRoomCeilingSession,ceilingFrame:isolatedArchRoomCeilingField?.frame,ceilingDocument:isolatedArchRoomCeilingField?.document,ceilingOpening:archRoomCeilingOpening,ceilingSeed:archRoomCeilingSeed,ceilingReady:archRoomCeilingReady(),ceilingStamp:isolatedArchRoomCeilingField?.contentStamp()??null,target:archRoomTargetInput(),targetOwner:isolatedArchRoomTargetField,targetSession:archRoomTargetSession,targetFrame:isolatedArchRoomTargetField?.frame,targetDocument:isolatedArchRoomTargetField?.document,targetOpening:archRoomTargetOpening,targetSeed:archRoomTargetSeed,targetReady:archRoomTargetReady(),targetStamp:isolatedArchRoomTargetField?.contentStamp()??null,roofMinX:archRoofMinXInput(),roofMinXOwner:isolatedArchRoofMinXField,roofMinXSession:archRoofMinXSession,roofMinXFrame:isolatedArchRoofMinXField?.frame,roofMinXDocument:isolatedArchRoofMinXField?.document,roofMinXOpening:archRoofMinXOpening,roofMinXSeed:archRoofMinXSeed,roofMinXReady:archRoofMinXReady(),roofMinXStamp:isolatedArchRoofMinXField?.contentStamp()??null,roofMinXQuantity:isolatedArchRoofMinXField?.metadataStamp()??null,roofConfirmation:archRoofMinXConfirmationStamp(),parentRevision:architectureParentRevision,tab:architectureTab,path:architectureBoundaryEntityId,peers:JSON.stringify([...$('architecture-dialog').querySelectorAll('input,select,textarea')].map(element=>[element.id,element.value,element.checked,element.disabled,element.readOnly,element.dataset?.exactValue,element.dataset?.originalDisplay,element.title])),settings:JSON.stringify(state().settings)};
+}
+function sameArchWallThicknessTextContext(before){if(!before)return true;const current=archWallThicknessTextContext({element:before.owner.element});return !!current&&Object.keys(before).every(key=>current[key]===before[key]);}
+function retainArchWallThickness(){if(desktop?.adoptDocument)archWallThicknessSeed=Object.freeze({value:archWallThicknessValue()});}
+function hideArchWallThicknessMenu(){const menu=$('arch-wall-thickness-menu');if(menu)menu.hidden=true;}
+function destroyArchWallThickness(){archWallThicknessOpening=null;archWallThicknessSession=null;isolatedArchWallThicknessField?.destroy();isolatedArchWallThicknessField=null;hideArchWallThicknessMenu();}
+function updateArchWallThickness(){
+  if(!desktop?.adoptDocument||!archWallThicknessSession&&!archWallThicknessSeed&&!isolatedArchWallThicknessField||!$('architecture-dialog')?.open)return;
+  if(archWallThicknessSession&&!archWallThicknessTargetMatches(archWallThicknessSession)){retainArchWallThickness();destroyArchWallThickness();$('arch-wall-thickness-status').textContent='The drawing or wall changed. Reload the wall or reopen Architecture; your thickness draft is retained.';$('arch-wall-thickness-retry').hidden=true;}
+  const field=isolatedArchWallThicknessField;if(field){const disabled=architectureTab!=='walls';if(field.element.disabled!==disabled)field.element.disabled=disabled;field.frame.tabIndex=disabled?-1:0;}
+  updateArchitectureWallActions();
+}
+let archWallThicknessMenuIndex=0;
+function selectArchWallThicknessMenu(index){const buttons=[...$('arch-wall-thickness-menu').querySelectorAll('button')];archWallThicknessMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===archWallThicknessMenuIndex?'2px solid #aff0df':'');$('arch-wall-thickness-menu-status').textContent=buttons[archWallThicknessMenuIndex].textContent;}
+function showArchWallThicknessMenu(){if(!isolatedArchWallThicknessField?.focused()||!archWallThicknessEditable())return;$('arch-wall-thickness-menu').hidden=false;selectArchWallThicknessMenu(0);}
+function archWallThicknessMenuKey(event){if($('arch-wall-thickness-menu').hidden)return false;if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectArchWallThicknessMenu(event.key==='Home'?0:event.key==='End'?4:archWallThicknessMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('arch-wall-thickness-menu').querySelectorAll('button')[archWallThicknessMenuIndex].dataset.textAction;hideArchWallThicknessMenu();void editBoundFocusedText(action);return true;}if(event.key==='Escape'){event.preventDefault();hideArchWallThicknessMenu();return true;}if(event.key==='Tab')hideArchWallThicknessMenu();return false;}
+async function openArchWallThickness(seed){
+  const dialog=$('architecture-dialog');if(!dialog.open)return;const session=captureArchWallThickness(),opening=Object.freeze({});archWallThicknessSession=session;archWallThicknessOpening=opening;
+  $('arch-wall-thickness-status').textContent='Opening wall thickness…';$('arch-wall-thickness-retry').hidden=true;updateArchWallThickness();
+  try{
+    const field=await createArchWallThicknessField({host:$('arch-wall-thickness-host'),dialog,value:seed.value,onAction:action=>{hideArchWallThicknessMenu();void editBoundFocusedText(action);},onSubmit:()=>{},onCancel:closeArchitecture,onTab:backward=>backward?$('arch-wall-reference').focus():archWallBaseInput()?.focus(),onContext:showArchWallThicknessMenu,onMenuKey:archWallThicknessMenuKey,onInput:()=>{}});
+    if(archWallThicknessOpening!==opening||archWallThicknessSeed!==seed||!archWallThicknessTargetMatches(session)||!dialog.open){field.destroy();return;}
+    isolatedArchWallThicknessField=Object.freeze({...field,session});archWallThicknessOpening=null;archWallThicknessSeed=null;$('arch-wall-thickness-status').textContent='';updateArchWallThickness();
+  }catch{if(archWallThicknessOpening===opening&&archWallThicknessSeed===seed&&archWallThicknessSession===session){archWallThicknessOpening=null;$('arch-wall-thickness-status').textContent='Wall thickness unavailable. Your draft is retained.';$('arch-wall-thickness-retry').hidden=false;updateArchWallThickness();}}
+}
+function replaceArchWallThickness(value){if(!desktop?.adoptDocument){$('arch-wall-thickness').value=value;return;}destroyArchWallThickness();archWallThicknessSeed=Object.freeze({value:String(value)});if($('architecture-dialog').open)void openArchWallThickness(archWallThicknessSeed);}
+function retryArchWallThickness(){if(!desktop?.adoptDocument||archWallThicknessOpening||isolatedArchWallThicknessField||!archWallThicknessSeed||!archWallThicknessTargetMatches(archWallThicknessSession)||!$('architecture-dialog').open||documentActionBusy||documentActionLease)return false;void openArchWallThickness(archWallThicknessSeed);return true;}
+
+function archWallBaseInput(){return isolatedArchWallBaseField?.element||(!desktop?.adoptDocument?$('arch-wall-base'):null);}
+function archWallBaseValue(){return archWallBaseInput()?.value??archWallBaseSeed?.value??'0';}
+function captureArchWallBase(){
+  const current=state(),source=current.architecture??null,id=$('arch-wall-id').value,walls=(source?.walls||[]).filter(wall=>wall.id===id),wall=id?walls[0]:null;
+  return Object.freeze({binding:bindingSnapshot(),revision:current.revision,source,sourceValue:JSON.stringify(source),sourceRevision:source?.revision,id,wall,wallValue:JSON.stringify(wall),unique:!id||walls.length===1,settings:JSON.stringify(current.settings),custody:editor.getDXFCustodyStatus?.()?.mode==='preserved-only'});
+}
+function archWallBaseTargetMatches(session){
+  if(!session||session!==archWallBaseSession||!session.unique||!bindingSnapshotMatches(session.binding))return false;
+  const current=state(),source=current.architecture??null,id=$('arch-wall-id').value,walls=(source?.walls||[]).filter(wall=>wall.id===id),wall=id?walls[0]:null;
+  return id===session.id&&(!id||walls.length===1)&&current.revision===session.revision&&source?.revision===session.sourceRevision&&JSON.stringify(source)===session.sourceValue&&JSON.stringify(wall)===session.wallValue&&JSON.stringify(current.settings)===session.settings&&(editor.getDXFCustodyStatus?.()?.mode==='preserved-only')===session.custody&&(session.custody||source===session.source&&wall===session.wall);
+}
+function archWallBaseReady(){return !desktop?.adoptDocument||!!isolatedArchWallBaseField&&isolatedArchWallBaseField.session===archWallBaseSession&&!archWallBaseOpening&&archWallBaseTargetMatches(archWallBaseSession)&&isolatedArchWallBaseField.live();}
+function archWallBaseEditable(){return archWallBaseReady()&&$('architecture-dialog').open&&architectureTab==='walls'&&!archWallBaseInput()?.disabled&&!archWallBaseInput()?.readOnly;}
+function requireArchWallBase(){if(desktop?.adoptDocument&&(!archWallBaseEditable()||documentActionBusy||documentActionLease)){updateArchWallBase();throw Error('Base elevation is unavailable or changed. Finish the current operation, or reload the wall. Your draft is retained.');}}
+function archWallBaseTextContext(field){
+  const owner=isolatedArchWallBaseField;if(!owner||field?.element!==owner.element)return null;
+  return {owner,session:archWallBaseSession,eligible:archWallBaseEditable(),peer:archWallThicknessInput(),peerOwner:isolatedArchWallThicknessField,peerSession:archWallThicknessSession,peerFrame:isolatedArchWallThicknessField?.frame,peerDocument:isolatedArchWallThicknessField?.document,peerOpening:archWallThicknessOpening,peerSeed:archWallThicknessSeed,peerReady:archWallThicknessReady(),peerStamp:isolatedArchWallThicknessField?.contentStamp()??null,bearing:archWallBearingInput(),bearingOwner:isolatedArchWallBearingField,bearingSession:archWallBearingSession,bearingFrame:isolatedArchWallBearingField?.frame,bearingDocument:isolatedArchWallBearingField?.document,bearingOpening:archWallBearingOpening,bearingSeed:archWallBearingSeed,bearingReady:archWallBearingReady(),bearingStamp:isolatedArchWallBearingField?.contentStamp()??null,startX:archWallStartXInput(),startXOwner:isolatedArchWallStartXField,startXSession:archWallStartXSession,startXFrame:isolatedArchWallStartXField?.frame,startXDocument:isolatedArchWallStartXField?.document,startXOpening:archWallStartXOpening,startXSeed:archWallStartXSeed,startXReady:archWallStartXReady(),startXStamp:isolatedArchWallStartXField?.contentStamp()??null,startY:archWallStartYInput(),startYOwner:isolatedArchWallStartYField,startYSession:archWallStartYSession,startYFrame:isolatedArchWallStartYField?.frame,startYDocument:isolatedArchWallStartYField?.document,startYOpening:archWallStartYOpening,startYSeed:archWallStartYSeed,startYReady:archWallStartYReady(),startYStamp:isolatedArchWallStartYField?.contentStamp()??null,endX:archWallEndXInput(),endXOwner:isolatedArchWallEndXField,endXSession:archWallEndXSession,endXFrame:isolatedArchWallEndXField?.frame,endXDocument:isolatedArchWallEndXField?.document,endXOpening:archWallEndXOpening,endXSeed:archWallEndXSeed,endXReady:archWallEndXReady(),endXStamp:isolatedArchWallEndXField?.contentStamp()??null,endY:archWallEndYInput(),endYOwner:isolatedArchWallEndYField,endYSession:archWallEndYSession,endYFrame:isolatedArchWallEndYField?.frame,endYDocument:isolatedArchWallEndYField?.document,endYOpening:archWallEndYOpening,endYSeed:archWallEndYSeed,endYReady:archWallEndYReady(),endYStamp:isolatedArchWallEndYField?.contentStamp()??null,nodeX:archNodeXInput(),nodeXOwner:isolatedArchNodeXField,nodeXSession:archNodeXSession,nodeXFrame:isolatedArchNodeXField?.frame,nodeXDocument:isolatedArchNodeXField?.document,nodeXOpening:archNodeXOpening,nodeXSeed:archNodeXSeed,nodeXReady:archNodeXReady(),nodeXStamp:isolatedArchNodeXField?.contentStamp()??null,nodeY:archNodeYInput(),nodeYOwner:isolatedArchNodeYField,nodeYSession:archNodeYSession,nodeYFrame:isolatedArchNodeYField?.frame,nodeYDocument:isolatedArchNodeYField?.document,nodeYOpening:archNodeYOpening,nodeYSeed:archNodeYSeed,nodeYReady:archNodeYReady(),nodeYStamp:isolatedArchNodeYField?.contentStamp()??null,station:archOpeningStationInput(),stationOwner:isolatedArchOpeningStationField,stationSession:archOpeningStationSession,stationFrame:isolatedArchOpeningStationField?.frame,stationDocument:isolatedArchOpeningStationField?.document,stationOpening:archOpeningStationOpening,stationSeed:archOpeningStationSeed,stationReady:archOpeningStationReady(),stationStamp:isolatedArchOpeningStationField?.contentStamp()??null,width:archOpeningWidthInput(),widthOwner:isolatedArchOpeningWidthField,widthSession:archOpeningWidthSession,widthFrame:isolatedArchOpeningWidthField?.frame,widthDocument:isolatedArchOpeningWidthField?.document,widthOpening:archOpeningWidthOpening,widthSeed:archOpeningWidthSeed,widthReady:archOpeningWidthReady(),widthStamp:isolatedArchOpeningWidthField?.contentStamp()??null,sill:archOpeningSillInput(),sillOwner:isolatedArchOpeningSillField,sillSession:archOpeningSillSession,sillFrame:isolatedArchOpeningSillField?.frame,sillDocument:isolatedArchOpeningSillField?.document,sillOpening:archOpeningSillOpening,sillSeed:archOpeningSillSeed,sillReady:archOpeningSillReady(),sillStamp:isolatedArchOpeningSillField?.contentStamp()??null,head:archOpeningHeadInput(),headOwner:isolatedArchOpeningHeadField,headSession:archOpeningHeadSession,headFrame:isolatedArchOpeningHeadField?.frame,headDocument:isolatedArchOpeningHeadField?.document,headOpening:archOpeningHeadOpening,headSeed:archOpeningHeadSeed,headReady:archOpeningHeadReady(),headStamp:isolatedArchOpeningHeadField?.contentStamp()??null,span:archSpanValueInput(),spanOwner:isolatedArchSpanValueField,spanSession:archSpanValueSession,spanFrame:isolatedArchSpanValueField?.frame,spanDocument:isolatedArchSpanValueField?.document,spanOpening:archSpanValueOpening,spanSeed:archSpanValueSeed,spanReady:archSpanValueReady(),spanStamp:isolatedArchSpanValueField?.contentStamp()??null,roomLabel:archRoomLabelInput(),roomLabelOwner:isolatedArchRoomLabelField,roomLabelSession:archRoomLabelSession,roomLabelFrame:isolatedArchRoomLabelField?.frame,roomLabelDocument:isolatedArchRoomLabelField?.document,roomLabelOpening:archRoomLabelOpening,roomLabelSeed:archRoomLabelSeed,roomLabelReady:archRoomLabelReady(),roomLabelStamp:isolatedArchRoomLabelField?.contentStamp()??null,ceiling:archRoomCeilingInput(),ceilingOwner:isolatedArchRoomCeilingField,ceilingSession:archRoomCeilingSession,ceilingFrame:isolatedArchRoomCeilingField?.frame,ceilingDocument:isolatedArchRoomCeilingField?.document,ceilingOpening:archRoomCeilingOpening,ceilingSeed:archRoomCeilingSeed,ceilingReady:archRoomCeilingReady(),ceilingStamp:isolatedArchRoomCeilingField?.contentStamp()??null,target:archRoomTargetInput(),targetOwner:isolatedArchRoomTargetField,targetSession:archRoomTargetSession,targetFrame:isolatedArchRoomTargetField?.frame,targetDocument:isolatedArchRoomTargetField?.document,targetOpening:archRoomTargetOpening,targetSeed:archRoomTargetSeed,targetReady:archRoomTargetReady(),targetStamp:isolatedArchRoomTargetField?.contentStamp()??null,roofMinX:archRoofMinXInput(),roofMinXOwner:isolatedArchRoofMinXField,roofMinXSession:archRoofMinXSession,roofMinXFrame:isolatedArchRoofMinXField?.frame,roofMinXDocument:isolatedArchRoofMinXField?.document,roofMinXOpening:archRoofMinXOpening,roofMinXSeed:archRoofMinXSeed,roofMinXReady:archRoofMinXReady(),roofMinXStamp:isolatedArchRoofMinXField?.contentStamp()??null,roofMinXQuantity:isolatedArchRoofMinXField?.metadataStamp()??null,roofConfirmation:archRoofMinXConfirmationStamp(),parentRevision:architectureParentRevision,tab:architectureTab,path:architectureBoundaryEntityId,peers:JSON.stringify([...$('architecture-dialog').querySelectorAll('input,select,textarea')].map(element=>[element.id,element.value,element.checked,element.disabled,element.readOnly,element.dataset?.exactValue,element.dataset?.originalDisplay,element.title])),settings:JSON.stringify(state().settings)};
+}
+function sameArchWallBaseTextContext(before){if(!before)return true;const current=archWallBaseTextContext({element:before.owner.element});return !!current&&Object.keys(before).every(key=>current[key]===before[key]);}
+function retainArchWallBase(){if(desktop?.adoptDocument)archWallBaseSeed=Object.freeze({value:archWallBaseValue()});}
+function hideArchWallBaseMenu(){const menu=$('arch-wall-base-menu');if(menu)menu.hidden=true;}
+function destroyArchWallBase(){archWallBaseOpening=null;archWallBaseSession=null;isolatedArchWallBaseField?.destroy();isolatedArchWallBaseField=null;hideArchWallBaseMenu();}
+function updateArchWallBase(){
+  if(!desktop?.adoptDocument||!archWallBaseSession&&!archWallBaseSeed&&!isolatedArchWallBaseField||!$('architecture-dialog')?.open)return;
+  if(archWallBaseSession&&!archWallBaseTargetMatches(archWallBaseSession)){retainArchWallBase();destroyArchWallBase();$('arch-wall-base-status').textContent='The drawing or wall changed. Reload the wall or reopen Architecture; your base-elevation draft is retained.';$('arch-wall-base-retry').hidden=true;}
+  const field=isolatedArchWallBaseField;if(field){const disabled=architectureTab!=='walls';if(field.element.disabled!==disabled)field.element.disabled=disabled;field.frame.tabIndex=disabled?-1:0;}
+  updateArchitectureWallActions();
+}
+let archWallBaseMenuIndex=0;
+function selectArchWallBaseMenu(index){const buttons=[...$('arch-wall-base-menu').querySelectorAll('button')];archWallBaseMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===archWallBaseMenuIndex?'2px solid #aff0df':'');$('arch-wall-base-menu-status').textContent=buttons[archWallBaseMenuIndex].textContent;}
+function showArchWallBaseMenu(){if(!isolatedArchWallBaseField?.focused()||!archWallBaseEditable())return;$('arch-wall-base-menu').hidden=false;selectArchWallBaseMenu(0);}
+function archWallBaseMenuKey(event){if($('arch-wall-base-menu').hidden)return false;if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectArchWallBaseMenu(event.key==='Home'?0:event.key==='End'?4:archWallBaseMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('arch-wall-base-menu').querySelectorAll('button')[archWallBaseMenuIndex].dataset.textAction;hideArchWallBaseMenu();void editBoundFocusedText(action);return true;}if(event.key==='Escape'){event.preventDefault();hideArchWallBaseMenu();return true;}if(event.key==='Tab')hideArchWallBaseMenu();return false;}
+async function openArchWallBase(seed){
+  const dialog=$('architecture-dialog');if(!dialog.open)return;const session=captureArchWallBase(),opening=Object.freeze({});archWallBaseSession=session;archWallBaseOpening=opening;
+  $('arch-wall-base-status').textContent='Opening base elevation…';$('arch-wall-base-retry').hidden=true;updateArchWallBase();
+  try{
+    const field=await createArchWallBaseField({host:$('arch-wall-base-host'),dialog,value:seed.value,onAction:action=>{hideArchWallBaseMenu();void editBoundFocusedText(action);},onSubmit:()=>{},onCancel:closeArchitecture,onTab:backward=>backward?archWallThicknessInput()?.focus():archWallBearingInput()?.focus(),onContext:showArchWallBaseMenu,onMenuKey:archWallBaseMenuKey,onInput:()=>{}});
+    if(archWallBaseOpening!==opening||archWallBaseSeed!==seed||!archWallBaseTargetMatches(session)||!dialog.open){field.destroy();return;}
+    isolatedArchWallBaseField=Object.freeze({...field,session});archWallBaseOpening=null;archWallBaseSeed=null;$('arch-wall-base-status').textContent='';updateArchWallBase();
+  }catch{if(archWallBaseOpening===opening&&archWallBaseSeed===seed&&archWallBaseSession===session){archWallBaseOpening=null;$('arch-wall-base-status').textContent='Base elevation unavailable. Your draft is retained.';$('arch-wall-base-retry').hidden=false;updateArchWallBase();}}
+}
+function replaceArchWallBase(value){if(!desktop?.adoptDocument){$('arch-wall-base').value=value;return;}destroyArchWallBase();archWallBaseSeed=Object.freeze({value:String(value)});if($('architecture-dialog').open)void openArchWallBase(archWallBaseSeed);}
+function retryArchWallBase(){if(!desktop?.adoptDocument||archWallBaseOpening||isolatedArchWallBaseField||!archWallBaseSeed||!archWallBaseTargetMatches(archWallBaseSession)||!$('architecture-dialog').open||documentActionBusy||documentActionLease)return false;void openArchWallBase(archWallBaseSeed);return true;}
+
+function archWallBearingInput(){return isolatedArchWallBearingField?.element||(!desktop?.adoptDocument?$('arch-wall-bearing'):null);}
+function archWallBearingValue(){return archWallBearingInput()?.value??archWallBearingSeed?.value??"10'";}
+function captureArchWallBearing(){
+  const current=state(),source=current.architecture??null,id=$('arch-wall-id').value,walls=(source?.walls||[]).filter(wall=>wall.id===id),wall=id?walls[0]:null;
+  return Object.freeze({binding:bindingSnapshot(),revision:current.revision,source,sourceValue:JSON.stringify(source),sourceRevision:source?.revision,id,wall,wallValue:JSON.stringify(wall),unique:!id||walls.length===1,settings:JSON.stringify(current.settings),custody:editor.getDXFCustodyStatus?.()?.mode==='preserved-only'});
+}
+function archWallBearingTargetMatches(session){
+  if(!session||session!==archWallBearingSession||!session.unique||!bindingSnapshotMatches(session.binding))return false;
+  const current=state(),source=current.architecture??null,id=$('arch-wall-id').value,walls=(source?.walls||[]).filter(wall=>wall.id===id),wall=id?walls[0]:null;
+  return id===session.id&&(!id||walls.length===1)&&current.revision===session.revision&&source?.revision===session.sourceRevision&&JSON.stringify(source)===session.sourceValue&&JSON.stringify(wall)===session.wallValue&&JSON.stringify(current.settings)===session.settings&&(editor.getDXFCustodyStatus?.()?.mode==='preserved-only')===session.custody&&(session.custody||source===session.source&&wall===session.wall);
+}
+function archWallBearingReady(){return !desktop?.adoptDocument||!!isolatedArchWallBearingField&&isolatedArchWallBearingField.session===archWallBearingSession&&!archWallBearingOpening&&archWallBearingTargetMatches(archWallBearingSession)&&isolatedArchWallBearingField.live();}
+function archWallBearingEditable(){return archWallBearingReady()&&$('architecture-dialog').open&&architectureTab==='walls'&&!archWallBearingInput()?.disabled&&!archWallBearingInput()?.readOnly;}
+function requireArchWallBearing(){if(desktop?.adoptDocument&&(!archWallBearingEditable()||documentActionBusy||documentActionLease)){updateArchWallBearing();throw Error('Bearing / wall-top elevation is unavailable or changed. Finish the current operation, or reload the wall. Your draft is retained.');}}
+function archWallBearingTextContext(field){
+  const owner=isolatedArchWallBearingField;if(!owner||field?.element!==owner.element)return null;
+  return {owner,session:archWallBearingSession,eligible:archWallBearingEditable(),peer:archWallThicknessInput(),peerOwner:isolatedArchWallThicknessField,peerSession:archWallThicknessSession,peerFrame:isolatedArchWallThicknessField?.frame,peerDocument:isolatedArchWallThicknessField?.document,peerOpening:archWallThicknessOpening,peerSeed:archWallThicknessSeed,peerReady:archWallThicknessReady(),peerStamp:isolatedArchWallThicknessField?.contentStamp()??null,base:archWallBaseInput(),baseOwner:isolatedArchWallBaseField,baseSession:archWallBaseSession,baseFrame:isolatedArchWallBaseField?.frame,baseDocument:isolatedArchWallBaseField?.document,baseOpening:archWallBaseOpening,baseSeed:archWallBaseSeed,baseReady:archWallBaseReady(),baseStamp:isolatedArchWallBaseField?.contentStamp()??null,startX:archWallStartXInput(),startXOwner:isolatedArchWallStartXField,startXSession:archWallStartXSession,startXFrame:isolatedArchWallStartXField?.frame,startXDocument:isolatedArchWallStartXField?.document,startXOpening:archWallStartXOpening,startXSeed:archWallStartXSeed,startXReady:archWallStartXReady(),startXStamp:isolatedArchWallStartXField?.contentStamp()??null,startY:archWallStartYInput(),startYOwner:isolatedArchWallStartYField,startYSession:archWallStartYSession,startYFrame:isolatedArchWallStartYField?.frame,startYDocument:isolatedArchWallStartYField?.document,startYOpening:archWallStartYOpening,startYSeed:archWallStartYSeed,startYReady:archWallStartYReady(),startYStamp:isolatedArchWallStartYField?.contentStamp()??null,endX:archWallEndXInput(),endXOwner:isolatedArchWallEndXField,endXSession:archWallEndXSession,endXFrame:isolatedArchWallEndXField?.frame,endXDocument:isolatedArchWallEndXField?.document,endXOpening:archWallEndXOpening,endXSeed:archWallEndXSeed,endXReady:archWallEndXReady(),endXStamp:isolatedArchWallEndXField?.contentStamp()??null,endY:archWallEndYInput(),endYOwner:isolatedArchWallEndYField,endYSession:archWallEndYSession,endYFrame:isolatedArchWallEndYField?.frame,endYDocument:isolatedArchWallEndYField?.document,endYOpening:archWallEndYOpening,endYSeed:archWallEndYSeed,endYReady:archWallEndYReady(),endYStamp:isolatedArchWallEndYField?.contentStamp()??null,nodeX:archNodeXInput(),nodeXOwner:isolatedArchNodeXField,nodeXSession:archNodeXSession,nodeXFrame:isolatedArchNodeXField?.frame,nodeXDocument:isolatedArchNodeXField?.document,nodeXOpening:archNodeXOpening,nodeXSeed:archNodeXSeed,nodeXReady:archNodeXReady(),nodeXStamp:isolatedArchNodeXField?.contentStamp()??null,nodeY:archNodeYInput(),nodeYOwner:isolatedArchNodeYField,nodeYSession:archNodeYSession,nodeYFrame:isolatedArchNodeYField?.frame,nodeYDocument:isolatedArchNodeYField?.document,nodeYOpening:archNodeYOpening,nodeYSeed:archNodeYSeed,nodeYReady:archNodeYReady(),nodeYStamp:isolatedArchNodeYField?.contentStamp()??null,station:archOpeningStationInput(),stationOwner:isolatedArchOpeningStationField,stationSession:archOpeningStationSession,stationFrame:isolatedArchOpeningStationField?.frame,stationDocument:isolatedArchOpeningStationField?.document,stationOpening:archOpeningStationOpening,stationSeed:archOpeningStationSeed,stationReady:archOpeningStationReady(),stationStamp:isolatedArchOpeningStationField?.contentStamp()??null,width:archOpeningWidthInput(),widthOwner:isolatedArchOpeningWidthField,widthSession:archOpeningWidthSession,widthFrame:isolatedArchOpeningWidthField?.frame,widthDocument:isolatedArchOpeningWidthField?.document,widthOpening:archOpeningWidthOpening,widthSeed:archOpeningWidthSeed,widthReady:archOpeningWidthReady(),widthStamp:isolatedArchOpeningWidthField?.contentStamp()??null,sill:archOpeningSillInput(),sillOwner:isolatedArchOpeningSillField,sillSession:archOpeningSillSession,sillFrame:isolatedArchOpeningSillField?.frame,sillDocument:isolatedArchOpeningSillField?.document,sillOpening:archOpeningSillOpening,sillSeed:archOpeningSillSeed,sillReady:archOpeningSillReady(),sillStamp:isolatedArchOpeningSillField?.contentStamp()??null,head:archOpeningHeadInput(),headOwner:isolatedArchOpeningHeadField,headSession:archOpeningHeadSession,headFrame:isolatedArchOpeningHeadField?.frame,headDocument:isolatedArchOpeningHeadField?.document,headOpening:archOpeningHeadOpening,headSeed:archOpeningHeadSeed,headReady:archOpeningHeadReady(),headStamp:isolatedArchOpeningHeadField?.contentStamp()??null,span:archSpanValueInput(),spanOwner:isolatedArchSpanValueField,spanSession:archSpanValueSession,spanFrame:isolatedArchSpanValueField?.frame,spanDocument:isolatedArchSpanValueField?.document,spanOpening:archSpanValueOpening,spanSeed:archSpanValueSeed,spanReady:archSpanValueReady(),spanStamp:isolatedArchSpanValueField?.contentStamp()??null,roomLabel:archRoomLabelInput(),roomLabelOwner:isolatedArchRoomLabelField,roomLabelSession:archRoomLabelSession,roomLabelFrame:isolatedArchRoomLabelField?.frame,roomLabelDocument:isolatedArchRoomLabelField?.document,roomLabelOpening:archRoomLabelOpening,roomLabelSeed:archRoomLabelSeed,roomLabelReady:archRoomLabelReady(),roomLabelStamp:isolatedArchRoomLabelField?.contentStamp()??null,ceiling:archRoomCeilingInput(),ceilingOwner:isolatedArchRoomCeilingField,ceilingSession:archRoomCeilingSession,ceilingFrame:isolatedArchRoomCeilingField?.frame,ceilingDocument:isolatedArchRoomCeilingField?.document,ceilingOpening:archRoomCeilingOpening,ceilingSeed:archRoomCeilingSeed,ceilingReady:archRoomCeilingReady(),ceilingStamp:isolatedArchRoomCeilingField?.contentStamp()??null,target:archRoomTargetInput(),targetOwner:isolatedArchRoomTargetField,targetSession:archRoomTargetSession,targetFrame:isolatedArchRoomTargetField?.frame,targetDocument:isolatedArchRoomTargetField?.document,targetOpening:archRoomTargetOpening,targetSeed:archRoomTargetSeed,targetReady:archRoomTargetReady(),targetStamp:isolatedArchRoomTargetField?.contentStamp()??null,roofMinX:archRoofMinXInput(),roofMinXOwner:isolatedArchRoofMinXField,roofMinXSession:archRoofMinXSession,roofMinXFrame:isolatedArchRoofMinXField?.frame,roofMinXDocument:isolatedArchRoofMinXField?.document,roofMinXOpening:archRoofMinXOpening,roofMinXSeed:archRoofMinXSeed,roofMinXReady:archRoofMinXReady(),roofMinXStamp:isolatedArchRoofMinXField?.contentStamp()??null,roofMinXQuantity:isolatedArchRoofMinXField?.metadataStamp()??null,roofConfirmation:archRoofMinXConfirmationStamp(),parentRevision:architectureParentRevision,tab:architectureTab,path:architectureBoundaryEntityId,peers:JSON.stringify([...$('architecture-dialog').querySelectorAll('input,select,textarea')].map(element=>[element.id,element.value,element.checked,element.disabled,element.readOnly,element.dataset?.exactValue,element.dataset?.originalDisplay,element.title])),settings:JSON.stringify(state().settings)};
+}
+function sameArchWallBearingTextContext(before){if(!before)return true;const current=archWallBearingTextContext({element:before.owner.element});return !!current&&Object.keys(before).every(key=>current[key]===before[key]);}
+function retainArchWallBearing(){if(desktop?.adoptDocument)archWallBearingSeed=Object.freeze({value:archWallBearingValue()});}
+function hideArchWallBearingMenu(){const menu=$('arch-wall-bearing-menu');if(menu)menu.hidden=true;}
+function destroyArchWallBearing(){archWallBearingOpening=null;archWallBearingSession=null;isolatedArchWallBearingField?.destroy();isolatedArchWallBearingField=null;hideArchWallBearingMenu();}
+function updateArchWallBearing(){
+  if(!desktop?.adoptDocument||!archWallBearingSession&&!archWallBearingSeed&&!isolatedArchWallBearingField||!$('architecture-dialog')?.open)return;
+  if(archWallBearingSession&&!archWallBearingTargetMatches(archWallBearingSession)){retainArchWallBearing();destroyArchWallBearing();$('arch-wall-bearing-status').textContent='The drawing or wall changed. Reload the wall or reopen Architecture; your wall-top draft is retained.';$('arch-wall-bearing-retry').hidden=true;}
+  const field=isolatedArchWallBearingField;if(field){const disabled=architectureTab!=='walls';if(field.element.disabled!==disabled)field.element.disabled=disabled;field.frame.tabIndex=disabled?-1:0;}
+  updateArchitectureWallActions();
+}
+let archWallBearingMenuIndex=0;
+function selectArchWallBearingMenu(index){const buttons=[...$('arch-wall-bearing-menu').querySelectorAll('button')];archWallBearingMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===archWallBearingMenuIndex?'2px solid #aff0df':'');$('arch-wall-bearing-menu-status').textContent=buttons[archWallBearingMenuIndex].textContent;}
+function showArchWallBearingMenu(){if(!isolatedArchWallBearingField?.focused()||!archWallBearingEditable())return;$('arch-wall-bearing-menu').hidden=false;selectArchWallBearingMenu(0);}
+function archWallBearingMenuKey(event){if($('arch-wall-bearing-menu').hidden)return false;if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectArchWallBearingMenu(event.key==='Home'?0:event.key==='End'?4:archWallBearingMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('arch-wall-bearing-menu').querySelectorAll('button')[archWallBearingMenuIndex].dataset.textAction;hideArchWallBearingMenu();void editBoundFocusedText(action);return true;}if(event.key==='Escape'){event.preventDefault();hideArchWallBearingMenu();return true;}if(event.key==='Tab')hideArchWallBearingMenu();return false;}
+async function openArchWallBearing(seed){
+  const dialog=$('architecture-dialog');if(!dialog.open)return;const session=captureArchWallBearing(),opening=Object.freeze({});archWallBearingSession=session;archWallBearingOpening=opening;
+  $('arch-wall-bearing-status').textContent='Opening bearing / wall-top elevation…';$('arch-wall-bearing-retry').hidden=true;updateArchWallBearing();
+  try{
+    const field=await createArchWallBearingField({host:$('arch-wall-bearing-host'),dialog,value:seed.value,onAction:action=>{hideArchWallBearingMenu();void editBoundFocusedText(action);},onSubmit:()=>{},onCancel:closeArchitecture,onTab:backward=>backward?archWallBaseInput()?.focus():$('arch-wall-convert').focus(),onContext:showArchWallBearingMenu,onMenuKey:archWallBearingMenuKey,onInput:()=>{}});
+    if(archWallBearingOpening!==opening||archWallBearingSeed!==seed||!archWallBearingTargetMatches(session)||!dialog.open){field.destroy();return;}
+    isolatedArchWallBearingField=Object.freeze({...field,session});archWallBearingOpening=null;archWallBearingSeed=null;$('arch-wall-bearing-status').textContent='';updateArchWallBearing();
+  }catch{if(archWallBearingOpening===opening&&archWallBearingSeed===seed&&archWallBearingSession===session){archWallBearingOpening=null;$('arch-wall-bearing-status').textContent='Bearing / wall-top elevation unavailable. Your draft is retained.';$('arch-wall-bearing-retry').hidden=false;updateArchWallBearing();}}
+}
+function replaceArchWallBearing(value){if(!desktop?.adoptDocument){$('arch-wall-bearing').value=value;return;}destroyArchWallBearing();archWallBearingSeed=Object.freeze({value:String(value)});if($('architecture-dialog').open)void openArchWallBearing(archWallBearingSeed);}
+function retryArchWallBearing(){if(!desktop?.adoptDocument||archWallBearingOpening||isolatedArchWallBearingField||!archWallBearingSeed||!archWallBearingTargetMatches(archWallBearingSession)||!$('architecture-dialog').open||documentActionBusy||documentActionLease)return false;void openArchWallBearing(archWallBearingSeed);return true;}
+
+
+function boundaryYInput(){return isolatedBoundaryYField?.element||(!desktop?.adoptDocument?$('structural-boundary-y'):null);}
+function boundaryYTargetMatches(session){
+  const draft=structuralBoundaryDraft;
+  return !!session&&session===boundaryYSession&&session.draft===draft&&session.bridge===structuralBridge&&session.editor===editor&&session.editor===structuralBridge.editor&&session.editor===draft?.editor&&session.source===structuralBridge.snapshot&&session.source===draft.snapshot&&session.source===serializedDrawing()&&session.catalog===structuralBridge.catalog&&session.owner===structuralBridge.assignmentOwner&&session.ownerValue===JSON.stringify(structuralBridge.assignmentOwner)&&session.draftOwner===draft.owner&&session.draftOwnerValue===JSON.stringify(draft.owner)&&session.ownerValue===JSON.stringify(structuralOwner())&&structuralAssignmentOwnerCurrent()&&structuralMode()==='assignments'&&structuralBridge.assignments.includes(session.row)&&session.row.id===session.id&&draft.assignmentId===session.id&&session.row.faceId===session.faceId&&draft.faceId===session.faceId;
+}
+function boundaryYReady(){return !desktop?.adoptDocument||!!isolatedBoundaryYField&&isolatedBoundaryYField.session===boundaryYSession&&!boundaryYOpening&&boundaryYTargetMatches(boundaryYSession)&&isolatedBoundaryYField.live();}
+function boundaryYEditable(){return boundaryYReady()&&$('structural-boundary-dialog').open&&$('structural-bridge-dialog').open&&!structuralBridge.busy&&!boundaryYInput()?.disabled&&!boundaryYInput()?.readOnly;}
+function boundaryYTextContext(field){
+  const owner=isolatedBoundaryYField;if(!owner||field?.element!==owner.element)return null;
+  const {editor:sourceEditor,focus,...data}=structuralBridge,{editor:draftEditor,focus:draftFocus,...draft}=structuralBoundaryDraft||{},x=boundaryXInput();
+  return {owner,session:boundaryYSession,draft:structuralBoundaryDraft,row:boundaryYSession?.row,sourceEditor,draftEditor,eligible:boundaryYEditable(),selectionRevision:structuralSelectionRevision,data:JSON.stringify(data),boundary:JSON.stringify(draft),settings:JSON.stringify(state().settings),x,xField:isolatedBoundaryXField,xSession:boundaryXSession,xFrame:isolatedBoundaryXField?.frame,xDocument:isolatedBoundaryXField?.document,xOpening:boundaryXOpening,xReady:boundaryXReady(),xStamp:isolatedBoundaryXField?.contentStamp()??null,assignmentStamp:assignmentAreaPeerStamp(),assignmentNameStamp:assignmentLabelPeerStamp(),itemStamp:deadLoadLabelPeerStamp(),psfStamp:deadLoadPsfPeerStamp(),comparisonLabel:isolatedStructuralLabelField?.contentStamp()??null,comparisonArea:isolatedStructuralAreaField?.numberStamp()??null,constraints:JSON.stringify([owner.element.type,owner.element.maxLength,owner.element.required,owner.element.disabled,owner.element.readOnly])};
+}
+function sameBoundaryYTextContext(before){if(!before)return true;const current=boundaryYTextContext({element:before.owner.element});return !!current&&Object.keys(before).every(key=>current[key]===before[key]);}
+function hideBoundaryYMenu(){const menu=$('boundary-y-menu');if(menu)menu.hidden=true;}
+function destroyBoundaryYField(){boundaryYOpening=null;boundaryYSession=null;isolatedBoundaryYField?.destroy();isolatedBoundaryYField=null;hideBoundaryYMenu();}
+function updateBoundaryY(){
+  if(!desktop?.adoptDocument)return;
+  const field=isolatedBoundaryYField;
+  if(boundaryYSession&&!boundaryYTargetMatches(boundaryYSession)){boundaryYSeed=Object.freeze({value:field?.element.value??boundaryYSeed?.value??''});destroyBoundaryYField();$('boundary-y-status').textContent='The boundary owner changed. Cancel and reopen this editor; the coordinate draft is retained.';$('boundary-y-retry').hidden=true;}
+  if(isolatedBoundaryYField){const disabled=structuralBridge.busy||!boundaryYTargetMatches(boundaryYSession);isolatedBoundaryYField.element.disabled=disabled;isolatedBoundaryYField.frame.tabIndex=disabled?-1:0;}
+  $('structural-boundary-add-point').disabled=!boundaryXReady()||!boundaryYReady()||structuralBridge.busy;
+}
+let boundaryYMenuIndex=0;
+function selectBoundaryYMenu(index){const buttons=[...$('boundary-y-menu').querySelectorAll('button')];boundaryYMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===boundaryYMenuIndex?'2px solid #aff0df':'');$('boundary-y-menu-status').textContent=buttons[boundaryYMenuIndex].textContent;}
+function showBoundaryYMenu(){if(!isolatedBoundaryYField?.focused()||!boundaryYEditable())return;$('boundary-y-menu').hidden=false;selectBoundaryYMenu(0);}
+function boundaryYMenuKey(event){if($('boundary-y-menu').hidden)return false;if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectBoundaryYMenu(event.key==='Home'?0:event.key==='End'?4:boundaryYMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('boundary-y-menu').querySelectorAll('button')[boundaryYMenuIndex].dataset.textAction;hideBoundaryYMenu();void editBoundFocusedText(action);return true;}if(event.key==='Escape'){event.preventDefault();hideBoundaryYMenu();return true;}if(event.key==='Tab')hideBoundaryYMenu();return false;}
+async function openBoundaryYField(seed){
+  const draft=structuralBoundaryDraft,row=structuralBridge.assignments.find(row=>row.id===draft?.assignmentId),dialog=$('structural-boundary-dialog');if(!draft||!row||!dialog.open)return;
+  const session=Object.freeze({bridge:structuralBridge,editor,source:structuralBridge.snapshot,catalog:structuralBridge.catalog,owner:structuralBridge.assignmentOwner,ownerValue:JSON.stringify(structuralBridge.assignmentOwner),draft,draftOwner:draft.owner,draftOwnerValue:JSON.stringify(draft.owner),row,id:row.id,faceId:row.faceId}),opening=Object.freeze({});boundaryYSession=session;boundaryYOpening=opening;
+  $('boundary-y-status').textContent='Opening World Y…';$('boundary-y-retry').hidden=true;updateBoundaryY();
+  try{
+    const field=await createBoundaryYField({host:$('boundary-y-host'),dialog,value:seed.value,onAction:action=>{hideBoundaryYMenu();void editBoundFocusedText(action);},onSubmit:structuralBoundaryAddExact,onCancel:closeStructuralBoundary,onTab:backward=>backward?boundaryXInput()?.focus():$('structural-boundary-add-point').focus(),onContext:showBoundaryYMenu,onMenuKey:boundaryYMenuKey,onInput:()=>{}});
+    if(boundaryYOpening!==opening||boundaryYSeed!==seed||!boundaryYTargetMatches(session)||!dialog.open){field.destroy();return;}
+    isolatedBoundaryYField=Object.freeze({...field,session});boundaryYOpening=null;boundaryYSeed=null;$('boundary-y-status').textContent='';updateBoundaryY();
+  }catch{if(boundaryYOpening===opening&&boundaryYSeed===seed&&boundaryYSession===session){boundaryYOpening=null;$('boundary-y-status').textContent='World Y unavailable. Your coordinate draft is retained.';$('boundary-y-retry').hidden=false;updateBoundaryY();}}
+}
+function replaceBoundaryY(value){if(!desktop?.adoptDocument){$('structural-boundary-y').value=value;return;}destroyBoundaryYField();boundaryYSeed=Object.freeze({value:String(value)});if($('structural-boundary-dialog').open)void openBoundaryYField(boundaryYSeed);}
+function retryBoundaryY(){if(!desktop?.adoptDocument||boundaryYOpening||isolatedBoundaryYField||!boundaryYSeed||!boundaryYTargetMatches(boundaryYSession)||!$('structural-boundary-dialog').open||documentActionBusy||structuralBridge.busy)return false;void openBoundaryYField(boundaryYSeed);return true;}
+function boundaryXInput(){return isolatedBoundaryXField?.element||(!desktop?.adoptDocument?$('structural-boundary-x'):null);}
+function boundaryXTargetMatches(session){
+  const draft=structuralBoundaryDraft;
+  return !!session&&session===boundaryXSession&&session.draft===draft&&session.bridge===structuralBridge&&session.editor===editor&&session.editor===structuralBridge.editor&&session.editor===draft?.editor&&session.source===structuralBridge.snapshot&&session.source===draft.snapshot&&session.source===serializedDrawing()&&session.catalog===structuralBridge.catalog&&session.owner===structuralBridge.assignmentOwner&&session.ownerValue===JSON.stringify(structuralBridge.assignmentOwner)&&session.draftOwner===draft.owner&&session.draftOwnerValue===JSON.stringify(draft.owner)&&session.ownerValue===JSON.stringify(structuralOwner())&&structuralAssignmentOwnerCurrent()&&structuralMode()==='assignments'&&structuralBridge.assignments.includes(session.row)&&session.row.id===session.id&&draft.assignmentId===session.id&&session.row.faceId===session.faceId&&draft.faceId===session.faceId;
+}
+function boundaryXReady(){return !desktop?.adoptDocument||!!isolatedBoundaryXField&&isolatedBoundaryXField.session===boundaryXSession&&!boundaryXOpening&&boundaryXTargetMatches(boundaryXSession)&&isolatedBoundaryXField.live();}
+function boundaryXEditable(){return boundaryXReady()&&$('structural-boundary-dialog').open&&$('structural-bridge-dialog').open&&!structuralBridge.busy&&!boundaryXInput()?.disabled&&!boundaryXInput()?.readOnly;}
+function boundaryXTextContext(field){
+  const owner=isolatedBoundaryXField;if(!owner||field?.element!==owner.element)return null;
+  const {editor:sourceEditor,focus,...data}=structuralBridge,{editor:draftEditor,focus:draftFocus,...draft}=structuralBoundaryDraft||{},y=boundaryYInput();
+  return {owner,session:boundaryXSession,draft:structuralBoundaryDraft,row:boundaryXSession?.row,sourceEditor,draftEditor,eligible:boundaryXEditable(),selectionRevision:structuralSelectionRevision,data:JSON.stringify(data),boundary:JSON.stringify(draft),settings:JSON.stringify(state().settings),y,yField:isolatedBoundaryYField,ySession:boundaryYSession,yFrame:isolatedBoundaryYField?.frame,yDocument:isolatedBoundaryYField?.document,yOpening:boundaryYOpening,yReady:boundaryYReady(),yStamp:isolatedBoundaryYField?.contentStamp()??null,assignmentStamp:assignmentAreaPeerStamp(),assignmentNameStamp:assignmentLabelPeerStamp(),itemStamp:deadLoadLabelPeerStamp(),psfStamp:deadLoadPsfPeerStamp(),comparisonLabel:isolatedStructuralLabelField?.contentStamp()??null,comparisonArea:isolatedStructuralAreaField?.numberStamp()??null,constraints:JSON.stringify([owner.element.type,owner.element.maxLength,owner.element.required,owner.element.disabled,owner.element.readOnly])};
+}
+function sameBoundaryXTextContext(before){if(!before)return true;const current=boundaryXTextContext({element:before.owner.element});return !!current&&Object.keys(before).every(key=>current[key]===before[key]);}
+function hideBoundaryXMenu(){const menu=$('boundary-x-menu');if(menu)menu.hidden=true;}
+function destroyBoundaryXField(){boundaryXOpening=null;boundaryXSession=null;isolatedBoundaryXField?.destroy();isolatedBoundaryXField=null;hideBoundaryXMenu();}
+function updateBoundaryX(){
+  if(!desktop?.adoptDocument)return;
+  const field=isolatedBoundaryXField;
+  if(boundaryXSession&&!boundaryXTargetMatches(boundaryXSession)){boundaryXSeed=Object.freeze({value:field?.element.value??boundaryXSeed?.value??''});destroyBoundaryXField();$('boundary-x-status').textContent='The boundary owner changed. Cancel and reopen this editor; the coordinate draft is retained.';$('boundary-x-retry').hidden=true;}
+  if(isolatedBoundaryXField){const disabled=structuralBridge.busy||!boundaryXTargetMatches(boundaryXSession);isolatedBoundaryXField.element.disabled=disabled;isolatedBoundaryXField.frame.tabIndex=disabled?-1:0;}
+  $('structural-boundary-add-point').disabled=!boundaryXReady()||!boundaryYReady()||structuralBridge.busy;
+}
+let boundaryXMenuIndex=0;
+function selectBoundaryXMenu(index){const buttons=[...$('boundary-x-menu').querySelectorAll('button')];boundaryXMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===boundaryXMenuIndex?'2px solid #aff0df':'');$('boundary-x-menu-status').textContent=buttons[boundaryXMenuIndex].textContent;}
+function showBoundaryXMenu(){if(!isolatedBoundaryXField?.focused()||!boundaryXEditable())return;$('boundary-x-menu').hidden=false;selectBoundaryXMenu(0);}
+function boundaryXMenuKey(event){if($('boundary-x-menu').hidden)return false;if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectBoundaryXMenu(event.key==='Home'?0:event.key==='End'?4:boundaryXMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('boundary-x-menu').querySelectorAll('button')[boundaryXMenuIndex].dataset.textAction;hideBoundaryXMenu();void editBoundFocusedText(action);return true;}if(event.key==='Escape'){event.preventDefault();hideBoundaryXMenu();return true;}if(event.key==='Tab')hideBoundaryXMenu();return false;}
+async function openBoundaryXField(seed){
+  const draft=structuralBoundaryDraft,row=structuralBridge.assignments.find(row=>row.id===draft?.assignmentId),dialog=$('structural-boundary-dialog');if(!draft||!row||!dialog.open)return;
+  const session=Object.freeze({bridge:structuralBridge,editor,source:structuralBridge.snapshot,catalog:structuralBridge.catalog,owner:structuralBridge.assignmentOwner,ownerValue:JSON.stringify(structuralBridge.assignmentOwner),draft,draftOwner:draft.owner,draftOwnerValue:JSON.stringify(draft.owner),row,id:row.id,faceId:row.faceId}),opening=Object.freeze({});boundaryXSession=session;boundaryXOpening=opening;
+  $('boundary-x-status').textContent='Opening World X…';$('boundary-x-retry').hidden=true;updateBoundaryX();
+  try{
+    const field=await createBoundaryXField({host:$('boundary-x-host'),dialog,value:seed.value,onAction:action=>{hideBoundaryXMenu();void editBoundFocusedText(action);},onSubmit:structuralBoundaryAddExact,onCancel:closeStructuralBoundary,onTab:backward=>backward?$('structural-boundary-svg').focus():boundaryYInput()?.focus(),onContext:showBoundaryXMenu,onMenuKey:boundaryXMenuKey,onInput:()=>{}});
+    if(boundaryXOpening!==opening||boundaryXSeed!==seed||!boundaryXTargetMatches(session)||!dialog.open){field.destroy();return;}
+    isolatedBoundaryXField=Object.freeze({...field,session});boundaryXOpening=null;boundaryXSeed=null;$('boundary-x-status').textContent='';updateBoundaryX();
+  }catch{if(boundaryXOpening===opening&&boundaryXSeed===seed&&boundaryXSession===session){boundaryXOpening=null;$('boundary-x-status').textContent='World X unavailable. Your coordinate draft is retained.';$('boundary-x-retry').hidden=false;updateBoundaryX();}}
+}
+function replaceBoundaryX(value){if(!desktop?.adoptDocument){$('structural-boundary-x').value=value;return;}destroyBoundaryXField();boundaryXSeed=Object.freeze({value:String(value)});if($('structural-boundary-dialog').open)void openBoundaryXField(boundaryXSeed);}
+function retryBoundaryX(){if(!desktop?.adoptDocument||boundaryXOpening||isolatedBoundaryXField||!boundaryXSeed||!boundaryXTargetMatches(boundaryXSession)||!$('structural-boundary-dialog').open||documentActionBusy||structuralBridge.busy)return false;void openBoundaryXField(boundaryXSeed);return true;}
+
+function structuralLabelInput(){return isolatedStructuralLabelField?.element||(!desktop?.adoptDocument?$('structural-member-label'):null);}
+function structuralLabelTargetMatches(session){
+  return !!session&&session===structuralLabelSession&&session.bridge===structuralBridge&&session.editor===editor&&session.editor===structuralBridge.editor&&session.source===structuralBridge.snapshot&&session.catalog===structuralBridge.catalog&&session.source===serializedDrawing();
+}
+function structuralLabelReady(){return !desktop?.adoptDocument||!!isolatedStructuralLabelField&&isolatedStructuralLabelField.session===structuralLabelSession&&!structuralLabelOpening&&structuralLabelTargetMatches(structuralLabelSession)&&isolatedStructuralLabelField.live();}
+function structuralLabelEditable(){return structuralLabelReady()&&structuralMode()==='comparison'&&!structuralBridge.busy&&!$('structural-comparison').hidden&&!structuralLabelInput()?.disabled&&!structuralLabelInput()?.readOnly;}
+function structuralLabelSnapshot(){
+  const field=isolatedStructuralLabelField;if(!desktop?.adoptDocument)return null;
+  return field?{owner:field,element:field.element,document:field.document,frame:field.frame,session:field.session,ready:structuralLabelReady(),stamp:field.contentStamp()}:null;
+}
+function structuralLabelTextContext(field){
+  if(!isolatedStructuralLabelField||field?.element!==isolatedStructuralLabelField.element)return null;
+  const {editor:sourceEditor,focus,...data}=structuralBridge;
+  return {owner:isolatedStructuralLabelField,session:structuralLabelSession,sourceEditor,source:structuralBridge.snapshot,catalog:structuralBridge.catalog,eligible:structuralLabelEditable(),selectionRevision:structuralSelectionRevision,assignmentStamp:assignmentAreaPeerStamp(),assignmentNameStamp:assignmentLabelPeerStamp(),deadLoadStamp:deadLoadLabelPeerStamp(),psfStamp:deadLoadPsfPeerStamp(),areaStamp:isolatedStructuralAreaField?.numberStamp()??null,areaSession:structuralAreaSession,data:JSON.stringify(data),peers:JSON.stringify([...$('structural-bridge-dialog').querySelectorAll('input,select,textarea')].map(e=>[e.id,e.value,e.checked,e.selectedIndex,e.disabled])),constraints:JSON.stringify([field.element.type,field.element.maxLength,field.element.disabled,field.element.readOnly])};
+}
+function sameStructuralLabelTextContext(before){
+  if(!before)return true;const current=structuralLabelTextContext({element:before.owner.element});return !!current&&Object.keys(before).every(key=>current[key]===before[key]);
+}
+function hideStructuralLabelMenu(){const menu=$('structural-label-menu');if(menu)menu.hidden=true;}
+function destroyStructuralLabelField(){structuralLabelOpening=null;structuralLabelSession=null;isolatedStructuralLabelField?.destroy();isolatedStructuralLabelField=null;hideStructuralLabelMenu();}
+function structuralLabelReplacementValue(){return isolatedStructuralLabelField?.element.value??structuralLabelSeed?.value??$('structural-member-label')?.value??'';}
+function closeStructuralLabelField(){if(desktop?.adoptDocument)structuralLabelSeed=Object.freeze({value:structuralLabelReplacementValue()});destroyStructuralLabelField();}
+function structuralLabelDisabled(){return structuralBridge.busy||structuralMode()!=='comparison'||!structuralLabelTargetMatches(structuralLabelSession);}
+function updateStructuralLabelDisabled(){const field=isolatedStructuralLabelField;if(!field)return;const disabled=structuralLabelDisabled();if(field.element.disabled!==disabled)field.element.disabled=disabled;const tabIndex=disabled?-1:0;if(field.frame.tabIndex!==tabIndex)field.frame.tabIndex=tabIndex;}
+let structuralLabelMenuIndex=0;
+function selectStructuralLabelMenu(index){const buttons=[...$('structural-label-menu').querySelectorAll('button')];structuralLabelMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===structuralLabelMenuIndex?'2px solid #aff0df':'');$('structural-label-menu-status').textContent=buttons[structuralLabelMenuIndex].textContent;}
+function showStructuralLabelMenu(){if(!isolatedStructuralLabelField?.focused()||!structuralLabelEditable())return;$('structural-label-menu').hidden=false;selectStructuralLabelMenu(0);}
+function structuralLabelMenuKey(event){
+  if($('structural-label-menu').hidden)return false;
+  if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectStructuralLabelMenu(event.key==='Home'?0:event.key==='End'?4:structuralLabelMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}
+  if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('structural-label-menu').querySelectorAll('button')[structuralLabelMenuIndex].dataset.textAction;hideStructuralLabelMenu();void editBoundFocusedText(action);return true;}
+  if(event.key==='Escape'){event.preventDefault();hideStructuralLabelMenu();return true;}if(event.key==='Tab')hideStructuralLabelMenu();return false;
+}
+function structuralLabelInputChanged(session){
+  const owner=isolatedStructuralLabelField;if(!owner||owner.session!==session||!structuralLabelTargetMatches(session)||!owner.live())return;
+  const before=structuralLabelTextContext({element:owner.element});
+  const apply=()=>{if(isolatedStructuralLabelField===owner&&owner.session===session&&structuralLabelTargetMatches(session)&&owner.live()&&sameStructuralLabelTextContext(before))structuralSelectionChanged();};
+  if(documentTextOperation?.field===owner.element&&documentTextOperation.isDispatching()){const operation=documentTextOperation;queueMicrotask(()=>{const current=documentTextOperation===operation&&documentActionLease===operation,finished=documentTextOperation===null&&documentActionLease===null&&!documentActionBusy;if(!current&&!finished)return;apply();});}else apply();
+}
+async function openStructuralLabelField(seed){
+  const dialog=$('structural-bridge-dialog'),session=Object.freeze({bridge:structuralBridge,editor,source:structuralBridge.snapshot,catalog:structuralBridge.catalog}),opening=Object.freeze({});structuralLabelSession=session;structuralLabelOpening=opening;
+  $('structural-label-status').textContent='Opening member label…';$('structural-label-retry').hidden=true;
+  try{
+    const field=await createStructuralLabelField({host:$('structural-label-host'),dialog,value:seed.value,onAction:action=>{hideStructuralLabelMenu();void editBoundFocusedText(action);},onSubmit:()=>{},onCancel:closeStructuralBridge,onTab:backward=>backward&&structuralAreaEditable()?isolatedStructuralAreaField.focus():$('structural-room-summary').focus(),onContext:showStructuralLabelMenu,onMenuKey:structuralLabelMenuKey,onInput:()=>structuralLabelInputChanged(session)});
+    if(structuralLabelOpening!==opening||structuralLabelSeed!==seed||!structuralLabelTargetMatches(session)||!dialog.open){field.destroy();return;}
+    isolatedStructuralLabelField=Object.freeze({...field,session});structuralLabelOpening=null;structuralLabelSeed=null;$('structural-label-status').textContent='';updateStructuralLabelDisabled();renderStructuralBridge({preserveDraft:true});
+  }catch{if(structuralLabelOpening===opening&&structuralLabelSeed===seed&&structuralLabelSession===session){structuralLabelOpening=null;$('structural-label-status').textContent='Member label unavailable. Your draft is retained; retry to reopen it.';$('structural-label-retry').hidden=false;}}
+}
+function replaceStructuralLabel(value){
+  if(!desktop?.adoptDocument){$('structural-member-label').value=value;return;}
+  destroyStructuralLabelField();structuralLabelSeed=Object.freeze({value:String(value)});
+  if($('structural-bridge-dialog').open)void openStructuralLabelField(structuralLabelSeed);
+}
+function retryStructuralLabel(){if(!desktop?.adoptDocument||structuralLabelOpening||isolatedStructuralLabelField||!structuralLabelSeed||!$('structural-bridge-dialog').open||!structuralSourceCurrent()||documentActionBusy||structuralBridge.busy)return false;void openStructuralLabelField(structuralLabelSeed);return true;}
+
+function structuralAreaInput(){return isolatedStructuralAreaField?.element||(!desktop?.adoptDocument?$('structural-member-area'):null);}
+function structuralAreaTargetMatches(session){
+  return !!session&&session===structuralAreaSession&&session.bridge===structuralBridge&&session.editor===editor&&session.editor===structuralBridge.editor&&session.source===structuralBridge.snapshot&&session.catalog===structuralBridge.catalog&&session.source===serializedDrawing();
+}
+function structuralAreaReady(){return !desktop?.adoptDocument||!!isolatedStructuralAreaField&&isolatedStructuralAreaField.session===structuralAreaSession&&!structuralAreaOpening&&structuralAreaTargetMatches(structuralAreaSession)&&isolatedStructuralAreaField.live();}
+function structuralAreaEditable(){return structuralAreaReady()&&structuralMode()==='comparison'&&!structuralBridge.busy&&!$('structural-comparison').hidden&&!structuralAreaInput()?.disabled&&!structuralAreaInput()?.readOnly;}
+function structuralAreaSnapshot(){
+  const field=isolatedStructuralAreaField;if(!desktop?.adoptDocument)return null;
+  return field?{owner:field,element:field.element,document:field.document,frame:field.frame,session:field.session,ready:structuralAreaReady(),stamp:field.numberStamp()}:null;
+}
+function structuralAreaTextContext(field){
+  if(!isolatedStructuralAreaField||field?.element!==isolatedStructuralAreaField.element)return null;
+  const {editor:sourceEditor,focus,...data}=structuralBridge;
+  return {owner:isolatedStructuralAreaField,session:structuralAreaSession,sourceEditor,source:structuralBridge.snapshot,catalog:structuralBridge.catalog,eligible:structuralAreaEditable(),selectionRevision:structuralSelectionRevision,assignmentStamp:assignmentAreaPeerStamp(),assignmentNameStamp:assignmentLabelPeerStamp(),deadLoadStamp:deadLoadLabelPeerStamp(),psfStamp:deadLoadPsfPeerStamp(),labelStamp:isolatedStructuralLabelField?.contentStamp()??null,data:JSON.stringify(data),peers:JSON.stringify([...$('structural-bridge-dialog').querySelectorAll('input,select,textarea')].map(e=>[e.id,e.value,e.checked,e.selectedIndex,e.disabled])),constraints:JSON.stringify([field.element.type,field.element.min,field.element.max,field.element.step,field.element.required,field.element.disabled,field.element.readOnly])};
+}
+function sameStructuralAreaTextContext(before){
+  if(!before)return true;const current=structuralAreaTextContext({element:before.owner.element});return !!current&&Object.keys(before).every(key=>current[key]===before[key]);
+}
+function hideStructuralAreaMenu(){const menu=$('structural-area-menu');if(menu)menu.hidden=true;}
+function destroyStructuralAreaField(){structuralAreaOpening=null;structuralAreaSession=null;isolatedStructuralAreaField?.destroy();isolatedStructuralAreaField=null;hideStructuralAreaMenu();}
+function structuralAreaReplacementValue(){return isolatedStructuralAreaField?.element.value??structuralAreaSeed?.value??$('structural-member-area')?.value??'';}
+function closeStructuralAreaField(){if(desktop?.adoptDocument)structuralAreaSeed=Object.freeze({value:structuralAreaReplacementValue()});destroyStructuralAreaField();}
+function structuralAreaDisabled(){return structuralBridge.busy||structuralMode()!=='comparison'||!structuralAreaTargetMatches(structuralAreaSession);}
+function updateStructuralAreaDisabled(){const field=isolatedStructuralAreaField;if(!field)return;const disabled=structuralAreaDisabled();if(field.element.disabled!==disabled)field.element.disabled=disabled;const tabIndex=disabled?-1:0;if(field.frame.tabIndex!==tabIndex)field.frame.tabIndex=tabIndex;}
+let structuralAreaMenuIndex=0;
+function selectStructuralAreaMenu(index){const buttons=[...$('structural-area-menu').querySelectorAll('button')];structuralAreaMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===structuralAreaMenuIndex?'2px solid #aff0df':'');$('structural-area-menu-status').textContent=buttons[structuralAreaMenuIndex].textContent;}
+function showStructuralAreaMenu(){if(!isolatedStructuralAreaField?.focused()||!structuralAreaEditable())return;$('structural-area-menu').hidden=false;selectStructuralAreaMenu(0);}
+function structuralAreaMenuKey(event){
+  if($('structural-area-menu').hidden)return false;
+  if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectStructuralAreaMenu(event.key==='Home'?0:event.key==='End'?1:structuralAreaMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}
+  if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('structural-area-menu').querySelectorAll('button')[structuralAreaMenuIndex].dataset.textAction;hideStructuralAreaMenu();void editBoundFocusedText(action);return true;}
+  if(event.key==='Escape'){event.preventDefault();hideStructuralAreaMenu();return true;}if(event.key==='Tab')hideStructuralAreaMenu();return false;
+}
+function structuralAreaInputChanged(session){
+  const owner=isolatedStructuralAreaField;if(!owner||owner.session!==session||!structuralAreaTargetMatches(session)||!owner.live())return;
+  const before=structuralAreaTextContext({element:owner.element});
+  const apply=()=>{if(isolatedStructuralAreaField===owner&&owner.session===session&&structuralAreaTargetMatches(session)&&owner.live()&&sameStructuralAreaTextContext(before))structuralSelectionChanged();};
+  if(documentTextOperation?.field===owner.element&&documentTextOperation.isDispatching()){const operation=documentTextOperation;queueMicrotask(()=>{const current=documentTextOperation===operation&&documentActionLease===operation,finished=documentTextOperation===null&&documentActionLease===null&&!documentActionBusy;if(!current&&!finished)return;apply();});}else apply();
+}
+async function openStructuralAreaField(seed){
+  const dialog=$('structural-bridge-dialog'),session=Object.freeze({bridge:structuralBridge,editor,source:structuralBridge.snapshot,catalog:structuralBridge.catalog}),opening=Object.freeze({});structuralAreaSession=session;structuralAreaOpening=opening;
+  $('structural-area-status').textContent='Opening member area…';$('structural-area-retry').hidden=true;
+  try{
+    const field=await createStructuralAreaField({host:$('structural-area-host'),dialog,value:seed.value,onAction:action=>{hideStructuralAreaMenu();void editBoundFocusedText(action);},onSubmit:()=>{},onCancel:closeStructuralBridge,onTab:backward=>backward?$('structural-face').focus():structuralLabelEditable()?isolatedStructuralLabelField.focus():$('structural-room-summary').focus(),onContext:showStructuralAreaMenu,onMenuKey:structuralAreaMenuKey,onInput:()=>structuralAreaInputChanged(session)});
+    if(structuralAreaOpening!==opening||structuralAreaSeed!==seed||!structuralAreaTargetMatches(session)||!dialog.open){field.destroy();return;}
+    isolatedStructuralAreaField=Object.freeze({...field,session});structuralAreaOpening=null;structuralAreaSeed=null;$('structural-area-status').textContent='';updateStructuralAreaDisabled();renderStructuralBridge({preserveDraft:true});
+  }catch{if(structuralAreaOpening===opening&&structuralAreaSeed===seed&&structuralAreaSession===session){structuralAreaOpening=null;$('structural-area-status').textContent='Member area unavailable. Your draft is retained; retry to reopen it.';$('structural-area-retry').hidden=false;}}
+}
+function replaceStructuralArea(value){
+  if(!desktop?.adoptDocument){$('structural-member-area').value=value;return;}
+  destroyStructuralAreaField();structuralAreaSeed=Object.freeze({value:String(value)});
+  if($('structural-bridge-dialog').open)void openStructuralAreaField(structuralAreaSeed);
+}
+function retryStructuralArea(){if(!desktop?.adoptDocument||structuralAreaOpening||isolatedStructuralAreaField||!structuralAreaSeed||!$('structural-bridge-dialog').open||!structuralSourceCurrent()||documentActionBusy||structuralBridge.busy)return false;void openStructuralAreaField(structuralAreaSeed);return true;}
+
+function assignmentAreaTargetMatches(session){
+  return !!session&&session.bridge===structuralBridge&&session.editor===editor&&session.editor===structuralBridge.editor&&session.source===structuralBridge.snapshot&&session.source===serializedDrawing()&&session.catalog===structuralBridge.catalog&&session.owner===structuralBridge.assignmentOwner&&session.ownerValue===JSON.stringify(structuralBridge.assignmentOwner)&&structuralAssignmentOwnerCurrent()&&structuralMode()==='assignments'&&structuralBridge.assignments.includes(session.row)&&session.row.id===session.id&&session.row.faceId===session.faceId&&(session.row.areaMode||'explicit-area')===session.areaMode&&session.areaMode==='explicit-area';
+}
+function assignmentAreaOwner(field){return field?[...assignmentAreaFields.values()].find(entry=>entry.field===field)||null:null;}
+function assignmentAreaEditable(field){const entry=assignmentAreaOwner(field);return !!entry&&assignmentAreaTargetMatches(entry.session)&&field.live()&&!structuralBridge.busy&&!$('structural-assignments').hidden&&!field.element.disabled&&!field.element.readOnly;}
+function assignmentAreaSnapshots(){return [...assignmentAreaFields.values()].map(entry=>({row:entry.row,owner:entry.field,session:entry.session,opening:entry.opening,element:entry.field?.element,document:entry.field?.document,frame:entry.field?.frame,stamp:entry.field?.numberStamp(),ready:!!entry.field&&entry.field.live()&&assignmentAreaTargetMatches(entry.session)}));}
+function assignmentAreaPeerStamp(excluded=null){return JSON.stringify([...assignmentAreaFields.values()].map(entry=>[entry.session.id,entry.field===excluded?null:entry.field?.numberStamp()??null]));}
+function assignmentAreaTextContext(field){
+  const owner=registeredIsolatedField(field?.element),entry=assignmentAreaOwner(owner);if(!entry)return null;
+  const {editor:sourceEditor,focus,...data}=structuralBridge;
+  return {owner,session:entry.session,row:entry.row,sourceEditor,eligible:assignmentAreaEditable(owner),selectionRevision:structuralSelectionRevision,data:JSON.stringify(data),peers:JSON.stringify([...$('structural-bridge-dialog').querySelectorAll('input,select,textarea')].map(e=>[e,e.value,e.checked,e.selectedIndex,e.disabled]).map(([e,...values])=>[e.id,e.dataset.assignmentField,e.dataset.deadLoadField,...values])),areaPeers:assignmentAreaPeerStamp(owner),namePeers:assignmentLabelPeerStamp(),itemPeers:deadLoadLabelPeerStamp(),psfPeers:deadLoadPsfPeerStamp(),labelStamp:isolatedStructuralLabelField?.contentStamp()??null,comparisonStamp:isolatedStructuralAreaField?.numberStamp()??null,constraints:JSON.stringify([owner.element.type,owner.element.min,owner.element.max,owner.element.step,owner.element.required,owner.element.disabled,owner.element.readOnly])};
+}
+function sameAssignmentAreaTextContext(before){if(!before)return true;const current=assignmentAreaTextContext({element:before.owner.element});return !!current&&Object.keys(before).every(key=>current[key]===before[key]);}
+function retireAssignmentArea(row){const entry=assignmentAreaFields.get(row);if(!entry)return;entry.opening=null;entry.field?.destroy();assignmentAreaFields.delete(row);}
+function closeAssignmentAreas(){for(const row of [...assignmentAreaFields.keys()])retireAssignmentArea(row);}
+function updateAssignmentAreas(){
+  for(const [row,entry]of assignmentAreaFields){if(!assignmentAreaTargetMatches(entry.session)||!$('structural-bridge-dialog').open){retireAssignmentArea(row);continue;}const field=entry.field;if(!field)continue;const disabled=structuralBridge.busy||!structuralSourceCurrent()||!structuralAssignmentOwnerCurrent()||structuralMode()!=='assignments';if(field.element.disabled!==disabled)field.element.disabled=disabled;field.frame.tabIndex=disabled?-1:0;}
+}
+function assignmentAreasReady(){return !desktop?.adoptDocument||structuralMode()!=='assignments'||!structuralAssignmentOwnerCurrent()||structuralBridge.assignments.filter(row=>(row.areaMode||'explicit-area')==='explicit-area').every(row=>{const entry=assignmentAreaFields.get(row);return !!entry?.field&&assignmentAreaTargetMatches(entry.session)&&entry.field.live();});}
+function assignmentAreaInputChanged(entry){
+  const field=entry.field;if(!field||assignmentAreaFields.get(entry.row)!==entry||!assignmentAreaTargetMatches(entry.session)||!field.live())return;
+  const before=assignmentAreaTextContext({element:field.element}),value=field.element.value;
+  const apply=()=>{if(assignmentAreaFields.get(entry.row)!==entry||!assignmentAreaTargetMatches(entry.session)||!field.live()||field.element.value!==value||!sameAssignmentAreaTextContext(before))return;entry.row.projectedTributaryAreaSF=value;invalidateStructuralDraft();renderStructuralBridge();};
+  if(documentTextOperation?.field===field.element&&documentTextOperation.isDispatching()){const operation=documentTextOperation;queueMicrotask(()=>{const current=documentTextOperation===operation&&documentActionLease===operation,finished=documentTextOperation===null&&documentActionLease===null&&!documentActionBusy;if(current||finished)apply();});}else apply();
+}
+function assignmentAreaTab(entry,backward){const target=backward?entry.card.querySelector('[data-assignment-field="areaMode"]'):entry.card.querySelector('[data-assignment-action="exact-maximum"]');target?.focus();}
+async function openAssignmentArea(entry){
+  if(entry.opening||entry.field||assignmentAreaFields.get(entry.row)!==entry||!assignmentAreaTargetMatches(entry.session)||!$('structural-bridge-dialog').open)return;
+  const opening=Object.freeze({});entry.opening=opening;entry.status.textContent='Opening projected area…';entry.retry.hidden=true;
+  try{
+    const field=await createAssignmentAreaField({host:entry.host,dialog:$('structural-bridge-dialog'),frameId:'assignment-area-frame-'+(++assignmentAreaSerial),value:String(entry.row.projectedTributaryAreaSF??''),onAction:action=>{entry.menu.hidden=true;void editBoundFocusedText(action);},onSubmit:()=>{},onCancel:closeStructuralBridge,onTab:backward=>assignmentAreaTab(entry,backward),onContext:()=>{if(assignmentAreaEditable(entry.field)){entry.menu.hidden=false;entry.menuIndex=0;entry.status.textContent='Undo';}},onMenuKey:event=>{if(entry.menu.hidden)return false;if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();entry.menuIndex=event.key==='Home'?0:event.key==='End'?1:1-entry.menuIndex;entry.status.textContent=entry.menuIndex?'Redo':'Undo';return true;}if(['Enter',' '].includes(event.key)){event.preventDefault();entry.menu.hidden=true;void editBoundFocusedText(entry.menuIndex?'redo':'undo');return true;}if(event.key==='Escape'){event.preventDefault();entry.menu.hidden=true;return true;}if(event.key==='Tab')entry.menu.hidden=true;return false;},onInput:()=>assignmentAreaInputChanged(entry)});
+    if(entry.opening!==opening||assignmentAreaFields.get(entry.row)!==entry||!assignmentAreaTargetMatches(entry.session)||!$('structural-bridge-dialog').open){field.destroy();return;}
+    entry.field=Object.freeze({...field,session:entry.session});entry.opening=null;entry.status.textContent='';updateAssignmentAreas();updateAssignmentLabels();updateDeadLoadLabels();updateDeadLoadPsfs();renderStructuralBridge({preserveDraft:true});
+  }catch{if(entry.opening===opening&&assignmentAreaFields.get(entry.row)===entry){entry.opening=null;entry.status.textContent='Projected area unavailable. Your draft is retained.';entry.retry.hidden=false;}}
+}
+function assignmentLabelTargetMatches(session){
+  return !!session&&session.bridge===structuralBridge&&session.editor===editor&&session.editor===structuralBridge.editor&&session.source===structuralBridge.snapshot&&session.source===serializedDrawing()&&session.catalog===structuralBridge.catalog&&session.owner===structuralBridge.assignmentOwner&&session.ownerValue===JSON.stringify(structuralBridge.assignmentOwner)&&structuralAssignmentOwnerCurrent()&&structuralMode()==='assignments'&&structuralBridge.assignments.includes(session.row)&&session.row.id===session.id;
+}
+function assignmentLabelOwner(field){return field?[...assignmentLabelFields.values()].find(entry=>entry.field===field)||null:null;}
+function assignmentLabelEditable(field){const entry=assignmentLabelOwner(field);return !!entry&&assignmentLabelTargetMatches(entry.session)&&field.live()&&!structuralBridge.busy&&!$('structural-assignments').hidden&&!field.element.disabled&&!field.element.readOnly;}
+function assignmentLabelSnapshots(){return [...assignmentLabelFields.values()].map(entry=>({row:entry.row,owner:entry.field,session:entry.session,opening:entry.opening,element:entry.field?.element,document:entry.field?.document,frame:entry.field?.frame,stamp:entry.field?.contentStamp(),ready:!!entry.field&&entry.field.live()&&assignmentLabelTargetMatches(entry.session)}));}
+function assignmentLabelPeerStamp(excluded=null){return JSON.stringify([...assignmentLabelFields.values()].map(entry=>[entry.session.id,entry.field===excluded?null:entry.field?.contentStamp()??null]));}
+function assignmentLabelTextContext(field){
+  const owner=registeredIsolatedField(field?.element),entry=assignmentLabelOwner(owner);if(!entry)return null;
+  const {editor:sourceEditor,focus,...data}=structuralBridge;
+  return {owner,session:entry.session,row:entry.row,sourceEditor,eligible:assignmentLabelEditable(owner),selectionRevision:structuralSelectionRevision,data:JSON.stringify(data),peers:JSON.stringify([...$('structural-bridge-dialog').querySelectorAll('input,select,textarea')].map(e=>[e,e.value,e.checked,e.selectedIndex,e.disabled]).map(([e,...values])=>[e.id,e.dataset.assignmentField,e.dataset.deadLoadField,...values])),areaPeers:assignmentAreaPeerStamp(),namePeers:assignmentLabelPeerStamp(owner),itemPeers:deadLoadLabelPeerStamp(),psfPeers:deadLoadPsfPeerStamp(),labelStamp:isolatedStructuralLabelField?.contentStamp()??null,comparisonStamp:isolatedStructuralAreaField?.numberStamp()??null,constraints:JSON.stringify([owner.element.type,owner.element.maxLength,owner.element.required,owner.element.disabled,owner.element.readOnly])};
+}
+function sameAssignmentLabelTextContext(before){if(!before)return true;const current=assignmentLabelTextContext({element:before.owner.element});return !!current&&Object.keys(before).every(key=>current[key]===before[key]);}
+function retireAssignmentLabel(row){const entry=assignmentLabelFields.get(row);if(!entry)return;entry.opening=null;entry.field?.destroy();assignmentLabelFields.delete(row);}
+function closeAssignmentLabels(){for(const row of [...assignmentLabelFields.keys()])retireAssignmentLabel(row);}
+function updateAssignmentLabels(){
+  for(const [row,entry]of assignmentLabelFields){if(!assignmentLabelTargetMatches(entry.session)||!$('structural-bridge-dialog').open){retireAssignmentLabel(row);continue;}const field=entry.field;if(!field)continue;const disabled=structuralBridge.busy||!structuralSourceCurrent()||!structuralAssignmentOwnerCurrent()||structuralMode()!=='assignments';if(field.element.disabled!==disabled)field.element.disabled=disabled;field.frame.tabIndex=disabled?-1:0;}
+}
+function assignmentLabelsReady(){return !desktop?.adoptDocument||structuralMode()!=='assignments'||!structuralAssignmentOwnerCurrent()||structuralBridge.assignments.every(row=>{const entry=assignmentLabelFields.get(row);return !!entry?.field&&assignmentLabelTargetMatches(entry.session)&&entry.field.live();});}
+function assignmentLabelInputChanged(entry){
+  const field=entry.field;if(!field||assignmentLabelFields.get(entry.row)!==entry||!assignmentLabelTargetMatches(entry.session)||!field.live())return;
+  const before=assignmentLabelTextContext({element:field.element}),value=field.element.value;
+  const apply=()=>{if(assignmentLabelFields.get(entry.row)!==entry||!assignmentLabelTargetMatches(entry.session)||!field.live()||field.element.value!==value||!sameAssignmentLabelTextContext(before))return;entry.row.memberLabel=value;invalidateStructuralDraft();renderStructuralBridge();};
+  if(documentTextOperation?.field===field.element&&documentTextOperation.isDispatching()){const operation=documentTextOperation;queueMicrotask(()=>{const current=documentTextOperation===operation&&documentActionLease===operation,finished=documentTextOperation===null&&documentActionLease===null&&!documentActionBusy;if(current||finished)apply();});}else apply();
+}
+function assignmentLabelTab(entry,backward){const target=backward?entry.card.querySelector('[data-assignment-action="remove"]'):entry.card.querySelector('[data-assignment-field="faceId"]');target?.focus();}
+async function openAssignmentLabel(entry){
+  if(entry.opening||entry.field||assignmentLabelFields.get(entry.row)!==entry||!assignmentLabelTargetMatches(entry.session)||!$('structural-bridge-dialog').open)return;
+  const opening=Object.freeze({});entry.opening=opening;entry.status.textContent='Opening member name…';entry.retry.hidden=true;
+  try{
+    const field=await createAssignmentLabelField({host:entry.host,dialog:$('structural-bridge-dialog'),frameId:'assignment-label-frame-'+(++assignmentLabelSerial),value:String(entry.row.memberLabel??''),onAction:action=>{entry.menu.hidden=true;void editBoundFocusedText(action);},onSubmit:()=>{},onCancel:closeStructuralBridge,onTab:backward=>assignmentLabelTab(entry,backward),onContext:()=>{if(assignmentLabelEditable(entry.field)){entry.menu.hidden=false;entry.menuIndex=0;entry.status.textContent='Undo';}},onMenuKey:event=>{if(entry.menu.hidden)return false;if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();entry.menuIndex=event.key==='Home'?0:event.key==='End'?4:(entry.menuIndex+(event.key==='ArrowDown'?1:-1)+5)%5;entry.status.textContent=['Undo','Redo','Copy','Cut','Paste'][entry.menuIndex];return true;}if(['Enter',' '].includes(event.key)){event.preventDefault();entry.menu.hidden=true;void editBoundFocusedText(['undo','redo','copy','cut','paste'][entry.menuIndex]);return true;}if(event.key==='Escape'){event.preventDefault();entry.menu.hidden=true;return true;}if(event.key==='Tab')entry.menu.hidden=true;return false;},onInput:()=>assignmentLabelInputChanged(entry)});
+    if(entry.opening!==opening||assignmentLabelFields.get(entry.row)!==entry||!assignmentLabelTargetMatches(entry.session)||!$('structural-bridge-dialog').open){field.destroy();return;}
+    entry.field=Object.freeze({...field,session:entry.session});entry.opening=null;entry.status.textContent='';updateAssignmentLabels();updateDeadLoadLabels();updateDeadLoadPsfs();renderStructuralBridge({preserveDraft:true});
+  }catch{if(entry.opening===opening&&assignmentLabelFields.get(entry.row)===entry){entry.opening=null;entry.status.textContent='Member name unavailable. Your draft is retained.';entry.retry.hidden=false;}}
+}
+function deadLoadItemUnique(row,item){return structuralBridge.assignments.includes(row)&&row.deadLoadItems.includes(item)&&structuralBridge.assignments.reduce((count,assignment)=>count+assignment.deadLoadItems.filter(candidate=>candidate===item).length,0)===1;}
+function deadLoadLabelTargetMatches(session){return !!session&&session.bridge===structuralBridge&&session.editor===editor&&session.editor===structuralBridge.editor&&session.source===structuralBridge.snapshot&&session.source===serializedDrawing()&&session.catalog===structuralBridge.catalog&&session.owner===structuralBridge.assignmentOwner&&session.ownerValue===JSON.stringify(structuralBridge.assignmentOwner)&&structuralAssignmentOwnerCurrent()&&structuralMode()==='assignments'&&session.row.id===session.id&&deadLoadItemUnique(session.row,session.item);}
+function deadLoadLabelOwner(field){return field?[...deadLoadLabelFields.values()].find(entry=>entry.field===field)||null:null;}
+function deadLoadLabelEditable(field){const entry=deadLoadLabelOwner(field);return !!entry&&deadLoadLabelTargetMatches(entry.session)&&field.live()&&!structuralBridge.busy&&!$('structural-assignments').hidden&&!field.element.disabled&&!field.element.readOnly;}
+function deadLoadLabelSnapshots(){return [...deadLoadLabelFields.values()].map(entry=>({row:entry.row,item:entry.item,index:entry.row.deadLoadItems.indexOf(entry.item),owner:entry.field,session:entry.session,opening:entry.opening,element:entry.field?.element,document:entry.field?.document,frame:entry.field?.frame,stamp:entry.field?.contentStamp(),ready:!!entry.field&&entry.field.live()&&deadLoadLabelTargetMatches(entry.session)}));}
+function deadLoadLabelPeerStamp(excluded=null){return JSON.stringify([...deadLoadLabelFields.values()].map(entry=>[entry.session.id,entry.session.lifetime,entry.field?.frame.id??null,entry.field===excluded?null:entry.field?.contentStamp()??null]));}
+function deadLoadLabelTextContext(field){
+  const owner=registeredIsolatedField(field?.element),entry=deadLoadLabelOwner(owner);if(!entry)return null;
+  const {editor:sourceEditor,focus,...data}=structuralBridge;
+  return {owner,session:entry.session,row:entry.row,item:entry.item,index:entry.row.deadLoadItems.indexOf(entry.item),sourceEditor,eligible:deadLoadLabelEditable(owner),selectionRevision:structuralSelectionRevision,data:JSON.stringify(data),peers:JSON.stringify([...$('structural-bridge-dialog').querySelectorAll('input,select,textarea')].map(e=>[e.id,e.dataset.assignmentField,e.dataset.deadLoadField,e.value,e.checked,e.selectedIndex,e.disabled])),areaPeers:assignmentAreaPeerStamp(),namePeers:assignmentLabelPeerStamp(),itemPeers:deadLoadLabelPeerStamp(owner),psfPeers:deadLoadPsfPeerStamp(),labelStamp:isolatedStructuralLabelField?.contentStamp()??null,comparisonStamp:isolatedStructuralAreaField?.numberStamp()??null,constraints:JSON.stringify([owner.element.type,owner.element.maxLength,owner.element.required,owner.element.disabled,owner.element.readOnly])};
+}
+function sameDeadLoadLabelTextContext(before){if(!before)return true;const current=deadLoadLabelTextContext({element:before.owner.element});return !!current&&Object.keys(before).every(key=>current[key]===before[key]);}
+function retireDeadLoadLabel(item){const entry=deadLoadLabelFields.get(item);if(!entry)return;entry.opening=null;entry.field?.destroy();deadLoadLabelFields.delete(item);}
+function closeDeadLoadLabels(){for(const item of [...deadLoadLabelFields.keys()])retireDeadLoadLabel(item);}
+function updateDeadLoadLabels(){for(const [item,entry]of deadLoadLabelFields){if(!deadLoadLabelTargetMatches(entry.session)||!$('structural-bridge-dialog').open){retireDeadLoadItem(item);continue;}const field=entry.field;if(!field)continue;const disabled=structuralBridge.busy||!structuralSourceCurrent()||!structuralAssignmentOwnerCurrent()||structuralMode()!=='assignments';if(field.element.disabled!==disabled)field.element.disabled=disabled;field.frame.tabIndex=disabled?-1:0;}}
+function deadLoadLabelsReady(){return !desktop?.adoptDocument||structuralMode()!=='assignments'||!structuralAssignmentOwnerCurrent()||structuralBridge.assignments.every(row=>row.deadLoadItems.every(item=>{const entry=deadLoadLabelFields.get(item);return entry?.row===row&&!!entry.field&&deadLoadLabelTargetMatches(entry.session)&&entry.field.live();}));}
+function deadLoadLabelInputChanged(entry){
+  const field=entry.field;if(!field||deadLoadLabelFields.get(entry.item)!==entry||!deadLoadLabelTargetMatches(entry.session)||!field.live())return;
+  const before=deadLoadLabelTextContext({element:field.element}),value=field.element.value;
+  const apply=()=>{if(deadLoadLabelFields.get(entry.item)!==entry||!deadLoadLabelTargetMatches(entry.session)||!field.live()||field.element.value!==value||!sameDeadLoadLabelTextContext(before))return;entry.item.label=value;invalidateStructuralDraft();renderStructuralBridge();};
+  if(documentTextOperation?.field===field.element&&documentTextOperation.isDispatching()){const operation=documentTextOperation;queueMicrotask(()=>{const current=documentTextOperation===operation&&documentActionLease===operation,finished=documentTextOperation===null&&documentActionLease===null&&!documentActionBusy;if(current||finished)apply();});}else apply();
+}
+function deadLoadLabelTab(entry,backward){if(!backward){const field=deadLoadPsfFields.get(entry.item)?.field;if(deadLoadPsfEditable(field))field.focus();return;}const peers=[...entry.card.querySelectorAll('input,select,button,iframe')].filter(node=>!node.disabled&&!node.hidden&&!node.closest('[hidden]')),index=peers.indexOf(entry.field.frame),previous=peers[index-1],owner=registeredIsolatedField(previous);if(owner)owner.focus();else previous?.focus();}
+async function openDeadLoadLabel(entry){
+  if(entry.opening||entry.field||deadLoadLabelFields.get(entry.item)!==entry||!deadLoadLabelTargetMatches(entry.session)||!$('structural-bridge-dialog').open)return;
+  const opening=Object.freeze({});entry.opening=opening;entry.status.textContent='Opening item label…';entry.retry.hidden=true;
+  try{
+    const field=await createDeadLoadLabelField({host:entry.host,dialog:$('structural-bridge-dialog'),frameId:'dead-load-label-frame-'+(++deadLoadLabelSerial),value:String(entry.item.label??''),onAction:action=>{entry.menu.hidden=true;void editBoundFocusedText(action);},onSubmit:()=>{},onCancel:closeStructuralBridge,onTab:backward=>deadLoadLabelTab(entry,backward),onContext:()=>{if(deadLoadLabelEditable(entry.field)){entry.menu.hidden=false;entry.menuIndex=0;entry.status.textContent='Undo';}},onMenuKey:event=>{if(entry.menu.hidden)return false;if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();entry.menuIndex=event.key==='Home'?0:event.key==='End'?4:(entry.menuIndex+(event.key==='ArrowDown'?1:-1)+5)%5;entry.status.textContent=['Undo','Redo','Copy','Cut','Paste'][entry.menuIndex];return true;}if(['Enter',' '].includes(event.key)){event.preventDefault();entry.menu.hidden=true;void editBoundFocusedText(['undo','redo','copy','cut','paste'][entry.menuIndex]);return true;}if(event.key==='Escape'){event.preventDefault();entry.menu.hidden=true;return true;}if(event.key==='Tab')entry.menu.hidden=true;return false;},onInput:()=>deadLoadLabelInputChanged(entry)});
+    if(entry.opening!==opening||deadLoadLabelFields.get(entry.item)!==entry||!deadLoadLabelTargetMatches(entry.session)||!$('structural-bridge-dialog').open){field.destroy();return;}
+    entry.field=Object.freeze({...field,session:entry.session});entry.opening=null;entry.status.textContent='';updateDeadLoadLabels();updateDeadLoadPsfs();renderStructuralBridge({preserveDraft:true});
+  }catch{if(entry.opening===opening&&deadLoadLabelFields.get(entry.item)===entry){entry.opening=null;entry.status.textContent='Item label unavailable. Your draft is retained.';entry.retry.hidden=false;}}
+}
+function installDeadLoadLabel(row,item,line,card){
+  if(deadLoadLabelFields.has(item))return;
+  const input=line.querySelector('[data-dead-load-field="label"]');
+  if(!deadLoadItemUnique(row,item)){input.disabled=true;input.dataset.deadLoadLabelUnavailable='';input.title='Item label unavailable: remove the duplicate item before editing.';return;}
+  const label=input.parentElement,host=document.createElement('span'),status=document.createElement('span'),retry=document.createElement('button'),menu=document.createElement('span');input.replaceWith(host);host.dataset.deadLoadLabelHost='';status.setAttribute('role','status');retry.type='button';retry.textContent='Retry item label';retry.hidden=true;menu.hidden=true;menu.setAttribute('role','group');menu.setAttribute('aria-label','Item label editing');label.append(status,retry,menu);
+  const session=Object.freeze({bridge:structuralBridge,editor,source:structuralBridge.snapshot,catalog:structuralBridge.catalog,owner:structuralBridge.assignmentOwner,ownerValue:JSON.stringify(structuralBridge.assignmentOwner),row,id:row.id,item,lifetime:++deadLoadLabelSerial}),entry={row,item,card,line,label,host,status,retry,menu,menuIndex:0,session,field:null,opening:null};deadLoadLabelFields.set(item,entry);
+  retry.addEventListener('click',()=>{if(!documentActionBusy&&!structuralBridge.busy)void openDeadLoadLabel(entry);});for(const action of ['undo','redo','copy','cut','paste']){const button=document.createElement('button');button.type='button';button.textContent=action[0].toUpperCase()+action.slice(1);button.addEventListener('mousedown',event=>event.preventDefault());button.addEventListener('click',()=>{menu.hidden=true;void editBoundFocusedText(action);});menu.append(button);}
+  queueMicrotask(()=>void openDeadLoadLabel(entry));
+}
+function deadLoadPsfTargetMatches(session){return !!session&&session.bridge===structuralBridge&&session.editor===editor&&session.editor===structuralBridge.editor&&session.source===structuralBridge.snapshot&&session.source===serializedDrawing()&&session.catalog===structuralBridge.catalog&&session.owner===structuralBridge.assignmentOwner&&session.ownerValue===JSON.stringify(structuralBridge.assignmentOwner)&&structuralAssignmentOwnerCurrent()&&structuralMode()==='assignments'&&session.row.id===session.id&&deadLoadItemUnique(session.row,session.item);}
+function deadLoadPsfOwner(field){return field?[...deadLoadPsfFields.values()].find(entry=>entry.field===field)||null:null;}
+function deadLoadPsfEditable(field){const entry=deadLoadPsfOwner(field);return !!entry&&deadLoadPsfTargetMatches(entry.session)&&field.live()&&!structuralBridge.busy&&!$('structural-assignments').hidden&&!field.element.disabled&&!field.element.readOnly;}
+function deadLoadPsfSnapshots(){return [...deadLoadPsfFields.values()].map(entry=>({row:entry.row,item:entry.item,index:entry.row.deadLoadItems.indexOf(entry.item),owner:entry.field,session:entry.session,opening:entry.opening,element:entry.field?.element,document:entry.field?.document,frame:entry.field?.frame,stamp:entry.field?.numberStamp(),ready:!!entry.field&&entry.field.live()&&deadLoadPsfTargetMatches(entry.session)}));}
+function deadLoadPsfPeerStamp(excluded=null){return JSON.stringify([...deadLoadPsfFields.values()].map(entry=>[entry.session.id,entry.session.lifetime,entry.field?.frame.id??null,entry.field===excluded?null:entry.field?.numberStamp()??null]));}
+function deadLoadPsfTextContext(field){
+  const owner=registeredIsolatedField(field?.element),entry=deadLoadPsfOwner(owner);if(!entry)return null;
+  const {editor:sourceEditor,focus,...data}=structuralBridge;
+  return {owner,session:entry.session,row:entry.row,item:entry.item,index:entry.row.deadLoadItems.indexOf(entry.item),sourceEditor,eligible:deadLoadPsfEditable(owner),selectionRevision:structuralSelectionRevision,data:JSON.stringify(data),peers:JSON.stringify([...$('structural-bridge-dialog').querySelectorAll('input,select,textarea')].map(e=>[e.id,e.dataset.assignmentField,e.dataset.deadLoadField,e.value,e.checked,e.selectedIndex,e.disabled])),areaPeers:assignmentAreaPeerStamp(),namePeers:assignmentLabelPeerStamp(),itemPeers:deadLoadLabelPeerStamp(),psfPeers:deadLoadPsfPeerStamp(owner),labelStamp:isolatedStructuralLabelField?.contentStamp()??null,comparisonStamp:isolatedStructuralAreaField?.numberStamp()??null,constraints:JSON.stringify([owner.element.type,owner.element.min,owner.element.max,owner.element.step,owner.element.required,owner.element.disabled,owner.element.readOnly])};
+}
+function sameDeadLoadPsfTextContext(before){if(!before)return true;const current=deadLoadPsfTextContext({element:before.owner.element});return !!current&&Object.keys(before).every(key=>current[key]===before[key]);}
+function retireDeadLoadPsf(item){const entry=deadLoadPsfFields.get(item);if(!entry)return;entry.opening=null;entry.field?.destroy();deadLoadPsfFields.delete(item);}
+function closeDeadLoadPsfs(){for(const item of [...deadLoadPsfFields.keys()])retireDeadLoadPsf(item);}
+function updateDeadLoadPsfs(){for(const [item,entry]of deadLoadPsfFields){if(!deadLoadPsfTargetMatches(entry.session)||!$('structural-bridge-dialog').open){retireDeadLoadItem(item);continue;}const field=entry.field;if(!field)continue;const disabled=structuralBridge.busy||!structuralSourceCurrent()||!structuralAssignmentOwnerCurrent()||structuralMode()!=='assignments';if(field.element.disabled!==disabled)field.element.disabled=disabled;field.frame.tabIndex=disabled?-1:0;}}
+function deadLoadPsfsReady(){return !desktop?.adoptDocument||structuralMode()!=='assignments'||!structuralAssignmentOwnerCurrent()||structuralBridge.assignments.every(row=>row.deadLoadItems.every(item=>{const entry=deadLoadPsfFields.get(item);return entry?.row===row&&!!entry.field&&deadLoadPsfTargetMatches(entry.session)&&entry.field.live();}));}
+function deadLoadPsfInputChanged(entry){
+  const field=entry.field;if(!field||deadLoadPsfFields.get(entry.item)!==entry||!deadLoadPsfTargetMatches(entry.session)||!field.live())return;
+  const before=deadLoadPsfTextContext({element:field.element}),value=field.element.value;
+  const apply=()=>{if(deadLoadPsfFields.get(entry.item)!==entry||!deadLoadPsfTargetMatches(entry.session)||!field.live()||field.element.value!==value||!sameDeadLoadPsfTextContext(before))return;entry.item.psf=value;invalidateStructuralDraft();renderStructuralBridge();};
+  if(documentTextOperation?.field===field.element&&documentTextOperation.isDispatching()){const operation=documentTextOperation;queueMicrotask(()=>{const current=documentTextOperation===operation&&documentActionLease===operation,finished=documentTextOperation===null&&documentActionLease===null&&!documentActionBusy;if(current||finished)apply();});}else apply();
+}
+function deadLoadPsfTab(entry,backward){if(backward){const field=deadLoadLabelFields.get(entry.item)?.field;if(deadLoadLabelEditable(field))field.focus();}else entry.line.querySelector('[data-dead-load-field="basis"]')?.focus();}
+async function openDeadLoadPsf(entry){
+  if(entry.opening||entry.field||deadLoadPsfFields.get(entry.item)!==entry||!deadLoadPsfTargetMatches(entry.session)||!$('structural-bridge-dialog').open)return;
+  const opening=Object.freeze({});entry.opening=opening;entry.status.textContent='Opening dead-load PSF…';entry.retry.hidden=true;
+  try{
+    const field=await createDeadLoadPsfField({host:entry.host,dialog:$('structural-bridge-dialog'),frameId:'dead-load-psf-frame-'+(++deadLoadPsfSerial),value:String(entry.item.psf??''),onAction:action=>{entry.menu.hidden=true;void editBoundFocusedText(action);},onSubmit:()=>{},onCancel:closeStructuralBridge,onTab:backward=>deadLoadPsfTab(entry,backward),onContext:()=>{if(deadLoadPsfEditable(entry.field)){entry.menu.hidden=false;entry.menuIndex=0;entry.status.textContent='Undo';}},onMenuKey:event=>{if(entry.menu.hidden)return false;if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();entry.menuIndex=event.key==='Home'?0:event.key==='End'?1:1-entry.menuIndex;entry.status.textContent=['Undo','Redo'][entry.menuIndex];return true;}if(['Enter',' '].includes(event.key)){event.preventDefault();entry.menu.hidden=true;void editBoundFocusedText(['undo','redo'][entry.menuIndex]);return true;}if(event.key==='Escape'){event.preventDefault();entry.menu.hidden=true;return true;}if(event.key==='Tab')entry.menu.hidden=true;return false;},onInput:()=>deadLoadPsfInputChanged(entry)});
+    if(entry.opening!==opening||deadLoadPsfFields.get(entry.item)!==entry||!deadLoadPsfTargetMatches(entry.session)||!$('structural-bridge-dialog').open){field.destroy();return;}
+    entry.field=Object.freeze({...field,session:entry.session});entry.opening=null;entry.status.textContent='';updateDeadLoadPsfs();renderStructuralBridge({preserveDraft:true});
+  }catch{if(entry.opening===opening&&deadLoadPsfFields.get(entry.item)===entry){entry.opening=null;entry.status.textContent='Dead-load PSF unavailable. Your draft is retained.';entry.retry.hidden=false;}}
+}
+function installDeadLoadPsf(row,item,line,card){
+  if(deadLoadPsfFields.has(item))return;
+  const input=line.querySelector('[data-dead-load-field="psf"]');
+  if(!deadLoadItemUnique(row,item)){input.disabled=true;input.dataset.deadLoadPsfUnavailable='';input.title='Dead-load PSF unavailable: remove the duplicate item before editing.';return;}
+  const label=input.parentElement,host=document.createElement('span'),status=document.createElement('span'),retry=document.createElement('button'),menu=document.createElement('span');input.replaceWith(host);host.dataset.deadLoadPsfHost='';status.setAttribute('role','status');retry.type='button';retry.textContent='Retry dead-load PSF';retry.hidden=true;menu.hidden=true;menu.setAttribute('role','group');menu.setAttribute('aria-label','Dead-load PSF editing');label.append(status,retry,menu);
+  const session=Object.freeze({bridge:structuralBridge,editor,source:structuralBridge.snapshot,catalog:structuralBridge.catalog,owner:structuralBridge.assignmentOwner,ownerValue:JSON.stringify(structuralBridge.assignmentOwner),row,id:row.id,item,lifetime:++deadLoadPsfSerial}),entry={row,item,card,line,label,host,status,retry,menu,menuIndex:0,session,field:null,opening:null};deadLoadPsfFields.set(item,entry);
+  retry.addEventListener('click',()=>{if(!documentActionBusy&&!structuralBridge.busy)void openDeadLoadPsf(entry);});for(const action of ['undo','redo']){const button=document.createElement('button');button.type='button';button.textContent=action[0].toUpperCase()+action.slice(1);button.addEventListener('mousedown',event=>event.preventDefault());button.addEventListener('click',()=>{menu.hidden=true;void editBoundFocusedText(action);});menu.append(button);}
+  queueMicrotask(()=>void openDeadLoadPsf(entry));
+}
+function retireDeadLoadItem(item){retireDeadLoadLabel(item);retireDeadLoadPsf(item);}
+function preserveDeadLoadLine(entry,fresh,index){
+  const anchors=new Map();for(const [map,kind]of [[deadLoadLabelFields,'label'],[deadLoadPsfFields,'psf']]){const peer=map.get(entry.item);if(peer&&peer.line===entry.line)anchors.set(fresh.querySelector('[data-dead-load-field="'+kind+'"]').parentElement,peer.label);}
+  const retained=new Set(anchors.values());for(const node of [...entry.line.childNodes])if(!retained.has(node))node.remove();
+  let anchor=entry.line.firstChild;for(const node of [...fresh.childNodes]){if(anchors.has(node))anchor=anchors.get(node).nextSibling;else entry.line.insertBefore(node,anchor);}
+  entry.line.dataset.deadLoadIndex=String(index);return entry.line;
+}
+function prepareAssignmentAreaCard(row,fresh){
+  if(!desktop?.adoptDocument||structuralMode()!=='assignments'||!structuralAssignmentOwnerCurrent()||!structuralSourceCurrent()||!$('structural-bridge-dialog').open)return fresh;
+  if(assignmentLabelFields.get(row)&&!assignmentLabelFields.get(row).card.isConnected)retireAssignmentLabel(row);
+  if(assignmentAreaFields.get(row)&&!assignmentAreaFields.get(row).card.isConnected)retireAssignmentArea(row);
+  for(const map of [deadLoadLabelFields,deadLoadPsfFields])for(const [item,entry]of map)if(entry.row===row&&!entry.line.isConnected)retireDeadLoadItem(item);
+  const kept=[assignmentLabelFields.get(row),assignmentAreaFields.get(row)].filter(entry=>entry?.card.isConnected);
+  let items=row.deadLoadItems.map(item=>deadLoadLabelFields.get(item)||deadLoadPsfFields.get(item)).filter(entry=>entry?.row===row&&entry.line.isConnected);
+  const card=kept[0]?.card||items[0]?.card||fresh;
+  if(card!==fresh){
+    const order=[...card.children].filter(node=>items.some(entry=>entry.line===node));
+    if(order.length!==items.length||order.some((node,index)=>node!==items[index].line)){for(const entry of items)retireDeadLoadItem(entry.item);items=[];}
+    // Only fresh peers move. Retained line ancestors and both original documents stay connected.
+    const anchors=new Map(kept.map(entry=>[fresh.querySelector(entry===assignmentLabelFields.get(row)?'[data-assignment-field="memberLabel"]':'[data-assignment-field="projectedTributaryAreaSF"]').parentElement,entry.label]));
+    for(const entry of items){const index=row.deadLoadItems.indexOf(entry.item),line=fresh.querySelector('[data-dead-load-index="'+index+'"]');anchors.set(line,preserveDeadLoadLine(entry,line,index));}
+    const retained=new Set(anchors.values());for(const node of [...card.childNodes])if(!retained.has(node))node.remove();
+    let anchor=card.firstChild;for(const node of [...fresh.childNodes]){if(anchors.has(node)){anchor=anchors.get(node).nextSibling;}else card.insertBefore(node,anchor);}
+  }
+  installAssignmentLabel(row,card);installAssignmentArea(row,card);
+  for(const [index,item]of row.deadLoadItems.entries()){const line=card.querySelector('[data-dead-load-index="'+index+'"]');installDeadLoadLabel(row,item,line,card);installDeadLoadPsf(row,item,line,card);}
+  return card;
+}
+function installAssignmentArea(row,card){
+  if(assignmentAreaFields.has(row)||(row.areaMode||'explicit-area')!=='explicit-area')return;
+  const input=card.querySelector('[data-assignment-field="projectedTributaryAreaSF"]');
+  const label=input.parentElement,host=document.createElement('span'),status=document.createElement('span'),retry=document.createElement('button'),menu=document.createElement('span');input.replaceWith(host);host.dataset.assignmentAreaHost='';status.setAttribute('role','status');retry.type='button';retry.textContent='Retry projected area';retry.hidden=true;menu.hidden=true;menu.setAttribute('role','group');menu.setAttribute('aria-label','Projected area editing');label.append(status,retry,menu);
+  const session=Object.freeze({bridge:structuralBridge,editor,source:structuralBridge.snapshot,catalog:structuralBridge.catalog,owner:structuralBridge.assignmentOwner,ownerValue:JSON.stringify(structuralBridge.assignmentOwner),row,id:row.id,faceId:row.faceId,areaMode:row.areaMode||'explicit-area'}),entry={row,card,label,host,status,retry,menu,menuIndex:0,session,field:null,opening:null};assignmentAreaFields.set(row,entry);
+  retry.addEventListener('click',()=>{if(!documentActionBusy&&!structuralBridge.busy)void openAssignmentArea(entry);});for(const action of ['undo','redo']){const button=document.createElement('button');button.type='button';button.textContent=action==='undo'?'Undo':'Redo';button.addEventListener('mousedown',event=>event.preventDefault());button.addEventListener('click',()=>{menu.hidden=true;void editBoundFocusedText(action);});menu.append(button);}
+  queueMicrotask(()=>void openAssignmentArea(entry));
+}
+function installAssignmentLabel(row,card){
+  if(assignmentLabelFields.has(row))return;
+  const input=card.querySelector('[data-assignment-field="memberLabel"]');
+  const label=input.parentElement,host=document.createElement('span'),status=document.createElement('span'),retry=document.createElement('button'),menu=document.createElement('span');input.replaceWith(host);host.dataset.assignmentLabelHost='';status.setAttribute('role','status');retry.type='button';retry.textContent='Retry member name';retry.hidden=true;menu.hidden=true;menu.setAttribute('role','group');menu.setAttribute('aria-label','Member name editing');label.append(status,retry,menu);
+  const session=Object.freeze({bridge:structuralBridge,editor,source:structuralBridge.snapshot,catalog:structuralBridge.catalog,owner:structuralBridge.assignmentOwner,ownerValue:JSON.stringify(structuralBridge.assignmentOwner),row,id:row.id}),entry={row,card,label,host,status,retry,menu,menuIndex:0,session,field:null,opening:null};assignmentLabelFields.set(row,entry);
+  retry.addEventListener('click',()=>{if(!documentActionBusy&&!structuralBridge.busy)void openAssignmentLabel(entry);});for(const action of ['undo','redo','copy','cut','paste']){const button=document.createElement('button');button.type='button';button.textContent=action[0].toUpperCase()+action.slice(1);button.addEventListener('mousedown',event=>event.preventDefault());button.addEventListener('click',()=>{menu.hidden=true;void editBoundFocusedText(action);});menu.append(button);}
+  queueMicrotask(()=>void openAssignmentLabel(entry));
+}
+
+function structuralLoadSnapshot(){
+  const dialog=$('structural-bridge-dialog'),area=structuralAreaSnapshot(),label=structuralLabelSnapshot(),fields=[...dialog.querySelectorAll('input,select,textarea')].filter(element=>(!label||element.id!=='structural-member-label')&&(!area||element.id!=='structural-member-area')).map(element=>({element,value:element.value,checked:element.checked,selectedIndex:element.selectedIndex}));if(label)fields.push(label);if(area)fields.push(area);fields.push(...assignmentAreaSnapshots(),...assignmentLabelSnapshots(),...deadLoadLabelSnapshots(),...deadLoadPsfSnapshots());
+  const {editor:sourceEditor,focus,...data}=structuralBridge;delete data.busy;
+  return {session:structuralBridge,sourceEditor,focus,dialog,open:dialog.open,fields,data:JSON.stringify(data),boundary:structuralBoundaryDraft,boundaryOpen:$('structural-boundary-dialog').open};
+}
+function sameStructuralLoadSnapshot(before){
+  const current=structuralLoadSnapshot();return current.session===before.session&&current.sourceEditor===before.sourceEditor&&current.focus===before.focus&&current.dialog===before.dialog&&current.open===before.open&&current.boundary===before.boundary&&current.boundaryOpen===before.boundaryOpen&&current.data===before.data&&current.fields.length===before.fields.length&&current.fields.every((row,index)=>Object.keys(row).every(key=>row[key]===before.fields[index][key]));
+}
+async function loadBoundStructuralRequest(){
+  if($('structural-boundary-dialog').open)return false;
+  if(!desktop?.adoptDocument||typeof desktop.loadBoundStructuralRequest!=='function'||!documentBootstrapReady||documentBindingFailure||documentResumeArmed||documentResumeRecovery||documentReloadPreparation||documentActionBusy||documentActionLease||documentAdoptionPending||documentAcquisitionIntent||documentAcquisitionRecovery||structuralBridge.busy||structuralBoundaryDraft||!$('structural-bridge-dialog').open||!structuralSourceCurrent()||!structuralLabelReady()||!structuralAreaReady()||!assignmentAreasReady()||!assignmentLabelsReady()||!deadLoadLabelsReady()||!deadLoadPsfsReady()||state().command||ordinaryGripStage||drag||orbitMode||panTool||viewportNavigationDraft||closingApplication||annotationFontRefresh||plotSubmitting||scriptingPending||clipboardWritePromise||clipboardReadPending||clipboardCutPending)return false;
+  const before=bindingSnapshot(),metadata=acquisitionLocalMetadata(),transient=focusedTextContext(),draft=structuralLoadSnapshot(),session=structuralBridge,epoch=documentBindingEpoch;
+  const lease=Object.freeze({kind:'structural-request-load'});let sequence=documentBindingSequence,binding=null,received=false,applied=false;
+  const owns=()=>documentStructuralLoadOperation===lease&&documentActionLease===lease&&documentBindingEpoch===epoch&&documentBindingSequence===sequence;
+  const drawingCurrent=()=>bindingSnapshotMatches(before)&&sameFocusedTextContext({...transient,structuralBusy:true})&&Object.keys(metadata).every(key=>acquisitionLocalMetadata()[key]===metadata[key]);
+  documentStructuralLoadOperation=lease;documentActionLease=lease;documentActionBusy=true;session.busy=true;
+  try{
+    const preparation=synchronizeDocumentBinding();sequence=documentBindingSequence;const prepared=await preparation;
+    if(!owns())return false;
+    if(!prepared?.ok||!drawingCurrent()||!documentBinding){if(!documentBindingFailure)documentBindingFailure='local-conflict';return false;}
+    if(!sameStructuralLoadSnapshot(draft))return false;
+    binding=documentBinding;documentBinding=null;documentAdoptionPending=true;documentBindingPending=true;
+    const reply=await desktop.loadBoundStructuralRequest({version:1,binding:structuredClone(binding)});received=true;
+    if(!owns())return false;
+    const canceled=rendererExactRecord(reply,['ok','canceled','binding'])&&reply.ok===false&&reply.canceled===true&&matchingOperationBinding(reply.binding,binding);
+    const refused=rendererExactRecord(reply,['ok','code','error'])&&reply.ok===false&&reply.code==='DOCUMENT_STRUCTURAL_NOT_LOADED'&&typeof reply.error==='string';
+    const accepted=rendererExactRecord(reply,['ok','binding','name','record'])&&reply.ok===true&&matchingOperationBinding(reply.binding,binding)&&typeof reply.name==='string'&&reply.name.length>0&&reply.name.length<=255;
+    if(!canceled&&!refused&&!accepted){documentBindingFailure='unacknowledged';return false;}
+    if(!drawingCurrent()){documentBindingFailure=editor!==before.editor?'association-conflict':'local-conflict';return false;}
+    if(!sameStructuralLoadSnapshot(draft)){exposeDocumentBinding(binding,before);return false;}
+    if(canceled||refused){exposeDocumentBinding(binding,before);return false;}
+    const record=validateStructuralRequest(before.text,reply.record);
+    if(!owns())return false;
+    if(!drawingCurrent()||!sameStructuralLoadSnapshot(draft)){documentBindingFailure='local-conflict';return false;}
+    populateStructuralRequest(record);
+    if(!owns())return false;
+    if(!drawingCurrent()||structuralBridge!==session){documentBindingFailure='local-conflict';return false;}
+    session.message=`Opened ${reply.name}. The request matches the current drawing; its declared inputs are restored. The native drawing and history are unchanged.`;
+    exposeDocumentBinding(binding,before);session.boundaryInspection=null;applied=true;return true;
+  }catch{if(owns())documentBindingFailure=received?'unacknowledged':'unknown-delivery';return false;}
+  finally{
+    if(owns()){
+      documentAdoptionPending=false;documentBindingPending=false;documentStructuralLoadOperation=null;documentActionLease=null;documentActionBusy=false;
+      if(structuralBridge===session){session.busy=false;try{renderStructuralBridge({preserveDraft:!applied});}catch{}}
+    }
+  }
+}
+
+let documentImageOperation=null;
+async function resolveBoundDrawingImage(resourceId) {
+ if(typeof desktop?.chooseBoundImageResource!=='function'||!boundClipboardIdle()||editor.getDXFCustodyStatus?.())return false;
+ const existing=state().imageResources?.find(row=>row.id===resourceId);if(!existing)return false;
+ const before=bindingSnapshot(),metadata=acquisitionLocalMetadata(),transient=clipboardTransient(),epoch=documentBindingEpoch;
+ const exact=()=>bindingSnapshotMatches(before)&&sameClipboardTransient(transient)&&Object.keys(metadata).every(key=>acquisitionLocalMetadata()[key]===metadata[key]);
+ const lease=Object.freeze({kind:'image-resource'});let sequence=documentBindingSequence,binding=null,received=false;
+ const owns=()=>documentImageOperation===lease&&documentActionLease===lease&&documentBindingEpoch===epoch&&documentBindingSequence===sequence;
+ documentImageOperation=lease;documentActionLease=lease;setDocumentBusy(true);
+ try{
+  const preparation=synchronizeDocumentBinding();sequence=documentBindingSequence;const prepared=await preparation;
+  if(!owns())return false;
+  if(!prepared?.ok||!exact()||!documentBinding){if(!documentBindingFailure)documentBindingFailure='local-conflict';return false;}
+  binding=documentBinding;documentBinding=null;documentAdoptionPending=true;documentBindingPending=true;
+  const reply=await desktop.chooseBoundImageResource({version:1,binding:structuredClone(binding),resourceId});received=true;
+  if(!owns())return false;
+  const canceled=rendererExactRecord(reply,['ok','canceled','binding'])&&reply.ok===false&&reply.canceled===true&&matchingOperationBinding(reply.binding,binding);
+  const refused=rendererExactRecord(reply,['ok','code','error'])&&reply.ok===false&&reply.code==='DOCUMENT_IMAGE_NOT_RESOLVED'&&typeof reply.error==='string';
+  let accepted=rendererExactRecord(reply,['ok','binding','resource'])&&reply.ok===true&&matchingOperationBinding(reply.binding,binding);
+  let patch;
+  if(accepted){
+   try{
+    const resource=reply.resource;
+    if(!rendererExactRecord(resource,['id','name','width','height','sourceName','mimeType','sha256','dataURL'])||resource.id!==resourceId||resource.name!==existing.name)throw Error('Image identity changed.');
+    const {id,name,...candidate}=resource;patch=candidate;
+    const validator=createEditor(JSON.parse(before.text));if(!validator.updateImageResource(resourceId,patch).ok)throw Error('Invalid raster resource.');
+    const bytes=Uint8Array.from(atob(resource.dataURL.split(',')[1]),c=>c.charCodeAt(0));
+    const digest=await crypto.subtle.digest('SHA-256',bytes);
+    if(!owns())return false;
+    accepted=[...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,'0')).join('')===resource.sha256;
+   }catch{accepted=false;}
+  }
+  if(!owns())return false;
+  if(!canceled&&!refused&&!accepted){documentBindingFailure='unacknowledged';return false;}
+  if(!exact()){documentBindingFailure=editor!==before.editor?'association-conflict':'local-conflict';return false;}
+  if(canceled||refused){exposeDocumentBinding(binding,before);if(refused)addLog(reply.error,'error');return false;}
+  const result=before.editor.updateImageResource(resourceId,patch);if(!result.ok){documentBindingFailure='local-conflict';return false;}resultLog(result);
+  const after=bindingSnapshot(),afterTransient=clipboardTransient();documentAdoptionPending=false;documentBindingPending=false;
+  const synchronization=synchronizeDocumentBinding();sequence=documentBindingSequence;const synchronized=await synchronization;
+  if(!owns())return false;
+  if(!synchronized?.ok||!bindingSnapshotMatches(after)||!sameClipboardTransient(afterTransient)||!Object.keys(metadata).every(key=>acquisitionLocalMetadata()[key]===metadata[key])){if(!documentBindingFailure)documentBindingFailure='local-conflict';return false;}
+  return true;
+ }catch{if(owns())documentBindingFailure=received?'unacknowledged':'unknown-delivery';return false;}
+ finally{
+  if(owns()){
+   documentAdoptionPending=false;documentBindingPending=false;documentImageOperation=null;documentActionLease=null;setDocumentBusy(false);
+   if(documentBindingFailure)addLog('Image resolution could not be safely acknowledged. Keep the current drawing open.','error');try{update();}catch{}
+  }
+ }
+}
+
+let documentClipboardIntent=null,documentClipboardOperation=null;
+function clipboardTransient() {
+  const value=state();return {command:value.command,phase:value.commandPhase,commandData:value.commandData,commandDataText:JSON.stringify(value.commandData),points:JSON.stringify(value.commandPoints),commandSelection:JSON.stringify(value.commandSelectionIds),selection:JSON.stringify(value.selectionIds),revision:value.clipboardRevision,clipboard:JSON.stringify(editor.getClipboard()),space:value.activeSpace,layout:value.activeLayoutId,viewport:value.activeViewportId};
+}
+function sameClipboardTransient(before) {
+  const current=clipboardTransient();return Object.keys(before).every(key=>current[key]===before[key]);
+}
+function captureBoundClipboardIntent(command) {
+  if(!desktop?.adoptDocument||!['COPYCLIP','COPYBASE','CUTCLIP'].includes(command))return null;
+  return {owner:editor,text:serializedDrawing(),ids:[...state().selectionIds],command};
+}
+function stageBoundClipboardIntent(capture,result) {
+  if(!capture||result?.ok!==true||editor!==capture.owner||serializedDrawing()!==capture.text)return;
+  const cut=capture.command==='CUTCLIP';
+  if(cut?state().command!=='CUTCLIP'||state().commandPhase!=='clipboard-ready':Boolean(state().command))return;
+  if(!capture.ids.length||JSON.stringify(capture.ids)!==JSON.stringify(state().selectionIds))return;
+  const data=editor.getClipboard();if(!data)return;
+  documentClipboardIntent=Object.freeze({owner:editor,before:bindingSnapshot(),metadata:acquisitionLocalMetadata(),transient:clipboardTransient(),ids:Object.freeze([...capture.ids]),base:capture.command==='COPYBASE'?structuredClone(data.base):null,cut,epoch:documentBindingEpoch});
+}
+function boundClipboardIdle(cut=false) {
+  if(!desktop?.adoptDocument||!documentBootstrapReady||documentResumeArmed||documentResumeRecovery||documentBindingFailure||documentActionBusy||documentActionLease||documentClipboardOperation||documentAdoptionPending||documentAcquisitionIntent||documentAcquisitionRecovery)return false;
+  if(closingApplication||annotationFontRefresh||structuralBridge.busy||plotSubmitting||clipboardWritePromise||clipboardReadPending||clipboardCutPending||scriptingPending||viewportNavigationTimer!==null||viewportFrameRequest!==null||document.querySelector('dialog[open]')||ordinaryGripStage||drag||cubeDrag||orbitMode||panTool||viewportNavigationDraft||canvasMenu)return false;
+  return cut?state().command==='CUTCLIP'&&state().commandPhase==='clipboard-ready':!state().command;
+}
+async function performBoundClipboard(reading=false) {
+  const record=reading?null:documentClipboardIntent,cut=record?.cut===true,method=reading?desktop?.readBoundGeometryClipboard:desktop?.writeBoundGeometryClipboard;
+  if(typeof method!=='function'||!boundClipboardIdle(cut)||editor.getDXFCustodyStatus?.())return false;
+  const before=record?.before??bindingSnapshot(),metadata=record?.metadata??acquisitionLocalMetadata(),transient=record?.transient??clipboardTransient(),epoch=documentBindingEpoch;
+  const exact=()=>bindingSnapshotMatches(before)&&sameClipboardTransient(transient)&&Object.keys(metadata).every(key=>acquisitionLocalMetadata()[key]===metadata[key]);
+  if(!reading&&(!record||record.owner!==editor||record.epoch!==epoch)||!exact())return false;
+  const lease=Object.freeze({kind:'geometry-clipboard'});let sequence=documentBindingSequence,binding=null,known=false;
+  const owns=()=>documentClipboardOperation===lease&&documentActionLease===lease&&documentBindingEpoch===epoch&&documentBindingSequence===sequence;
+  documentClipboardOperation=lease;documentActionLease=lease;setDocumentBusy(true);if(cut)clipboardCutPending=true;if(reading)clipboardReadPending++;
+  try{
+    const preparation=synchronizeDocumentBinding();sequence=documentBindingSequence;const prepared=await preparation;
+    if(!owns())return false;
+    if(!prepared?.ok||!exact()||!documentBinding){if(!documentBindingFailure)documentBindingFailure='local-conflict';return false;}
+    binding=documentBinding;documentBinding=null;documentAdoptionPending=true;documentBindingPending=true;
+    const payload={version:1,binding:structuredClone(binding),...(reading?{}:{ids:[...record.ids],base:record.base?structuredClone(record.base):null})};
+    const reply=await method(payload);known=true;if(!owns())return false;
+    const refused=rendererExactRecord(reply,['ok','code','writeState','error'])&&reply.ok===false&&reply.code===(reading?'DOCUMENT_CLIPBOARD_NOT_READ':'DOCUMENT_CLIPBOARD_NOT_WRITTEN')&&reply.writeState==='not-written'&&typeof reply.error==='string';
+    let accepted=rendererExactRecord(reply,['ok','binding','data'])&&reply.ok===true&&matchingOperationBinding(reply.binding,binding);
+    if(accepted){try{const validator=createEditor();accepted=validator.setClipboard(reply.data).ok&&JSON.stringify(validator.getClipboard())===JSON.stringify(reply.data)&&(!reading&&JSON.stringify(reply.data)!==transient.clipboard?false:true);}catch{accepted=false;}}
+    if(!refused&&!accepted){documentBindingFailure='unacknowledged';return false;}
+    if(!exact()){documentBindingFailure=editor!==before.editor?'association-conflict':'local-conflict';return false;}
+    if(refused){exposeDocumentBinding(binding,before);addLog(reply.error,'error');return false;}
+    if(!reading)documentClipboardIntent=null;
+    localGeometryClipboard=structuredClone(reply.data);
+    let changed=false;
+    if(cut){const result=editor.finishClipboardCut(true);if(!result.ok){documentBindingFailure='local-conflict';return false;}changed=true;resultLog(result);}
+    else if(reading){const staged=editor.setClipboard(reply.data);if(!staged.ok){documentBindingFailure='local-conflict';return false;}if(editor.getClipboard().entities.some(entity=>['MESH','POLY3D'].includes(entity.type))){const workspace=editor.setWorkspace('3d');if(workspace?.ok===false){documentBindingFailure='local-conflict';return false;}}const result=editor.execute('PASTECLIP');changed=true;resultLog(result);if(!result.ok){documentBindingFailure='local-conflict';return false;}}
+    if(!changed){exposeDocumentBinding(binding,before);return true;}
+    // Preserve the existing editor/history; acknowledge the normal local edit.
+    const after=bindingSnapshot(),afterTransient=clipboardTransient();documentAdoptionPending=false;documentBindingPending=false;
+    const synchronization=synchronizeDocumentBinding();sequence=documentBindingSequence;const synchronized=await synchronization;
+    if(!owns())return false;if(!synchronized.ok||!bindingSnapshotMatches(after)||!sameClipboardTransient(afterTransient)||!Object.keys(metadata).every(key=>acquisitionLocalMetadata()[key]===metadata[key])){if(!documentBindingFailure)documentBindingFailure='local-conflict';return false;}return true;
+  }catch{if(owns())documentBindingFailure=known?'unacknowledged':'unknown-delivery';return false;}
+  finally{
+    if(owns()){
+      documentAdoptionPending=false;documentBindingPending=false;documentClipboardOperation=null;documentActionLease=null;if(cut)clipboardCutPending=false;if(reading)clipboardReadPending--;setDocumentBusy(false);
+      if(documentBindingFailure)addLog('Clipboard output could not be safely acknowledged. Keep the current drawing and source geometry.','error');try{update();}catch{}
+    }
+  }
+}
+
+let documentPDFOperation=null;
+function boundPlotBridge(saved) {
+  return saved?desktop?.publishBoundPDF:desktop?.plotBoundPDF;
+}
+function boundPlotReady() {
+  if(!desktop?.adoptDocument||!documentBootstrapReady||documentResumeArmed||documentActionBusy||documentActionLease||plotSubmitting||documentBindingPending||documentAdoptionPending||documentBindingFailure||!documentBinding||documentAcquisitionIntent||documentAcquisitionRecovery)return false;
+  const plot=document.getElementById('plot-dialog'),dialogs=[...document.querySelectorAll('dialog[open]')];
+  if(!plot?.open||dialogs.length!==1||dialogs[0]!==plot)return false;
+  if(closingApplication||annotationFontRefresh||structuralBridge.busy||clipboardWritePromise||clipboardReadPending||clipboardCutPending||scriptingPending||viewportNavigationTimer!==null||viewportFrameRequest!==null||state().command||ordinaryGripStage||drag||cubeDrag||orbitMode||panTool||viewportNavigationDraft||canvasMenu||input.value.trim())return false;
+  if(textEditing()&&!commandInputFocused()&&!plot.contains(document.activeElement))return false;
+  const before=bindingSnapshot();return documentBindingAcceptedEditor===before.editor&&documentBindingAcceptedGeneration===before.generation&&documentBindingAcceptedText===before.text;
+}
+async function submitBoundPDF(options,saved) {
+  if(!boundPlotReady()||typeof boundPlotBridge(saved)!=='function')return false;
+  const before=bindingSnapshot(),metadata=acquisitionLocalMetadata(),binding=documentBinding,epoch=documentBindingEpoch,sequence=++documentBindingSequence;
+  const lease=Object.freeze({kind:'pdf-output',editor:before.editor,epoch,sequence});
+  const owns=()=>documentActionLease===lease&&documentBindingEpoch===epoch&&documentBindingSequence===sequence;
+  const unchanged=()=>bindingSnapshotMatches(before)&&Object.keys(metadata).every(key=>acquisitionLocalMetadata()[key]===metadata[key]);
+  documentActionLease=lease;documentPDFOperation=lease;documentAdoptionPending=true;documentBindingPending=true;documentBinding=null;plotSubmitting=true;setDocumentBusy(true);
+  let known=false;
+  try{
+    lastPlotOptions=options;$('plot-submit').disabled=true;$('plot-error').textContent='';refreshPlotSheetSetStatus();
+    const reply=await boundPlotBridge(saved)({version:1,binding:structuredClone(binding),options});known=true;
+    if(!owns())return false;
+    const canceled=rendererExactRecord(reply,['ok','canceled'])&&reply.ok===false&&reply.canceled===true;
+    const notWritten=rendererExactRecord(reply,['ok','code','writeState','error'])&&reply.ok===false&&reply.code==='DOCUMENT_PDF_NOT_WRITTEN'&&reply.writeState==='not-written'&&typeof reply.error==='string';
+    const accepted=rendererExactRecord(reply,['ok','binding','name','pages','warnings'])&&reply.ok===true&&matchingOperationBinding(reply.binding,binding)&&typeof reply.name==='string'&&reply.name.length>0&&reply.name.length<=255&&Number.isSafeInteger(reply.pages)&&reply.pages>=1&&reply.pages<=32&&Array.isArray(reply.warnings)&&reply.warnings.length<=64&&reply.warnings.every(value=>typeof value==='string'&&value.length<=2048);
+    // Unknown publication stays quarantined even when a local edit also occurred.
+    if(!canceled&&!notWritten&&!accepted){documentBindingFailure='unacknowledged';return false;}
+    if(!unchanged()){documentBindingFailure=editor!==before.editor?'association-conflict':'local-conflict';return false;}
+    if(canceled){exposeDocumentBinding(binding,before);return false;}
+    if(notWritten){exposeDocumentBinding(binding,before);$('plot-error').textContent=reply.error;return false;}
+    exposeDocumentBinding(binding,before);addLog(`${saved?'Published':'Plotted'} ${reply.pages} sheet${reply.pages===1?'':'s'} to ${reply.name}.`,'notice');if(reply.warnings.length)addLog(reply.warnings.join('\n'),'notice');toast('PDF saved.');return true;
+  }catch{if(owns())documentBindingFailure=known?'unacknowledged':'unknown-delivery';return false;}
+  finally{
+    if(owns()){
+      documentAdoptionPending=false;documentBindingPending=false;documentPDFOperation=null;documentActionLease=null;plotSubmitting=false;setDocumentBusy(false);
+      if(documentBindingFailure)$('plot-error').textContent='PDF output could not be acknowledged. Keep this drawing open and check the chosen output before continuing.';
+      $('plot-submit').disabled=!boundPlotReady()||typeof boundPlotBridge(saved)!=='function';refreshPlotSheetSetStatus();finishDialogReload();
+    }
+  }
+}
+
+function currentBoundOperation(actionLease=null) {
+  if(documentResumeArmed)return null;
+  if(desktop?.adoptDocument&&!documentBootstrapReady)return null;
+  if((actionLease!==null&&actionLease!==documentActionLease)||!desktop?.adoptDocument||!documentBinding||documentBindingFailure||custodyAdmissionBusy(actionLease))return null;
+  const before=bindingSnapshot();
+  if(documentBindingAcceptedEditor!==before.editor||documentBindingAcceptedGeneration!==before.generation||documentBindingAcceptedText!==before.text)return null;
+  return {before,binding:documentBinding};
+}
+function matchingOperationBinding(value,binding) {
+  return rendererExactRecord(value,['format','generation','token'])&&['format','generation','token'].every(key=>value[key]===binding[key]);
+}
+async function saveBoundDesktopDocument(saveAs,actionLease=null) {
+  const current=currentBoundOperation(actionLease);if(!current||typeof desktop.saveBoundDocument!=='function')return false;
+  const {before,binding}=current,baseline=contentFingerprint(JSON.parse(before.text));
+  const epoch=documentBindingEpoch,sequence=++documentBindingSequence,owns=()=>documentBindingEpoch===epoch&&documentBindingSequence===sequence&&(!actionLease||documentActionLease===actionLease);
+  const outerBusy=documentActionBusy;let known=false;documentAdoptionPending=true;documentBindingPending=true;documentBinding=null;
+  const retain=()=>{if(editor!==before.editor)documentBindingFailure='association-conflict';else if(!bindingSnapshotMatches(before))documentBindingFailure='local-conflict';else exposeDocumentBinding(binding,before);};
+  try{
+    setDocumentBusy(true);
+    const reply=await desktop.saveBoundDocument({version:1,binding:structuredClone(binding),saveAs});known=true;
+    if(!owns())return false;
+    if(rendererExactRecord(reply,['ok','canceled'])&&reply.ok===false&&reply.canceled===true){retain();return false;}
+    if(rendererExactRecord(reply,['ok','code','writeState','error'])&&reply.ok===false&&reply.code==='DOCUMENT_SAVE_NOT_WRITTEN'&&reply.writeState==='not-written'&&typeof reply.error==='string'){retain();addLog(reply.error,'error');return false;}
+    const keys=['ok','binding','name',...(developmentMode?['developmentBinding']:[])];
+    if(!rendererExactRecord(reply,keys)||reply.ok!==true||!matchingOperationBinding(reply.binding,binding)||typeof reply.name!=='string'||!reply.name.length||reply.name.length>255||(developmentMode&&!validAcquisitionTicket(reply.developmentBinding))){documentBindingFailure='unacknowledged';return false;}
+    if(editor!==before.editor){documentBindingFailure='association-conflict';return false;}
+    documentName=displayName(reply.name);savedFingerprint=baseline;importedAwaitingSave=false;
+    if(developmentMode)consumeDevelopmentBinding(reply);
+    if(!bindingSnapshotMatches(before)){documentBindingFailure='local-conflict';return false;}
+    exposeDocumentBinding(binding,before);sendBoundDocumentMetadata();toast('Drawing saved.');return true;
+  }catch{if(owns())documentBindingFailure=known?'unacknowledged':'unknown-delivery';return false;}
+  finally{if(owns()){documentAdoptionPending=false;documentBindingPending=false;setDocumentBusy(outerBusy);try{update();}catch{}}}
+}
+async function boundDiscardDecision(actionLease=null) {
+  const current=currentBoundOperation(actionLease);if(!current||typeof desktop.confirmBoundDiscard!=='function')return 'cancel';
+  const {before,binding}=current,epoch=documentBindingEpoch,sequence=++documentBindingSequence,owns=()=>documentBindingEpoch===epoch&&documentBindingSequence===sequence&&(!actionLease||documentActionLease===actionLease);
+  const outerBusy=documentActionBusy;let known=false;documentAdoptionPending=true;documentBindingPending=true;documentBinding=null;
+  try{
+    setDocumentBusy(true);
+    const reply=await desktop.confirmBoundDiscard({version:1,binding:structuredClone(binding)});known=true;
+    if(!owns())return 'cancel';
+    if(!rendererExactRecord(reply,['ok','choice','binding'])||reply.ok!==true||!['save','discard','cancel'].includes(reply.choice)||!matchingOperationBinding(reply.binding,binding)){documentBindingFailure='unacknowledged';return 'cancel';}
+    if(editor!==before.editor){documentBindingFailure='association-conflict';return 'cancel';}
+    if(!bindingSnapshotMatches(before)){documentBindingFailure='local-conflict';return 'cancel';}
+    exposeDocumentBinding(binding,before);return reply.choice;
+  }catch{if(owns())documentBindingFailure=known?'unacknowledged':'unknown-delivery';return 'cancel';}
+  finally{if(owns()){documentAdoptionPending=false;documentBindingPending=false;setDocumentBusy(outerBusy);try{update();}catch{}}}
+}
+async function closeBoundDesktopDocument(actionLease=null) {
+  const initial=currentBoundOperation(actionLease),initialEpoch=documentBindingEpoch;if(!initial)return false;
+  if(!await canDiscard(actionLease))return false;
+  const current=currentBoundOperation(actionLease);
+  if(!current||documentBindingEpoch!==initialEpoch||!bindingSnapshotMatches(initial.before)||!matchingOperationBinding(current.binding,initial.binding)||typeof desktop.closeBoundDocument!=='function')return false;
+  const {before,binding}=current,epoch=documentBindingEpoch,sequence=++documentBindingSequence,outerBusy=documentActionBusy;
+  const owns=()=>documentBindingEpoch===epoch&&documentBindingSequence===sequence&&(!actionLease||documentActionLease===actionLease);
+  let known=false;documentAdoptionPending=true;documentBindingPending=true;documentBinding=null;closingApplication=true;
+  try{
+    setDocumentBusy(true);
+    const reply=await desktop.closeBoundDocument({version:1,binding:structuredClone(binding)});known=true;
+    if(!owns())return false;
+    if(editor!==before.editor){documentBindingFailure='association-conflict';return false;}
+    if(!bindingSnapshotMatches(before)){documentBindingFailure='local-conflict';return false;}
+    if(rendererExactRecord(reply,['ok','code','error'])&&reply.ok===false&&reply.code==='DOCUMENT_CLOSE_NOT_DISPATCHED'&&typeof reply.error==='string'){
+      closingApplication=false;exposeDocumentBinding(binding,before);return false;
+    }
+    if(!rendererExactRecord(reply,['ok','dispatched','binding'])||reply.ok!==true||reply.dispatched!==true||!matchingOperationBinding(reply.binding,binding)){documentBindingFailure='unacknowledged';return false;}
+    // This acknowledges dispatch only. Never erase recovery or retry an uncertain close.
+    return true;
+  }catch{if(owns())documentBindingFailure=known?'unacknowledged':'unknown-delivery';return false;}
+  finally{if(owns()){documentAdoptionPending=false;documentBindingPending=false;setDocumentBusy(outerBusy);}}
+}
+async function recoverDXFOriginal(actionLease=null) {
+  const current=currentBoundOperation(actionLease);
+  if(!current||editor.getDXFCustodyStatus?.()?.mode!=='preserved-only'||typeof desktop.recoverDXFOriginal!=='function')return false;
+  const {before,binding}=current,epoch=documentBindingEpoch,sequence=++documentBindingSequence,outerBusy=documentActionBusy;
+  const owns=()=>documentBindingEpoch===epoch&&documentBindingSequence===sequence&&(!actionLease||documentActionLease===actionLease);
+  let known=false;documentAdoptionPending=true;documentBindingPending=true;documentBinding=null;
+  try{
+    setDocumentBusy(true);
+    const reply=await desktop.recoverDXFOriginal(structuredClone(binding));known=true;
+    if(!owns())return false;
+    if(editor!==before.editor){documentBindingFailure='association-conflict';return false;}
+    if(!bindingSnapshotMatches(before)){documentBindingFailure='local-conflict';return false;}
+    if(rendererExactRecord(reply,['ok','canceled'])&&reply.ok===false&&reply.canceled===true){exposeDocumentBinding(binding,before);return false;}
+    if(rendererExactRecord(reply,['ok','code','error'])&&reply.ok===false&&reply.code==='DXF_ORIGINAL_RECOVERY_NOT_WRITTEN'&&typeof reply.error==='string'){exposeDocumentBinding(binding,before);addLog(reply.error,'error');return false;}
+    if(!rendererExactRecord(reply,['ok','name','kind'])||reply.ok!==true||typeof reply.name!=='string'||!reply.name.length||reply.name.length>255||reply.kind!=='unmodified-decoded-original'){documentBindingFailure='unacknowledged';return false;}
+    exposeDocumentBinding(binding,before);toast('Recovered original DXF source to a new file. Current edits are not included.');return true;
+  }catch{if(owns())documentBindingFailure=known?'unacknowledged':'unknown-delivery';return false;}
+  finally{if(owns()){documentAdoptionPending=false;documentBindingPending=false;setDocumentBusy(outerBusy);}}
+}
 function displayName(name) {return String(name||'Untitled drawing').replace(/\.linecraft\.json$/i,'').replace(/\.json$/i,'');}
 savedFingerprint=documentFingerprint();
 const developmentState={restored:false,restoreError:null,historyReset:false,activeCommandCanceled:false};
+let developmentBinding=null,developmentTargetVerified=false,developmentNegotiationEpoch=0;
+let developmentNegotiationPromise=null,developmentNegotiationCancel=null;
+let developmentNegotiationReceipt=null;
+const validDevelopmentBinding=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+function consumeDevelopmentBinding(reply){
+  if(!developmentMode)return;
+  developmentNegotiationEpoch++;developmentNegotiationCancel?.();developmentNegotiationCancel=null;developmentNegotiationPromise=null;
+  developmentBinding=validDevelopmentBinding(reply?.developmentBinding)?reply.developmentBinding:null;
+  developmentTargetVerified=developmentBinding!==null;
+}
+function negotiateDevelopmentRecovery(){
+  if(desktop?.adoptDocument&&!documentBootstrapReady&&!documentBootstrapOperation)return Promise.resolve(false);
+  if(!developmentMode||developmentTargetVerified)return Promise.resolve(true);
+  if(developmentNegotiationPromise)return developmentNegotiationPromise;
+  let recover;
+  try{recover=desktop?.developmentRecovery;}catch{return Promise.resolve(false);}
+  if(typeof recover!=='function')return Promise.resolve(false);
+  const epoch=developmentNegotiationEpoch,binding=developmentBinding;
+  let active=true,finish;
+  const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).sort().join(',')===keys;
+  developmentNegotiationPromise=new Promise(resolve=>{
+    const timer=setTimeout(()=>finish(false),1000);
+    finish=value=>{if(!active)return;active=false;clearTimeout(timer);resolve(value);};
+    developmentNegotiationCancel=()=>finish(false);
+  });
+  Promise.resolve().then(async()=>{
+    try{
+      if(!active||epoch!==developmentNegotiationEpoch)return;
+      const challenge=await recover.call(desktop,{version:1,action:'challenge'});
+      if(!active||epoch!==developmentNegotiationEpoch)return;
+      if(!exact(challenge,'challenge,ok')||challenge.ok!==true||!validDevelopmentBinding(challenge.challenge))return finish(false);
+      const confirmation=await recover.call(desktop,{version:1,action:'confirm',challenge:challenge.challenge,binding});
+      if(!active||epoch!==developmentNegotiationEpoch)return;
+      if(!exact(confirmation,'matched,ok')||confirmation.ok!==true||typeof confirmation.matched!=='boolean')return finish(false);
+      const matched=binding!==null&&confirmation.matched===true;
+      developmentNegotiationReceipt=Object.freeze({epoch,binding,matched});developmentTargetVerified=matched;finish(matched);
+    }catch{finish(false);}
+  });
+  return developmentNegotiationPromise;
+}
 const developmentCheckpointKey='linecraft-development-reload';
 let developmentCheckpointTimer;
 if(developmentMode){
@@ -321,30 +2751,36 @@ if(developmentMode){
     const raw=sessionStorage.getItem(developmentCheckpointKey)||localStorage.getItem(developmentCheckpointKey);
     if(raw){
       const checkpoint=JSON.parse(raw);
-      if(checkpoint.version!==1||typeof checkpoint.text!=='string'||typeof checkpoint.savedFingerprint!=='string')throw new Error('Invalid drawing checkpoint.');
+      if(![1,2].includes(checkpoint.version)||typeof checkpoint.text!=='string'||typeof checkpoint.savedFingerprint!=='string')throw new Error('Invalid drawing checkpoint.');
       const recovered=JSON.parse(checkpoint.text),baseline=JSON.parse(checkpoint.savedFingerprint);
       const legacyDrafting={gridEnabled:checkpoint.gridEnabled!==false,snapEnabled:checkpoint.snapEnabled!==false,orthoEnabled:checkpoint.orthoEnabled===true};
       if(!recovered.settings)recovered.settings=legacyDrafting;if(!baseline.settings)baseline.settings=legacyDrafting;
-      editor=createEditor(recovered);documentName=checkpoint.name||'Untitled drawing';savedFingerprint=contentFingerprint(editorDocument(createEditor(baseline)));
-      importedAwaitingSave=checkpoint.importedAwaitingSave===true;
-      gridEnabled=editor.state.settings?.gridEnabled??checkpoint.gridEnabled!==false;snapEnabled=editor.state.settings?.snapEnabled??checkpoint.snapEnabled!==false;orthoEnabled=editor.state.settings?.orthoEnabled??checkpoint.orthoEnabled===true;
-      developmentState.restored=true;developmentState.checkpointTime=checkpoint.time;
-      developmentState.historyReset=true;developmentState.activeCommandCanceled=checkpoint.activeCommandCanceled===true;
+      const restoredEditor=createEditor(recovered),restoredFingerprint=contentFingerprint(editorDocument(createEditor(baseline)));
+      const restoredName=checkpoint.name||'Untitled drawing',restoredImported=checkpoint.importedAwaitingSave===true;
+      const restoredBinding=checkpoint.version===2&&!restoredImported&&validDevelopmentBinding(checkpoint.developmentBinding)?checkpoint.developmentBinding:null;
+      const restoredGrid=restoredEditor.state.settings?.gridEnabled??checkpoint.gridEnabled!==false,restoredSnap=restoredEditor.state.settings?.snapEnabled??checkpoint.snapEnabled!==false,restoredOrtho=restoredEditor.state.settings?.orthoEnabled??checkpoint.orthoEnabled===true;
+      const restoredTime=checkpoint.time,restoredCommandCanceled=checkpoint.activeCommandCanceled===true;
+      // Validate the complete current/saved pair before publishing either member.
+      editor=restoredEditor;documentName=restoredName;savedFingerprint=restoredFingerprint;importedAwaitingSave=restoredImported;developmentBinding=restoredBinding;
+      gridEnabled=restoredGrid;snapEnabled=restoredSnap;orthoEnabled=restoredOrtho;
+      developmentState.restored=true;developmentState.checkpointTime=restoredTime;
+      developmentState.historyReset=true;developmentState.activeCommandCanceled=restoredCommandCanceled;
       sessionStorage.removeItem(developmentCheckpointKey);
     }
-  }catch(error){developmentState.restoreError=error.message;console.warn('Linecraft development checkpoint could not be restored:',error.message);}
+  }catch{developmentState.restoreError='Drawing checkpoint restoration failed.';console.warn('Linecraft development checkpoint could not be restored:',developmentState.restoreError);}
 }
 
 function persistDevelopmentCheckpoint(activeCommandCanceled=Boolean(state().command)) {
   if(!developmentMode||closingApplication||developmentState.restoreError)return false;
   try{
     const time=Date.now();
-    const checkpoint=JSON.stringify({version:1,text:serializedDrawing(),name:documentName,savedFingerprint,importedAwaitingSave,gridEnabled,snapEnabled,orthoEnabled,time,activeCommandCanceled});
+    const checkpoint=JSON.stringify({version:2,developmentBinding,text:serializedDrawing(),name:documentName,savedFingerprint,importedAwaitingSave,gridEnabled,snapEnabled,orthoEnabled,time,activeCommandCanceled});
     localStorage.setItem(developmentCheckpointKey,checkpoint);
     if(localStorage.getItem(developmentCheckpointKey)!==checkpoint)throw new Error('Drawing checkpoint verification failed.');
     developmentState.lastCheckpointTime=time;developmentState.checkpointError=null;return checkpoint;
   }catch(error){developmentState.checkpointError=error.message;console.warn('Linecraft drawing checkpoint remains pending:',error.message);return false;}
 }
+if(developmentMode)void negotiateDevelopmentRecovery();
 function scheduleDevelopmentCheckpoint() {
   if(!developmentMode||closingApplication||developmentState.restoreError)return;
   clearTimeout(developmentCheckpointTimer);
@@ -357,6 +2793,7 @@ function clearDevelopmentCheckpoint() {
 }
 
 function reloadDevelopmentDrawing() {
+  if(desktop?.adoptDocument)return reloadBoundDevelopmentDrawing(arguments[0]??null);
   if(!developmentMode)return false;
   if(developmentState.restoreError){console.warn('Linecraft reload canceled to preserve the earlier checkpoint.');return false;}
   try {
@@ -387,10 +2824,10 @@ function toast(message) {
   toastTimer = setTimeout(() => item.remove(), 3000);
 }
 function commandName(raw) {
-  const token=String(raw||'').trim().toUpperCase().replace(/^[_\.]+/,'');
-  return commandCatalog.find(item=>item.name===token||item.aliases.includes(token))?.name||token;
+  return geometry.resolveCommandAlias(raw);
 }
 function textEditing(element=document.activeElement) {
+  if(registeredIsolatedField(element))return true;
   return element instanceof HTMLInputElement||element instanceof HTMLTextAreaElement||element instanceof HTMLSelectElement||element?.isContentEditable;
 }
 function hideCompletion() {
@@ -398,11 +2835,13 @@ function hideCompletion() {
 }
 function completionContext(){return{editor,command:state().command||null,phase:state().commandPhase||null,prompt:state().prompt||'',input:input.value};}
 function completionCurrent(session=completionSession){if(!session)return false;const current=completionContext();return Object.keys(current).every(key=>current[key]===session[key]);}
-document.addEventListener('pointermove',event=>{
-  const position={x:event.clientX,y:event.clientY,pointerId:event.pointerId};
+function trackCompletionPointer(event){
+  const offset=event.target?.ownerDocument!==document?commandField()?.frame.getBoundingClientRect():null;
+  const position={x:event.clientX+(offset?.left||0),y:event.clientY+(offset?.top||0),pointerId:event.pointerId};
   completionPointerMovedEvent=completionPointerMoved(completionPointerPosition,position)?event:null;
   completionPointerPosition=position;
-},{capture:true});
+}
+document.addEventListener('pointermove',trackCompletionPointer,{capture:true});
 function renderCompletion({force=false}={}) {
   if(ordinaryGripStage||drag?.mode==='roof-component-grip'||documentActionBusy||editorDialogOpen()){hideCompletion();return;}
   completionItems=commandCompletions(commandCatalog,{input:input.value,command:state().command,prompt:state().prompt,phase:state().commandPhase,pointPrompt:commandPointPrompt(),perpendicularAvailable:Boolean(pointSnapAnchor()),force});
@@ -427,7 +2866,7 @@ function selectCompletion(index,{scroll=true}={}) {
   if(scroll)$('command-suggestions').children[completionIndex]?.scrollIntoView({block:'nearest'});
 }
 function acceptCompletion(index=completionIndex<0?0:completionIndex) {
-  if(!completionCurrent()){hideCompletion();return false;}const item=completionItems[index];if(!item)return false;input.value=item.token;hideCompletion();input.focus({preventScroll:true});return true;
+  if(!completionCurrent()){hideCompletion();return false;}const item=completionItems[index];if(!item)return false;if(!setCommandDraft(item.token))return false;hideCompletion();input.focus({preventScroll:true});return true;
 }
 function commandCompletionState(){return{open:!$('command-suggestions').hidden,index:completionIndex,command:state().command||null,phase:state().commandPhase||null,items:completionItems.map(({name,token,kind,aliases,summary})=>({name,token,kind,aliases:[...aliases],summary}))};}
 function closePalettes() {
@@ -446,9 +2885,38 @@ function buildPalette(group,container) {
     const shortcut=document.createElement('small');shortcut.textContent=item.shortcut||item.aliases[0]||item.name;button.append(icon,name,shortcut);button.addEventListener('click',()=>chooseTool(item.name));container.append(button);
   }
 }
-function renderBlockLibrary(){const box=$('block-library');box.replaceChildren();if(!state().blocks?.length){const empty=document.createElement('p');empty.textContent='Use BLOCK to define reusable geometry in this drawing.';box.append(empty);return;}for(const block of state().blocks){const button=document.createElement('button');button.dataset.block=block.name;const label=document.createElement('strong');label.textContent=block.name;const count=document.createElement('small');count.textContent=`${block.entities.length} objects`;button.append(label,count);button.title=`Insert ${block.name}`;button.addEventListener('click',()=>{chooseTool('INSERT');input.value=block.name;input.focus();});box.append(button);}}
+function renderBlockLibrary(){const box=$('block-library');box.replaceChildren();if(!state().blocks?.length){const empty=document.createElement('p');empty.textContent='Use BLOCK to define reusable geometry in this drawing.';box.append(empty);return;}for(const block of state().blocks){const button=document.createElement('button');button.dataset.block=block.name;const label=document.createElement('strong');label.textContent=block.name;const count=document.createElement('small');count.textContent=`${block.entities.length} objects`;button.append(label,count);button.title=`Insert ${block.name}`;button.addEventListener('click',()=>{chooseTool('INSERT');setCommandDraft(block.name);input.focus();});box.append(button);}}
+function referenceSearchInput(){return isolatedReferenceField?.element||(desktop?.adoptDocument?null:$('reference-search-input'));}
+function closeReferenceField(){referenceFieldOpening=null;referenceFieldSession=null;isolatedReferenceField?.destroy();isolatedReferenceField=null;hideReferenceTextMenu();}
+function closeReferenceDialog(){closeReferenceField();$('reference-dialog').close();}
+function hideReferenceTextMenu(){const menu=$('reference-text-menu');if(menu)menu.hidden=true;}
+let referenceMenuIndex=0;
+function selectReferenceTextMenu(index){const buttons=[...$('reference-text-menu').querySelectorAll('button')];referenceMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===referenceMenuIndex?'2px solid #aff0df':'');$('reference-menu-status').textContent=buttons[referenceMenuIndex].textContent;}
+function showReferenceTextMenu(){if(!isolatedReferenceField?.focused())return;$('reference-text-menu').hidden=false;selectReferenceTextMenu(0);}
+function referenceTextMenuKey(event){
+  if($('reference-text-menu').hidden)return false;
+  if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectReferenceTextMenu(event.key==='Home'?0:event.key==='End'?4:referenceMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}
+  if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('reference-text-menu').querySelectorAll('button')[referenceMenuIndex].dataset.textAction;hideReferenceTextMenu();void editBoundFocusedText(action);return true;}
+  if(event.key==='Escape'){event.preventDefault();hideReferenceTextMenu();return true;}
+  if(event.key==='Tab')hideReferenceTextMenu();return false;
+}
+function runReferenceCommand(command,button,session,categoryRevision){
+  const dialog=$('reference-dialog');
+  if(!dialog.open||!button.isConnected||!dialog.contains(button)||referenceFieldSession!==session||referenceCategoryRevision!==categoryRevision||documentActionBusy||documentActionLease)return;
+  if(desktop?.adoptDocument&&(!isolatedReferenceField?.live()||!documentBootstrapReady||documentBindingFailure||documentResumeArmed||documentResumeRecovery||documentReloadPreparation||documentAdoptionPending||documentBindingPending||documentAcquisitionIntent||documentAcquisitionRecovery||closingApplication))return;
+  closeReferenceDialog();chooseTool(command);
+}
+async function openIsolatedReference(){
+  closeReferenceField();const opening=Object.freeze({}),dialog=$('reference-dialog');referenceFieldOpening=opening;referenceFieldSession=opening;
+  if(!dialog.open)dialog.showModal();dialog.scrollTop=0;
+  try{
+    const field=await createReferenceSearchField({host:$('reference-search-host'),dialog,onInput:renderReference,onAction:action=>{hideReferenceTextMenu();void editBoundFocusedText(action);},onCancel:closeReferenceDialog,onTab:backward=>(backward?$('close-reference'):$('reference-filters').firstElementChild).focus(),onContext:showReferenceTextMenu,onMenuKey:referenceTextMenuKey});
+    if(referenceFieldOpening!==opening||referenceFieldSession!==opening||!dialog.open){field.destroy();return;}
+    isolatedReferenceField=Object.freeze({...field,session:opening});referenceFieldOpening=null;renderReference();field.focus();
+  }catch{if(referenceFieldOpening===opening&&referenceFieldSession===opening){closeReferenceDialog();toast('The command search could not open. Your drawing is unchanged.');}}
+}
 function renderReference() {
-  const term=$('reference-search-input').value.trim().toLowerCase();
+  const term=(referenceSearchInput()?.value||'').trim().toLowerCase(),session=referenceFieldSession,categoryRevision=referenceCategoryRevision;
   const items=[...commandCatalog,...unavailableCatalog].filter(item=>(referenceCategory==='All'||item.group===referenceCategory)&&[item.name,...item.aliases,item.summary,item.options||''].join(' ').toLowerCase().includes(term));
   $('reference-count').textContent=`${items.length} command${items.length===1?'':'s'}`;
   const box=$('reference-results');box.replaceChildren();
@@ -456,7 +2924,7 @@ function renderReference() {
     const card=document.createElement('article');card.className='reference-card';card.dataset.command=item.name;card.dataset.available=String(item.available!==false);
     const heading=document.createElement('div');heading.className='reference-card-heading';
     const name=document.createElement('h3');name.textContent=item.name;const tag=document.createElement('span');tag.className='reference-tag';tag.textContent=item.group;
-    const run=document.createElement(item.available===false?'span':'button');run.className=item.available===false?'reference-unavailable':'reference-run';run.textContent=item.available===false?'Unavailable':'Run';if(item.available!==false){run.setAttribute('aria-label',`Run ${item.name}`);run.addEventListener('click',()=>{$('reference-dialog').close();chooseTool(item.name);});}heading.append(name,tag,run);
+    const run=document.createElement(item.available===false?'span':'button');run.className=item.available===false?'reference-unavailable':'reference-run';run.textContent=item.available===false?'Unavailable':'Run';if(item.available!==false){run.setAttribute('aria-label',`Run ${item.name}`);run.addEventListener('click',()=>runReferenceCommand(item.name,run,session,categoryRevision));}heading.append(name,tag,run);
     const alias=document.createElement('p');alias.className='reference-alias';alias.textContent=item.available===false?'Not implemented in this release':[item.aliases.length?`Aliases: ${item.aliases.join(', ')}`:'Full command name',item.shortcut].filter(Boolean).join(' · ');
     const summary=document.createElement('p');summary.className='reference-summary';summary.textContent=item.summary;
     const details=document.createElement('dl');for(const [label,value] of (item.available===false?[['Scope',item.limits]]:[['Supported',item.options],['Scope',item.limits]])){const title=document.createElement('dt');title.textContent=label;const text=document.createElement('dd');text.textContent=value;details.append(title,text);}
@@ -467,7 +2935,9 @@ function renderReference() {
 }
 function showReference(category='All') {
   discardRoofGripDraft();
-  closePalettes();hideCompletion();referenceCategory=category;$('reference-search-input').value='';renderReference();
+  closePalettes();hideCompletion();referenceCategory=category;referenceCategoryRevision++;
+  if(desktop?.adoptDocument){void openIsolatedReference();renderReference();return;}
+  $('reference-search-input').value='';renderReference();
   if(!$('reference-dialog').open)$('reference-dialog').showModal();$('reference-dialog').scrollTop=0;$('reference-search-input').focus();
 }
 const plotSavedDrawings=()=>plotMode==='publish'&&$('plot-publish-source').value==='saved';
@@ -550,7 +3020,12 @@ function refreshPlotSpace(){
   $('plot-publish-source-choice').hidden=plotMode!=='publish';$('plot-space-choice').hidden=plotMode==='publish'&&!saved;
   const setOption=$('plot-space').querySelector('option[value="layouts"]');setOption.disabled=saved;setOption.hidden=saved;
   $('plot-layout-choice').hidden=multiple||$('plot-space').value!=='layout';$('plot-layout-selection').hidden=!multiple;
-  for(const id of ['plot-paper','plot-orientation','plot-mode','plot-scale','plot-margin'])$(id).disabled=multiple||Boolean(layout);
+  const usesLayoutPaper=multiple||Boolean(layout);
+  for(const id of ['plot-paper','plot-orientation','plot-mode','plot-scale','plot-margin']){
+    const field=$(id);
+    field.disabled=usesLayoutPaper;
+    field.closest('label').hidden=usesLayoutPaper;
+  }
   $('plot-space-hint').textContent=multiple?'Select paper layouts and arrange their PDF page order. Each retains its own physical paper size and saved viewport scales.':layout?`${layout.name}: ${layout.paper.size}, ${layout.paper.widthMm} × ${layout.paper.heightMm} mm. Page setup and each saved viewport scale define this sheet.`:space==='layout'?'Choose a paper layout to plot.':'Model extents use the paper, fit or exact scale, and margin settings below.';
   $('plot-submit').textContent=saved?'Choose drawings & save PDF':multiple?'Save ordered PDF':'Save PDF';
   refreshPlotSheetSetStatus();
@@ -575,11 +3050,12 @@ async function refreshPlotPreview(){
     const previews=result.previewSVGs||[result.previewSVG];plotPreviewSheets=previews.map((svg,index)=>({svg,report:result.report.sheets[index],whole:result.report}));
     fillOptions('plot-preview-sheet',plotPreviewSheets.map((_,index)=>String(index)),String(0));for(const [index,option]of [...$('plot-preview-sheet').options].entries()){const sheet=plotPreviewSheets[index].report;option.textContent=`${index+1}. ${sheet.layoutName||documentName} · ${sheet.layoutId||'Model'} · ${sheet.paper} ${sheet.widthMm} × ${sheet.heightMm} mm`;}
     renderPlotPreviewPage(Math.max(0,plotPreviewSheets.findIndex(sheet=>sheet.report.layoutId===previousId)));
-    $('plot-submit').disabled=plotSubmitting||!(plotSavedDrawings()?desktop?.publishPDF:desktop?.plotPDF);
+    $('plot-submit').disabled=plotSubmitting||(desktop?.adoptDocument?(!boundPlotReady()||typeof boundPlotBridge(plotSavedDrawings())!=='function'):!(plotSavedDrawings()?desktop?.publishPDF:desktop?.plotPDF));
     if(!desktop)$('plot-error').textContent='PDF output requires the Linecraft desktop application. The sheet preview is available here.';
-  }catch(error){if(revision===plotPreviewRevision){plotPreviewSheets=[];$('plot-preview').replaceChildren();$('plot-summary').textContent='';$('plot-preview-navigation').hidden=true;$('plot-error').textContent=error.message||'Check the sheet settings.';if(plotSavedDrawings()&&desktop?.publishPDF)$('plot-submit').disabled=plotSubmitting;}}
+  }catch(error){if(revision===plotPreviewRevision){plotPreviewSheets=[];$('plot-preview').replaceChildren();$('plot-summary').textContent='';$('plot-preview-navigation').hidden=true;$('plot-error').textContent=error.message||'Check the sheet settings.';if(plotSavedDrawings()&&(desktop?.adoptDocument?typeof boundPlotBridge(true)==='function':desktop?.publishPDF))$('plot-submit').disabled=plotSubmitting||(desktop?.adoptDocument&&!boundPlotReady());}}
 }
 async function showPlot(mode='plot'){
+  if(desktop?.adoptDocument&&!documentBootstrapReady)return false;
   discardRoofGripDraft();
   if(documentActionBusy||$('annotation-dialog').open||$('settings-dialog').open)return false;
   closePalettes();hideCompletion();if(state().command)editor.cancel();orbitMode=null;orbitPivot=null;plotMode=mode;
@@ -593,9 +3069,10 @@ async function showPlot(mode='plot'){
 }
 function closePlot(){if(plotSubmitting)return;plotPreviewRevision++;$('plot-dialog').close();finishDialogReload();input.focus();}
 async function submitPlot(event){
-  event.preventDefault();if(plotSubmitting||documentActionBusy)return;
+  event.preventDefault();if(desktop?.adoptDocument&&!documentBootstrapReady)return false;
+  if(plotSubmitting||documentActionBusy)return;
   let options;try{options=plotModule.normalizePlotOptions(plotOptionsFromFields());}catch(error){$('plot-error').textContent=error.message;$('plot-submit').disabled=true;return;}
-  const saved=plotSavedDrawings(),action=saved?desktop?.publishPDF:desktop?.plotPDF;if(!action){$('plot-error').textContent='PDF output requires the Linecraft desktop application.';return;}
+  const saved=plotSavedDrawings();if(desktop?.adoptDocument)return submitBoundPDF(options,saved);const action=saved?desktop?.publishPDF:desktop?.plotPDF;if(!action){$('plot-error').textContent='PDF output requires the Linecraft desktop application.';return;}
   lastPlotOptions=options;plotSubmitting=true;setDocumentBusy(true);$('plot-submit').disabled=true;$('plot-error').textContent='';refreshPlotSheetSetStatus();
   try{
     const result=saved?await desktop.publishPDF({options}):await desktop.plotPDF({text:serializedDrawing(),options});
@@ -606,16 +3083,20 @@ async function submitPlot(event){
 }
 function fillOptions(id,names,value){const select=$(id);select.replaceChildren();for(const name of names){const option=document.createElement('option');option.value=name;option.textContent=name;select.append(option);}select.value=value;}
 function draftingSettings(){return state().settings||{units:'unitless',precision:4,gridEnabled,snapEnabled,orthoEnabled,snapModes:['endpoint','midpoint','center','quadrant'],gridAdaptive:true,gridSpacing:10};}
-function unitFields(){return{units:$('setting-units').value,precision:$('setting-precision').valueAsNumber,linearFormat:$('setting-linear-format').value,fractionPrecision:Number($('setting-fraction-precision').value),angularInputUnit:$('setting-angular-input').value,angularFormat:$('setting-angular-format').value,angularPrecision:$('setting-angular-precision').valueAsNumber};}
-function displayUnitFields(prefs){
-  $('setting-units').value=prefs.units;$('setting-precision').value=prefs.precision;
+function unitFields(){return{units:$('setting-units').value,precision:linearPrecisionInput()?.valueAsNumber??(linearPrecisionFieldSession?.initialValue??state().settings.precision),linearFormat:$('setting-linear-format').value,fractionPrecision:Number($('setting-fraction-precision').value),angularInputUnit:$('setting-angular-input').value,angularFormat:$('setting-angular-format').value,angularPrecision:angularPrecisionInput()?.valueAsNumber??(angularPrecisionFieldSession?.initialValue??state().settings.angularPrecision)};}
+function displayUnitFields(prefs,initial=false){
+  if(desktop?.adoptDocument&&!initial){
+    if(!linearPrecisionTargetMatches(linearPrecisionFieldSession)||!angularPrecisionTargetMatches(angularPrecisionFieldSession)||isolatedLinearPrecisionField?.session!==linearPrecisionFieldSession||isolatedAngularPrecisionField?.session!==angularPrecisionFieldSession||!isolatedLinearPrecisionField?.live()||!isolatedAngularPrecisionField?.live()||isolatedAngularPrecisionField.element.disabled)return false;
+    if(!isolatedLinearPrecisionField.setNumberValue(prefs.precision)||!isolatedAngularPrecisionField.setNumberValue(prefs.angularPrecision??4))return false;
+  }
+  $('setting-units').value=prefs.units;if(!desktop?.adoptDocument)$('setting-precision').value=prefs.precision;
   $('setting-linear-format').value=prefs.linearFormat||'decimal';$('setting-fraction-precision').value=prefs.fractionPrecision??4;
-  $('setting-angular-input').value=prefs.angularInputUnit||'degrees';$('setting-angular-format').value=prefs.angularFormat||'decimal-degrees';$('setting-angular-precision').value=prefs.angularPrecision??4;
-  const preset=Object.entries(geometry.UNIT_PRESETS||{}).find(([,patch])=>Object.entries(patch).every(([key,value])=>prefs[key]===value));$('setting-unit-preset').value=preset?.[0]||'custom';refreshUnitPreview();
+  $('setting-angular-input').value=prefs.angularInputUnit||'degrees';$('setting-angular-format').value=prefs.angularFormat||'decimal-degrees';if(!desktop?.adoptDocument)$('setting-angular-precision').value=prefs.angularPrecision??4;
+  const preset=Object.entries(geometry.UNIT_PRESETS||{}).find(([,patch])=>Object.entries(patch).every(([key,value])=>prefs[key]===value));$('setting-unit-preset').value=preset?.[0]||'custom';refreshUnitPreview(prefs);return true;
 }
-function refreshUnitPreview(){
-  const prefs=unitFields(),labels={unitless:'Unitless',mm:'Millimeters',cm:'Centimeters',m:'Meters',in:'Inches',ft:'Feet'};
-  $('setting-precision').disabled=prefs.linearFormat==='architectural';$('setting-fraction-precision').disabled=prefs.linearFormat!=='architectural';
+function refreshUnitPreview(prefs=unitFields()){
+  const labels={unitless:'Unitless',mm:'Millimeters',cm:'Centimeters',m:'Meters',in:'Inches',ft:'Feet'};
+  if(desktop?.adoptDocument)syncLinearPrecisionDisabled();else $('setting-precision').disabled=prefs.linearFormat==='architectural';$('setting-fraction-precision').disabled=prefs.linearFormat!=='architectural';
   $('units-model-summary').textContent=`Model unit: ${labels[prefs.units]}. Coordinates retain their exact numeric values when formatting changes.`;
   try{
     const normalized={...prefs,...(geometry.normalizeUnitSettings?geometry.normalizeUnitSettings(prefs):{})};
@@ -623,9 +3104,9 @@ function refreshUnitPreview(){
     $('units-angular-preview').textContent=`90 degrees → ${angleFormat(90,normalized)}\n30.5 degrees → ${angleFormat(30.5,normalized)}`;
   }catch(error){$('units-linear-preview').textContent='Enter valid unit precision.';$('units-angular-preview').textContent=error.message||'Check angular precision.';}
 }
-function changeUnitPreset(){const preset=geometry.UNIT_PRESETS?.[$('setting-unit-preset').value];if(preset)displayUnitFields({...unitFields(),...preset});else refreshUnitPreview();}
-function displayQuantityField(id,value,kind,prefs=state().settings){const field=$(id);field.type='text';field.value=kind==='angle'&&geometry.parseAngle?angleFormat(value,prefs):kind==='length'&&geometry.parseLength?lengthFormat(value,prefs):String(value);field.dataset.exactValue=String(value);field.dataset.originalDisplay=field.value;field.title=`Exact stored value: ${value}${kind==='angle'?' degrees':' model units'}`;}
-function readQuantityField(id,kind,prefs=state().settings){const field=$(id);if(field.value===field.dataset.originalDisplay)return Number(field.dataset.exactValue);if(!field.value.trim())throw Error('Enter a length or angle before applying settings.');const value=kind==='angle'&&geometry.parseAngle?geometry.parseAngle(field.value,prefs):kind==='length'&&geometry.parseLength?geometry.parseLength(field.value,prefs):Number(field.value);if(!Number.isFinite(value))throw Error('Enter a finite length or angle.');return value;}
+function changeUnitPreset(){const preset=geometry.UNIT_PRESETS?.[$('setting-unit-preset').value];if(preset)return displayUnitFields({...unitFields(),...preset});refreshUnitPreview();return true;}
+function displayQuantityField(id,value,kind,prefs=state().settings){if(id==='arch-roof-min-x'&&desktop?.adoptDocument){const text=kind==='length'&&geometry.parseLength?lengthFormat(value,prefs):String(value);replaceArchRoofMinX(text,{exactValue:String(value),originalDisplay:text,title:`Exact stored value: ${value} model units`});return;}const field=$(id);field.type='text';field.value=kind==='angle'&&geometry.parseAngle?angleFormat(value,prefs):kind==='length'&&geometry.parseLength?lengthFormat(value,prefs):String(value);field.dataset.exactValue=String(value);field.dataset.originalDisplay=field.value;field.title=`Exact stored value: ${value}${kind==='angle'?' degrees':' model units'}`;}
+function readQuantityField(id,kind,prefs=state().settings){const field=id==='arch-roof-min-x'?archRoofMinXQuantityField():id==='setting-dim-tick-width'?dimTickWidthInput():id==='setting-dim-arrow-size'?dimArrowSizeInput():id==='setting-dim-gap'?dimGapInput():id==='setting-dim-extension-offset'?dimExtensionOffsetInput():id==='setting-dim-extension-overshoot'?dimExtensionOvershootInput():id==='setting-dim-text-height'?dimTextHeightInput():id==='setting-text-height'?textStyleHeightInput():id==='setting-text-rotation'?textStyleRotationInput():$(id);if(field.value===field.dataset.originalDisplay)return Number(field.dataset.exactValue);if(!field.value.trim())throw Error('Enter a length or angle before applying settings.');const value=kind==='angle'&&geometry.parseAngle?geometry.parseAngle(field.value,prefs):kind==='length'&&geometry.parseLength?geometry.parseLength(field.value,prefs):Number(field.value);if(!Number.isFinite(value))throw Error('Enter a finite length or angle.');return value;}
 function setDrafting(patch){const result=resultLog(editor.updateDraftingSettings(patch));if(result.ok&&drag?.mode==='roof-component-grip'){if(drag.typedActive)previewRoofGripText(input.value);else refreshRoofGripPointer();}return result;}
 const annotationFontState={status:'pending',fonts:[],diagnostics:[],checkedAt:null};
 let annotationFontRefresh=null;
@@ -659,47 +3140,760 @@ async function refreshAnnotationFonts(){
   })().catch(error=>{annotationFontState.status='unavailable';annotationFontState.diagnostics=[error.message||'Local font check failed.'];}).finally(()=>{annotationFontRefresh=null;displayAnnotationFontStatus();});
   return annotationFontRefresh;
 }
+function textStyleNameInput(){return isolatedTextStyleNameField?.element||(!desktop?.adoptDocument?$('new-text-style-name'):null);}
+function closeTextStyleNameField(){textStyleNameFieldOpening=null;textStyleNameFieldSession=null;isolatedTextStyleNameField?.destroy();isolatedTextStyleNameField=null;hideTextStyleNameMenu();}
+function hideTextStyleNameMenu(){const menu=$('text-style-name-menu');if(menu)menu.hidden=true;}
+let textStyleNameMenuIndex=0;
+function selectTextStyleNameMenu(index){const buttons=[...$('text-style-name-menu').querySelectorAll('button')];textStyleNameMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===textStyleNameMenuIndex?'2px solid #aff0df':'');$('text-style-name-menu-status').textContent=buttons[textStyleNameMenuIndex].textContent;}
+function showTextStyleNameMenu(){if(!isolatedTextStyleNameField?.focused())return;$('text-style-name-menu').hidden=false;selectTextStyleNameMenu(0);}
+function textStyleNameMenuKey(event){
+  if($('text-style-name-menu').hidden)return false;
+  if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectTextStyleNameMenu(event.key==='Home'?0:event.key==='End'?4:textStyleNameMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}
+  if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('text-style-name-menu').querySelectorAll('button')[textStyleNameMenuIndex].dataset.textAction;hideTextStyleNameMenu();void editBoundFocusedText(action);return true;}
+  if(event.key==='Escape'){event.preventDefault();hideTextStyleNameMenu();return true;}
+  if(event.key==='Tab')hideTextStyleNameMenu();return false;
+}
+async function openIsolatedTextStyleName(session,focus=false){
+  const opening=Object.freeze({}),dialog=$('settings-dialog');textStyleNameFieldOpening=opening;$('text-style-name-retry').hidden=true;
+  try{
+    const field=await createTextStyleNameField({host:$('text-style-name-host'),dialog,value:'',onAction:action=>{hideTextStyleNameMenu();void editBoundFocusedText(action);},onSubmit:()=>{if(textStyleNameFieldSession===session&&session.settings===settingsSession)$('settings-form').requestSubmit($('settings-apply'));},onCancel:closeSettings,onTab:backward=>$(backward?'setting-text-style':'add-text-style').focus(),onContext:showTextStyleNameMenu,onMenuKey:textStyleNameMenuKey});
+    if(textStyleNameFieldOpening!==opening||textStyleNameFieldSession!==session||session.settings!==settingsSession||settingsSession?.editor!==editor||settingsSession?.draft!==settingsDraft||!dialog.open){field.destroy();return;}
+    isolatedTextStyleNameField=Object.freeze({...field,session});textStyleNameFieldOpening=null;if($('settings-error').textContent==='The text name editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.')$('settings-error').textContent='';if(focus)field.focus();
+  }catch{if(textStyleNameFieldOpening===opening&&textStyleNameFieldSession===session&&session.settings===settingsSession){textStyleNameFieldOpening=null;$('text-style-name-retry').hidden=false;$('settings-error').textContent='The text name editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.';}}
+}
+function retryTextStyleNameField(){
+  const session=textStyleNameFieldSession;if(!session||session.settings!==settingsSession||settingsSession?.editor!==editor||settingsSession?.draft!==settingsDraft||!$('settings-dialog').open||isolatedTextStyleNameField||textStyleNameFieldOpening||documentActionBusy||documentActionLease)return false;
+  void openIsolatedTextStyleName(session,true);return true;
+}
+function dimStyleNameInput(){return isolatedDimStyleNameField?.element||(!desktop?.adoptDocument?$('new-dim-style-name'):null);}
+function closeDimStyleNameField(){dimStyleNameFieldOpening=null;dimStyleNameFieldSession=null;isolatedDimStyleNameField?.destroy();isolatedDimStyleNameField=null;hideDimStyleNameMenu();}
+function hideDimStyleNameMenu(){const menu=$('dim-style-name-menu');if(menu)menu.hidden=true;}
+let dimStyleNameMenuIndex=0;
+function selectDimStyleNameMenu(index){const buttons=[...$('dim-style-name-menu').querySelectorAll('button')];dimStyleNameMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===dimStyleNameMenuIndex?'2px solid #aff0df':'');$('dim-style-name-menu-status').textContent=buttons[dimStyleNameMenuIndex].textContent;}
+function showDimStyleNameMenu(){if(!isolatedDimStyleNameField?.focused())return;$('dim-style-name-menu').hidden=false;selectDimStyleNameMenu(0);}
+function dimStyleNameMenuKey(event){
+  if($('dim-style-name-menu').hidden)return false;
+  if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectDimStyleNameMenu(event.key==='Home'?0:event.key==='End'?4:dimStyleNameMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}
+  if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('dim-style-name-menu').querySelectorAll('button')[dimStyleNameMenuIndex].dataset.textAction;hideDimStyleNameMenu();void editBoundFocusedText(action);return true;}
+  if(event.key==='Escape'){event.preventDefault();hideDimStyleNameMenu();return true;}
+  if(event.key==='Tab')hideDimStyleNameMenu();return false;
+}
+async function openIsolatedDimStyleName(session,focus=false){
+  const opening=Object.freeze({}),dialog=$('settings-dialog');dimStyleNameFieldOpening=opening;$('dim-style-name-retry').hidden=true;
+  try{
+    const field=await createDimStyleNameField({host:$('dim-style-name-host'),dialog,value:'',onAction:action=>{hideDimStyleNameMenu();void editBoundFocusedText(action);},onSubmit:()=>{if(dimStyleNameFieldSession===session&&session.settings===settingsSession)$('settings-form').requestSubmit($('settings-apply'));},onCancel:closeSettings,onTab:backward=>$(backward?'setting-dim-style':'add-dim-style').focus(),onContext:showDimStyleNameMenu,onMenuKey:dimStyleNameMenuKey});
+    if(dimStyleNameFieldOpening!==opening||dimStyleNameFieldSession!==session||session.settings!==settingsSession||settingsSession?.editor!==editor||settingsSession?.draft!==settingsDraft||!dialog.open){field.destroy();return;}
+    isolatedDimStyleNameField=Object.freeze({...field,session});dimStyleNameFieldOpening=null;if($('settings-error').textContent==='The dimension name editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.')$('settings-error').textContent='';if(focus)field.focus();
+  }catch{if(dimStyleNameFieldOpening===opening&&dimStyleNameFieldSession===session&&session.settings===settingsSession){dimStyleNameFieldOpening=null;$('dim-style-name-retry').hidden=false;$('settings-error').textContent='The dimension name editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.';}}
+}
+function retryDimStyleNameField(){
+  const session=dimStyleNameFieldSession;if(!session||session.settings!==settingsSession||settingsSession?.editor!==editor||settingsSession?.draft!==settingsDraft||!$('settings-dialog').open||isolatedDimStyleNameField||dimStyleNameFieldOpening||documentActionBusy||documentActionLease)return false;
+  void openIsolatedDimStyleName(session,true);return true;
+}
+function dimPrefixInput(){return isolatedDimPrefixField?.element||(!desktop?.adoptDocument?$('setting-dim-prefix'):null);}
+function closeDimPrefixField(){dimPrefixFieldOpening=null;dimPrefixFieldSession=null;isolatedDimPrefixField?.destroy();isolatedDimPrefixField=null;hideDimPrefixMenu();}
+function hideDimPrefixMenu(){const menu=$('dim-prefix-menu');if(menu)menu.hidden=true;}
+let dimPrefixMenuIndex=0;
+function selectDimPrefixMenu(index){const buttons=[...$('dim-prefix-menu').querySelectorAll('button')];dimPrefixMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===dimPrefixMenuIndex?'2px solid #aff0df':'');$('dim-prefix-menu-status').textContent=buttons[dimPrefixMenuIndex].textContent;}
+function showDimPrefixMenu(){if(!isolatedDimPrefixField?.focused())return;$('dim-prefix-menu').hidden=false;selectDimPrefixMenu(0);}
+function dimPrefixMenuKey(event){
+  if($('dim-prefix-menu').hidden)return false;
+  if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectDimPrefixMenu(event.key==='Home'?0:event.key==='End'?4:dimPrefixMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}
+  if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('dim-prefix-menu').querySelectorAll('button')[dimPrefixMenuIndex].dataset.textAction;hideDimPrefixMenu();void editBoundFocusedText(action);return true;}
+  if(event.key==='Escape'){event.preventDefault();hideDimPrefixMenu();return true;}
+  if(event.key==='Tab')hideDimPrefixMenu();return false;
+}
+async function openIsolatedDimPrefix(session,focus=false){
+  const opening=Object.freeze({}),dialog=$('settings-dialog'),initialValue=session.style.prefix;dimPrefixFieldOpening=opening;$('dim-prefix-retry').hidden=true;
+  try{
+    const field=await createDimPrefixField({host:$('dim-prefix-host'),dialog,value:initialValue,onAction:action=>{hideDimPrefixMenu();void editBoundFocusedText(action);},onSubmit:()=>{if(dimPrefixFieldSession===session&&dimStylePropertyTargetMatches(session))$('settings-form').requestSubmit($('settings-apply'));},onCancel:closeSettings,onTab:backward=>backward?focusDimPrecision(true):focusDimStyleProperty('suffix'),onContext:showDimPrefixMenu,onMenuKey:dimPrefixMenuKey});
+    if(dimPrefixFieldOpening!==opening||dimPrefixFieldSession!==session||!dimStylePropertyTargetMatches(session)||!dialog.open){field.destroy();return;}
+    if(session.style.prefix!==initialValue){field.destroy();throw Error('The prefix changed while its editor loaded.');}
+    isolatedDimPrefixField=Object.freeze({...field,session});dimPrefixFieldOpening=null;if($('settings-error').textContent==='The dimension prefix editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.')$('settings-error').textContent='';if(focus)field.focus();
+  }catch{if(dimPrefixFieldOpening===opening&&dimPrefixFieldSession===session&&dimStylePropertyTargetMatches(session)){dimPrefixFieldOpening=null;$('dim-prefix-retry').hidden=false;$('settings-error').textContent='The dimension prefix editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.';}}
+}
+function retryDimPrefixField(){
+  const session=dimPrefixFieldSession;if(!session||!dimStylePropertyTargetMatches(session)||!$('settings-dialog').open||isolatedDimPrefixField||dimPrefixFieldOpening||documentActionBusy||documentActionLease)return false;
+  void openIsolatedDimPrefix(session,true);return true;
+}
+function dimSuffixInput(){return isolatedDimSuffixField?.element||(!desktop?.adoptDocument?$('setting-dim-suffix'):null);}
+function closeDimSuffixField(){dimSuffixFieldOpening=null;dimSuffixFieldSession=null;isolatedDimSuffixField?.destroy();isolatedDimSuffixField=null;hideDimSuffixMenu();}
+function hideDimSuffixMenu(){const menu=$('dim-suffix-menu');if(menu)menu.hidden=true;}
+let dimSuffixMenuIndex=0;
+function selectDimSuffixMenu(index){const buttons=[...$('dim-suffix-menu').querySelectorAll('button')];dimSuffixMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===dimSuffixMenuIndex?'2px solid #aff0df':'');$('dim-suffix-menu-status').textContent=buttons[dimSuffixMenuIndex].textContent;}
+function showDimSuffixMenu(){if(!isolatedDimSuffixField?.focused())return;$('dim-suffix-menu').hidden=false;selectDimSuffixMenu(0);}
+function dimSuffixMenuKey(event){
+  if($('dim-suffix-menu').hidden)return false;
+  if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectDimSuffixMenu(event.key==='Home'?0:event.key==='End'?4:dimSuffixMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}
+  if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('dim-suffix-menu').querySelectorAll('button')[dimSuffixMenuIndex].dataset.textAction;hideDimSuffixMenu();void editBoundFocusedText(action);return true;}
+  if(event.key==='Escape'){event.preventDefault();hideDimSuffixMenu();return true;}
+  if(event.key==='Tab')hideDimSuffixMenu();return false;
+}
+async function openIsolatedDimSuffix(session,focus=false){
+  const opening=Object.freeze({}),dialog=$('settings-dialog'),initialValue=session.style.suffix;dimSuffixFieldOpening=opening;$('dim-suffix-retry').hidden=true;
+  try{
+    const field=await createDimSuffixField({host:$('dim-suffix-host'),dialog,value:initialValue,onAction:action=>{hideDimSuffixMenu();void editBoundFocusedText(action);},onSubmit:()=>{if(dimSuffixFieldSession===session&&dimStylePropertyTargetMatches(session))$('settings-form').requestSubmit($('settings-apply'));},onCancel:closeSettings,onTab:backward=>backward?focusDimStyleProperty('prefix',true):$('settings-cancel').focus(),onContext:showDimSuffixMenu,onMenuKey:dimSuffixMenuKey});
+    if(dimSuffixFieldOpening!==opening||dimSuffixFieldSession!==session||!dimStylePropertyTargetMatches(session)||!dialog.open){field.destroy();return;}
+    if(session.style.suffix!==initialValue){field.destroy();throw Error('The suffix changed while its editor loaded.');}
+    isolatedDimSuffixField=Object.freeze({...field,session});dimSuffixFieldOpening=null;if($('settings-error').textContent==='The dimension suffix editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.')$('settings-error').textContent='';if(focus)field.focus();
+  }catch{if(dimSuffixFieldOpening===opening&&dimSuffixFieldSession===session&&dimStylePropertyTargetMatches(session)){dimSuffixFieldOpening=null;$('dim-suffix-retry').hidden=false;$('settings-error').textContent='The dimension suffix editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.';}}
+}
+function retryDimSuffixField(){
+  const session=dimSuffixFieldSession;if(!session||!dimStylePropertyTargetMatches(session)||!$('settings-dialog').open||isolatedDimSuffixField||dimSuffixFieldOpening||documentActionBusy||documentActionLease)return false;
+  void openIsolatedDimSuffix(session,true);return true;
+}
+function dimTickWidthInitial(style){
+  if(style.tickWidth===undefined)return Object.freeze({value:'',title:'Optional geometric tick width in drawing units; style, object and viewport scales apply. Blank inherits lineweight.'});
+  const value=geometry.parseLength?lengthFormat(style.tickWidth,unitFields()):String(style.tickWidth);
+  return Object.freeze({value,exactValue:String(style.tickWidth),originalDisplay:value,title:`Exact stored value: ${style.tickWidth} model units`});
+}
+function focusDimTickWidth(backward=false){
+  if(isolatedDimTickWidthField?.live()){isolatedDimTickWidthField.focus();return;}
+  const retry=$('dim-tick-width-retry');if(retry&&!retry.hidden){retry.focus();return;}
+  if(backward)focusDimArrowSize(true);else focusDimGap(false);
+}
+function dimTickWidthInput(){return isolatedDimTickWidthField?.element||(!desktop?.adoptDocument?$('setting-dim-tick-width'):null);}
+function closeDimTickWidthField(){dimTickWidthFieldOpening=null;dimTickWidthFieldSession=null;isolatedDimTickWidthField?.destroy();isolatedDimTickWidthField=null;hideDimTickWidthMenu();}
+function hideDimTickWidthMenu(){const menu=$('dim-tick-width-menu');if(menu)menu.hidden=true;}
+let dimTickWidthMenuIndex=0;
+function selectDimTickWidthMenu(index){const buttons=[...$('dim-tick-width-menu').querySelectorAll('button')];dimTickWidthMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===dimTickWidthMenuIndex?'2px solid #aff0df':'');$('dim-tick-width-menu-status').textContent=buttons[dimTickWidthMenuIndex].textContent;}
+function showDimTickWidthMenu(){if(!isolatedDimTickWidthField?.focused())return;$('dim-tick-width-menu').hidden=false;selectDimTickWidthMenu(0);}
+function dimTickWidthMenuKey(event){
+  if($('dim-tick-width-menu').hidden)return false;
+  if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectDimTickWidthMenu(event.key==='Home'?0:event.key==='End'?4:dimTickWidthMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}
+  if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('dim-tick-width-menu').querySelectorAll('button')[dimTickWidthMenuIndex].dataset.textAction;hideDimTickWidthMenu();void editBoundFocusedText(action);return true;}
+  if(event.key==='Escape'){event.preventDefault();hideDimTickWidthMenu();return true;}
+  if(event.key==='Tab')hideDimTickWidthMenu();return false;
+}
+async function openIsolatedDimTickWidth(session,focus=false){
+  const opening=Object.freeze({}),dialog=$('settings-dialog'),initialWidth=session.style.tickWidth,initial=dimTickWidthInitial(session.style); dimTickWidthFieldOpening=opening;$('dim-tick-width-retry').hidden=true;
+  try{
+    const field=await createDimTickWidthField({host:$('dim-tick-width-host'),dialog,value:initial.value,quantityMetadata:initial,onAction:action=>{hideDimTickWidthMenu();void editBoundFocusedText(action);},onSubmit:()=>{if(dimTickWidthFieldSession===session&&dimStylePropertyTargetMatches(session))$('settings-form').requestSubmit($('settings-apply'));},onCancel:closeSettings,onTab:backward=>backward?focusDimArrowSize(true):focusDimGap(false),onContext:showDimTickWidthMenu,onMenuKey:dimTickWidthMenuKey});
+    if(dimTickWidthFieldOpening!==opening||dimTickWidthFieldSession!==session||!dimStylePropertyTargetMatches(session)||!dialog.open){field.destroy();return;}
+    if(session.style.tickWidth!==initialWidth){field.destroy();throw Error('The tick width changed while its editor loaded.');}
+    isolatedDimTickWidthField=Object.freeze({...field,session});dimTickWidthFieldOpening=null;if($('settings-error').textContent==='The dimension tick-width editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.')$('settings-error').textContent='';if(focus)field.focus();
+  }catch{if(dimTickWidthFieldOpening===opening&&dimTickWidthFieldSession===session&&dimStylePropertyTargetMatches(session)){dimTickWidthFieldOpening=null;$('dim-tick-width-retry').hidden=false;$('settings-error').textContent='The dimension tick-width editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.';}}
+}
+function retryDimTickWidthField(){
+  const session=dimTickWidthFieldSession;if(!session||!dimStylePropertyTargetMatches(session)||!$('settings-dialog').open||isolatedDimTickWidthField||dimTickWidthFieldOpening||documentActionBusy||documentActionLease)return false;
+  void openIsolatedDimTickWidth(session,true);return true;
+}
+function dimArrowSizeInitial(style){
+  const value=geometry.parseLength?lengthFormat(style.arrowSize,unitFields()):String(style.arrowSize);
+  return Object.freeze({value,exactValue:String(style.arrowSize),originalDisplay:value,title:`Exact stored value: ${style.arrowSize} model units`});
+}
+function focusDimArrowSize(backward=false){
+  if(isolatedDimArrowSizeField?.live()){isolatedDimArrowSizeField.focus();return;}
+  const retry=$('dim-arrow-size-retry');if(retry&&!retry.hidden){retry.focus();return;}
+  if(backward)$('setting-dim-arrow-type').focus();else focusDimTickWidth(false);
+}
+function dimArrowSizeInput(){return isolatedDimArrowSizeField?.element||(!desktop?.adoptDocument?$('setting-dim-arrow-size'):null);}
+function closeDimArrowSizeField(){dimArrowSizeFieldOpening=null;dimArrowSizeFieldSession=null;isolatedDimArrowSizeField?.destroy();isolatedDimArrowSizeField=null;hideDimArrowSizeMenu();}
+function hideDimArrowSizeMenu(){const menu=$('dim-arrow-size-menu');if(menu)menu.hidden=true;}
+let dimArrowSizeMenuIndex=0;
+function selectDimArrowSizeMenu(index){const buttons=[...$('dim-arrow-size-menu').querySelectorAll('button')];dimArrowSizeMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===dimArrowSizeMenuIndex?'2px solid #aff0df':'');$('dim-arrow-size-menu-status').textContent=buttons[dimArrowSizeMenuIndex].textContent;}
+function showDimArrowSizeMenu(){if(!isolatedDimArrowSizeField?.focused())return;$('dim-arrow-size-menu').hidden=false;selectDimArrowSizeMenu(0);}
+function dimArrowSizeMenuKey(event){
+  if($('dim-arrow-size-menu').hidden)return false;
+  if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectDimArrowSizeMenu(event.key==='Home'?0:event.key==='End'?4:dimArrowSizeMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}
+  if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('dim-arrow-size-menu').querySelectorAll('button')[dimArrowSizeMenuIndex].dataset.textAction;hideDimArrowSizeMenu();void editBoundFocusedText(action);return true;}
+  if(event.key==='Escape'){event.preventDefault();hideDimArrowSizeMenu();return true;}
+  if(event.key==='Tab')hideDimArrowSizeMenu();return false;
+}
+async function openIsolatedDimArrowSize(session,focus=false){
+  const opening=Object.freeze({}),dialog=$('settings-dialog'),initialSize=session.style.arrowSize,initial=dimArrowSizeInitial(session.style); dimArrowSizeFieldOpening=opening;$('dim-arrow-size-retry').hidden=true;
+  try{
+    const field=await createDimArrowSizeField({host:$('dim-arrow-size-host'),dialog,value:initial.value,quantityMetadata:initial,onAction:action=>{hideDimArrowSizeMenu();void editBoundFocusedText(action);},onSubmit:()=>{if(dimArrowSizeFieldSession===session&&dimStylePropertyTargetMatches(session))$('settings-form').requestSubmit($('settings-apply'));},onCancel:closeSettings,onTab:backward=>backward?$('setting-dim-arrow-type').focus():focusDimTickWidth(false),onContext:showDimArrowSizeMenu,onMenuKey:dimArrowSizeMenuKey});
+    if(dimArrowSizeFieldOpening!==opening||dimArrowSizeFieldSession!==session||!dimStylePropertyTargetMatches(session)||!dialog.open){field.destroy();return;}
+    if(session.style.arrowSize!==initialSize){field.destroy();throw Error('The arrow size changed while its editor loaded.');}
+    isolatedDimArrowSizeField=Object.freeze({...field,session});dimArrowSizeFieldOpening=null;if($('settings-error').textContent==='The dimension arrow-size editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.')$('settings-error').textContent='';if(focus)field.focus();
+  }catch{if(dimArrowSizeFieldOpening===opening&&dimArrowSizeFieldSession===session&&dimStylePropertyTargetMatches(session)){dimArrowSizeFieldOpening=null;$('dim-arrow-size-retry').hidden=false;$('settings-error').textContent='The dimension arrow-size editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.';}}
+}
+function retryDimArrowSizeField(){
+  const session=dimArrowSizeFieldSession;if(!session||!dimStylePropertyTargetMatches(session)||!$('settings-dialog').open||isolatedDimArrowSizeField||dimArrowSizeFieldOpening||documentActionBusy||documentActionLease)return false;
+  void openIsolatedDimArrowSize(session,true);return true;
+}
+function dimGapInitial(style){
+  const value=geometry.parseLength?lengthFormat(style.gap,unitFields()):String(style.gap);
+  return Object.freeze({value,exactValue:String(style.gap),originalDisplay:value,title:`Exact stored value: ${style.gap} model units`});
+}
+function focusDimGap(backward=false){
+  if(isolatedDimGapField?.live()){isolatedDimGapField.focus();return;}
+  const retry=$('dim-gap-retry');if(retry&&!retry.hidden){retry.focus();return;}
+  if(backward)focusDimTickWidth(true);else focusDimExtensionOffset(false);
+}
+function dimGapInput(){return isolatedDimGapField?.element||(!desktop?.adoptDocument?$('setting-dim-gap'):null);}
+function closeDimGapField(){dimGapFieldOpening=null;dimGapFieldSession=null;isolatedDimGapField?.destroy();isolatedDimGapField=null;hideDimGapMenu();}
+function hideDimGapMenu(){const menu=$('dim-gap-menu');if(menu)menu.hidden=true;}
+let dimGapMenuIndex=0;
+function selectDimGapMenu(index){const buttons=[...$('dim-gap-menu').querySelectorAll('button')];dimGapMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===dimGapMenuIndex?'2px solid #aff0df':'');$('dim-gap-menu-status').textContent=buttons[dimGapMenuIndex].textContent;}
+function showDimGapMenu(){if(!isolatedDimGapField?.focused())return;$('dim-gap-menu').hidden=false;selectDimGapMenu(0);}
+function dimGapMenuKey(event){
+  if($('dim-gap-menu').hidden)return false;
+  if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectDimGapMenu(event.key==='Home'?0:event.key==='End'?4:dimGapMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}
+  if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('dim-gap-menu').querySelectorAll('button')[dimGapMenuIndex].dataset.textAction;hideDimGapMenu();void editBoundFocusedText(action);return true;}
+  if(event.key==='Escape'){event.preventDefault();hideDimGapMenu();return true;}
+  if(event.key==='Tab')hideDimGapMenu();return false;
+}
+async function openIsolatedDimGap(session,focus=false){
+  const opening=Object.freeze({}),dialog=$('settings-dialog'),initialSize=session.style.gap,initial=dimGapInitial(session.style); dimGapFieldOpening=opening;$('dim-gap-retry').hidden=true;
+  try{
+    const field=await createDimGapField({host:$('dim-gap-host'),dialog,value:initial.value,quantityMetadata:initial,onAction:action=>{hideDimGapMenu();void editBoundFocusedText(action);},onSubmit:()=>{if(dimGapFieldSession===session&&dimStylePropertyTargetMatches(session))$('settings-form').requestSubmit($('settings-apply'));},onCancel:closeSettings,onTab:backward=>backward?focusDimTickWidth(true):focusDimExtensionOffset(false),onContext:showDimGapMenu,onMenuKey:dimGapMenuKey});
+    if(dimGapFieldOpening!==opening||dimGapFieldSession!==session||!dimStylePropertyTargetMatches(session)||!dialog.open){field.destroy();return;}
+    if(session.style.gap!==initialSize){field.destroy();throw Error('The text gap changed while its editor loaded.');}
+    isolatedDimGapField=Object.freeze({...field,session});dimGapFieldOpening=null;if($('settings-error').textContent==='The dimension text-gap editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.')$('settings-error').textContent='';if(focus)field.focus();
+  }catch{if(dimGapFieldOpening===opening&&dimGapFieldSession===session&&dimStylePropertyTargetMatches(session)){dimGapFieldOpening=null;$('dim-gap-retry').hidden=false;$('settings-error').textContent='The dimension text-gap editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.';}}
+}
+function retryDimGapField(){
+  const session=dimGapFieldSession;if(!session||!dimStylePropertyTargetMatches(session)||!$('settings-dialog').open||isolatedDimGapField||dimGapFieldOpening||documentActionBusy||documentActionLease)return false;
+  void openIsolatedDimGap(session,true);return true;
+}
+function dimExtensionOffsetInitial(style){
+  const value=geometry.parseLength?lengthFormat(style.extensionOffset,unitFields()):String(style.extensionOffset);
+  return Object.freeze({value,exactValue:String(style.extensionOffset),originalDisplay:value,title:`Exact stored value: ${style.extensionOffset} model units`});
+}
+function focusDimExtensionOffset(backward=false){
+  if(isolatedDimExtensionOffsetField?.live()){isolatedDimExtensionOffsetField.focus();return;}
+  const retry=$('dim-extension-offset-retry');if(retry&&!retry.hidden){retry.focus();return;}
+  if(backward)focusDimGap(true);else focusDimExtensionOvershoot(false);
+}
+function dimExtensionOffsetInput(){return isolatedDimExtensionOffsetField?.element||(!desktop?.adoptDocument?$('setting-dim-extension-offset'):null);}
+function closeDimExtensionOffsetField(){dimExtensionOffsetFieldOpening=null;dimExtensionOffsetFieldSession=null;isolatedDimExtensionOffsetField?.destroy();isolatedDimExtensionOffsetField=null;hideDimExtensionOffsetMenu();}
+function hideDimExtensionOffsetMenu(){const menu=$('dim-extension-offset-menu');if(menu)menu.hidden=true;}
+let dimExtensionOffsetMenuIndex=0;
+function selectDimExtensionOffsetMenu(index){const buttons=[...$('dim-extension-offset-menu').querySelectorAll('button')];dimExtensionOffsetMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===dimExtensionOffsetMenuIndex?'2px solid #aff0df':'');$('dim-extension-offset-menu-status').textContent=buttons[dimExtensionOffsetMenuIndex].textContent;}
+function showDimExtensionOffsetMenu(){if(!isolatedDimExtensionOffsetField?.focused())return;$('dim-extension-offset-menu').hidden=false;selectDimExtensionOffsetMenu(0);}
+function dimExtensionOffsetMenuKey(event){
+  if($('dim-extension-offset-menu').hidden)return false;
+  if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectDimExtensionOffsetMenu(event.key==='Home'?0:event.key==='End'?4:dimExtensionOffsetMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}
+  if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('dim-extension-offset-menu').querySelectorAll('button')[dimExtensionOffsetMenuIndex].dataset.textAction;hideDimExtensionOffsetMenu();void editBoundFocusedText(action);return true;}
+  if(event.key==='Escape'){event.preventDefault();hideDimExtensionOffsetMenu();return true;}
+  if(event.key==='Tab')hideDimExtensionOffsetMenu();return false;
+}
+async function openIsolatedDimExtensionOffset(session,focus=false){
+  const opening=Object.freeze({}),dialog=$('settings-dialog'),initialSize=session.style.extensionOffset,initial=dimExtensionOffsetInitial(session.style); dimExtensionOffsetFieldOpening=opening;$('dim-extension-offset-retry').hidden=true;
+  try{
+    const field=await createDimExtensionOffsetField({host:$('dim-extension-offset-host'),dialog,value:initial.value,quantityMetadata:initial,onAction:action=>{hideDimExtensionOffsetMenu();void editBoundFocusedText(action);},onSubmit:()=>{if(dimExtensionOffsetFieldSession===session&&dimStylePropertyTargetMatches(session))$('settings-form').requestSubmit($('settings-apply'));},onCancel:closeSettings,onTab:backward=>backward?focusDimGap(true):focusDimExtensionOvershoot(false),onContext:showDimExtensionOffsetMenu,onMenuKey:dimExtensionOffsetMenuKey});
+    if(dimExtensionOffsetFieldOpening!==opening||dimExtensionOffsetFieldSession!==session||!dimStylePropertyTargetMatches(session)||!dialog.open){field.destroy();return;}
+    if(session.style.extensionOffset!==initialSize){field.destroy();throw Error('The extension offset changed while its editor loaded.');}
+    isolatedDimExtensionOffsetField=Object.freeze({...field,session});dimExtensionOffsetFieldOpening=null;if($('settings-error').textContent==='The dimension extension-offset editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.')$('settings-error').textContent='';if(focus)field.focus();
+  }catch{if(dimExtensionOffsetFieldOpening===opening&&dimExtensionOffsetFieldSession===session&&dimStylePropertyTargetMatches(session)){dimExtensionOffsetFieldOpening=null;$('dim-extension-offset-retry').hidden=false;$('settings-error').textContent='The dimension extension-offset editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.';}}
+}
+function retryDimExtensionOffsetField(){
+  const session=dimExtensionOffsetFieldSession;if(!session||!dimStylePropertyTargetMatches(session)||!$('settings-dialog').open||isolatedDimExtensionOffsetField||dimExtensionOffsetFieldOpening||documentActionBusy||documentActionLease)return false;
+  void openIsolatedDimExtensionOffset(session,true);return true;
+}
+function dimExtensionOvershootInitial(style){
+  const value=geometry.parseLength?lengthFormat(style.extensionOvershoot,unitFields()):String(style.extensionOvershoot);
+  return Object.freeze({value,exactValue:String(style.extensionOvershoot),originalDisplay:value,title:`Exact stored value: ${style.extensionOvershoot} model units`});
+}
+function focusDimExtensionOvershoot(backward=false){
+  if(isolatedDimExtensionOvershootField?.live()){isolatedDimExtensionOvershootField.focus();return;}
+  const retry=$('dim-extension-overshoot-retry');if(retry&&!retry.hidden){retry.focus();return;}
+  if(backward)focusDimExtensionOffset(true);else focusDimScale(false);
+}
+function dimExtensionOvershootInput(){return isolatedDimExtensionOvershootField?.element||(!desktop?.adoptDocument?$('setting-dim-extension-overshoot'):null);}
+function closeDimExtensionOvershootField(){dimExtensionOvershootFieldOpening=null;dimExtensionOvershootFieldSession=null;isolatedDimExtensionOvershootField?.destroy();isolatedDimExtensionOvershootField=null;hideDimExtensionOvershootMenu();}
+function hideDimExtensionOvershootMenu(){const menu=$('dim-extension-overshoot-menu');if(menu)menu.hidden=true;}
+let dimExtensionOvershootMenuIndex=0;
+function selectDimExtensionOvershootMenu(index){const buttons=[...$('dim-extension-overshoot-menu').querySelectorAll('button')];dimExtensionOvershootMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===dimExtensionOvershootMenuIndex?'2px solid #aff0df':'');$('dim-extension-overshoot-menu-status').textContent=buttons[dimExtensionOvershootMenuIndex].textContent;}
+function showDimExtensionOvershootMenu(){if(!isolatedDimExtensionOvershootField?.focused())return;$('dim-extension-overshoot-menu').hidden=false;selectDimExtensionOvershootMenu(0);}
+function dimExtensionOvershootMenuKey(event){
+  if($('dim-extension-overshoot-menu').hidden)return false;
+  if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectDimExtensionOvershootMenu(event.key==='Home'?0:event.key==='End'?4:dimExtensionOvershootMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}
+  if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('dim-extension-overshoot-menu').querySelectorAll('button')[dimExtensionOvershootMenuIndex].dataset.textAction;hideDimExtensionOvershootMenu();void editBoundFocusedText(action);return true;}
+  if(event.key==='Escape'){event.preventDefault();hideDimExtensionOvershootMenu();return true;}
+  if(event.key==='Tab')hideDimExtensionOvershootMenu();return false;
+}
+async function openIsolatedDimExtensionOvershoot(session,focus=false){
+  const opening=Object.freeze({}),dialog=$('settings-dialog'),initialSize=session.style.extensionOvershoot,initial=dimExtensionOvershootInitial(session.style); dimExtensionOvershootFieldOpening=opening;$('dim-extension-overshoot-retry').hidden=true;
+  try{
+    const field=await createDimExtensionOvershootField({host:$('dim-extension-overshoot-host'),dialog,value:initial.value,quantityMetadata:initial,onAction:action=>{hideDimExtensionOvershootMenu();void editBoundFocusedText(action);},onSubmit:()=>{if(dimExtensionOvershootFieldSession===session&&dimStylePropertyTargetMatches(session))$('settings-form').requestSubmit($('settings-apply'));},onCancel:closeSettings,onTab:backward=>backward?focusDimExtensionOffset(true):focusDimScale(false),onContext:showDimExtensionOvershootMenu,onMenuKey:dimExtensionOvershootMenuKey});
+    if(dimExtensionOvershootFieldOpening!==opening||dimExtensionOvershootFieldSession!==session||!dimStylePropertyTargetMatches(session)||!dialog.open){field.destroy();return;}
+    if(session.style.extensionOvershoot!==initialSize){field.destroy();throw Error('The extension overshoot changed while its editor loaded.');}
+    isolatedDimExtensionOvershootField=Object.freeze({...field,session});dimExtensionOvershootFieldOpening=null;if($('settings-error').textContent==='The dimension extension-overshoot editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.')$('settings-error').textContent='';if(focus)field.focus();
+  }catch{if(dimExtensionOvershootFieldOpening===opening&&dimExtensionOvershootFieldSession===session&&dimStylePropertyTargetMatches(session)){dimExtensionOvershootFieldOpening=null;$('dim-extension-overshoot-retry').hidden=false;$('settings-error').textContent='The dimension extension-overshoot editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.';}}
+}
+function retryDimExtensionOvershootField(){
+  const session=dimExtensionOvershootFieldSession;if(!session||!dimStylePropertyTargetMatches(session)||!$('settings-dialog').open||isolatedDimExtensionOvershootField||dimExtensionOvershootFieldOpening||documentActionBusy||documentActionLease)return false;
+  void openIsolatedDimExtensionOvershoot(session,true);return true;
+}
+function dimScaleInitial(style){return String(style.scale);}
+function focusDimScale(backward=false){
+  if(isolatedDimScaleField?.live()){isolatedDimScaleField.focus();return;}
+  const retry=$('dim-scale-retry');if(retry&&!retry.hidden){retry.focus();return;}
+  if(backward)focusDimExtensionOvershoot(true);else focusDimPrecision(false);
+}
+function dimScaleInput(){return isolatedDimScaleField?.element||(!desktop?.adoptDocument?$('setting-dim-scale'):null);}
+function closeDimScaleField(){dimScaleFieldOpening=null;dimScaleFieldSession=null;isolatedDimScaleField?.destroy();isolatedDimScaleField=null;hideDimScaleMenu();}
+function hideDimScaleMenu(){const menu=$('dim-scale-menu');if(menu)menu.hidden=true;}
+let dimScaleMenuIndex=0;
+function selectDimScaleMenu(index){const buttons=[...$('dim-scale-menu').querySelectorAll('button')];dimScaleMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===dimScaleMenuIndex?'2px solid #aff0df':'');$('dim-scale-menu-status').textContent=buttons[dimScaleMenuIndex].textContent;}
+function showDimScaleMenu(){if(!isolatedDimScaleField?.focused())return;$('dim-scale-menu').hidden=false;selectDimScaleMenu(0);}
+function dimScaleMenuKey(event){
+  if($('dim-scale-menu').hidden)return false;
+  if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectDimScaleMenu(event.key==='Home'?0:event.key==='End'?1:dimScaleMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}
+  if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('dim-scale-menu').querySelectorAll('button')[dimScaleMenuIndex].dataset.textAction;hideDimScaleMenu();void editBoundFocusedText(action);return true;}
+  if(event.key==='Escape'){event.preventDefault();hideDimScaleMenu();return true;}
+  if(event.key==='Tab')hideDimScaleMenu();return false;
+}
+async function openIsolatedDimScale(session,focus=false){
+  const opening=Object.freeze({}),dialog=$('settings-dialog'),initialSize=session.style.scale,initial=dimScaleInitial(session.style); dimScaleFieldOpening=opening;$('dim-scale-retry').hidden=true;
+  try{
+    const field=await createDimScaleField({host:$('dim-scale-host'),dialog,value:initial,onAction:action=>{hideDimScaleMenu();void editBoundFocusedText(action);},onSubmit:()=>{if(dimScaleFieldSession===session&&dimStylePropertyTargetMatches(session))$('settings-form').requestSubmit($('settings-apply'));},onCancel:closeSettings,onTab:backward=>backward?focusDimExtensionOvershoot(true):focusDimPrecision(false),onContext:showDimScaleMenu,onMenuKey:dimScaleMenuKey});
+    if(dimScaleFieldOpening!==opening||dimScaleFieldSession!==session||!dimStylePropertyTargetMatches(session)||!dialog.open){field.destroy();return;}
+    if(session.style.scale!==initialSize){field.destroy();throw Error('The scale changed while its editor loaded.');}
+    isolatedDimScaleField=Object.freeze({...field,session});dimScaleFieldOpening=null;if($('settings-error').textContent==='The dimension scale editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.')$('settings-error').textContent='';if(focus)field.focus();
+  }catch{if(dimScaleFieldOpening===opening&&dimScaleFieldSession===session&&dimStylePropertyTargetMatches(session)){dimScaleFieldOpening=null;$('dim-scale-retry').hidden=false;$('settings-error').textContent='The dimension scale editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.';}}
+}
+function retryDimScaleField(){
+  const session=dimScaleFieldSession;if(!session||!dimStylePropertyTargetMatches(session)||!$('settings-dialog').open||isolatedDimScaleField||dimScaleFieldOpening||documentActionBusy||documentActionLease)return false;
+  void openIsolatedDimScale(session,true);return true;
+}
+function dimPrecisionInitial(style){return String(style.precision);}
+function focusDimPrecision(backward=false){
+  if(isolatedDimPrecisionField?.live()){isolatedDimPrecisionField.focus();return;}
+  const retry=$('dim-precision-retry');if(retry&&!retry.hidden){retry.focus();return;}
+  if(backward)focusDimScale(true);else focusDimStyleProperty('prefix',false);
+}
+function dimPrecisionInput(){return isolatedDimPrecisionField?.element||(!desktop?.adoptDocument?$('setting-dim-precision'):null);}
+function closeDimPrecisionField(){dimPrecisionFieldOpening=null;dimPrecisionFieldSession=null;isolatedDimPrecisionField?.destroy();isolatedDimPrecisionField=null;hideDimPrecisionMenu();}
+function hideDimPrecisionMenu(){const menu=$('dim-precision-menu');if(menu)menu.hidden=true;}
+let dimPrecisionMenuIndex=0;
+function selectDimPrecisionMenu(index){const buttons=[...$('dim-precision-menu').querySelectorAll('button')];dimPrecisionMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===dimPrecisionMenuIndex?'2px solid #aff0df':'');$('dim-precision-menu-status').textContent=buttons[dimPrecisionMenuIndex].textContent;}
+function showDimPrecisionMenu(){if(!isolatedDimPrecisionField?.focused())return;$('dim-precision-menu').hidden=false;selectDimPrecisionMenu(0);}
+function dimPrecisionMenuKey(event){
+  if($('dim-precision-menu').hidden)return false;
+  if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectDimPrecisionMenu(event.key==='Home'?0:event.key==='End'?1:dimPrecisionMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}
+  if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('dim-precision-menu').querySelectorAll('button')[dimPrecisionMenuIndex].dataset.textAction;hideDimPrecisionMenu();void editBoundFocusedText(action);return true;}
+  if(event.key==='Escape'){event.preventDefault();hideDimPrecisionMenu();return true;}
+  if(event.key==='Tab')hideDimPrecisionMenu();return false;
+}
+async function openIsolatedDimPrecision(session,focus=false){
+  const opening=Object.freeze({}),dialog=$('settings-dialog'),initialSize=session.style.precision,initial=dimPrecisionInitial(session.style); dimPrecisionFieldOpening=opening;$('dim-precision-retry').hidden=true;
+  try{
+    const field=await createDimPrecisionField({host:$('dim-precision-host'),dialog,value:initial,onAction:action=>{hideDimPrecisionMenu();void editBoundFocusedText(action);},onSubmit:()=>{if(dimPrecisionFieldSession===session&&dimStylePropertyTargetMatches(session))$('settings-form').requestSubmit($('settings-apply'));},onCancel:closeSettings,onTab:backward=>backward?focusDimScale(true):focusDimStyleProperty('prefix',false),onContext:showDimPrecisionMenu,onMenuKey:dimPrecisionMenuKey});
+    if(dimPrecisionFieldOpening!==opening||dimPrecisionFieldSession!==session||!dimStylePropertyTargetMatches(session)||!dialog.open){field.destroy();return;}
+    if(session.style.precision!==initialSize){field.destroy();throw Error('The precision changed while its editor loaded.');}
+    isolatedDimPrecisionField=Object.freeze({...field,session});dimPrecisionFieldOpening=null;if($('settings-error').textContent==='The dimension precision editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.')$('settings-error').textContent='';if(focus)field.focus();
+  }catch{if(dimPrecisionFieldOpening===opening&&dimPrecisionFieldSession===session&&dimStylePropertyTargetMatches(session)){dimPrecisionFieldOpening=null;$('dim-precision-retry').hidden=false;$('settings-error').textContent='The dimension precision editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.';}}
+}
+function retryDimPrecisionField(){
+  const session=dimPrecisionFieldSession;if(!session||!dimStylePropertyTargetMatches(session)||!$('settings-dialog').open||isolatedDimPrecisionField||dimPrecisionFieldOpening||documentActionBusy||documentActionLease)return false;
+  void openIsolatedDimPrecision(session,true);return true;
+}
+function dimTextHeightInitial(style){
+  const value=geometry.parseLength?lengthFormat(style.textHeight,unitFields()):String(style.textHeight);
+  return Object.freeze({value,exactValue:String(style.textHeight),originalDisplay:value,title:`Exact stored value: ${style.textHeight} model units`});
+}
+function focusDimTextHeight(backward=false){
+  if(isolatedDimTextHeightField?.live()){isolatedDimTextHeightField.focus();return;}
+  const retry=$('dim-text-height-retry');if(retry&&!retry.hidden){retry.focus();return;}
+  $(backward?'setting-dim-text-style':'setting-dim-arrow-type').focus();
+}
+function dimTextHeightInput(){return isolatedDimTextHeightField?.element||(!desktop?.adoptDocument?$('setting-dim-text-height'):null);}
+function closeDimTextHeightField(){dimTextHeightFieldOpening=null;dimTextHeightFieldSession=null;isolatedDimTextHeightField?.destroy();isolatedDimTextHeightField=null;hideDimTextHeightMenu();}
+function hideDimTextHeightMenu(){const menu=$('dim-text-height-menu');if(menu)menu.hidden=true;}
+let dimTextHeightMenuIndex=0;
+function selectDimTextHeightMenu(index){const buttons=[...$('dim-text-height-menu').querySelectorAll('button')];dimTextHeightMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===dimTextHeightMenuIndex?'2px solid #aff0df':'');$('dim-text-height-menu-status').textContent=buttons[dimTextHeightMenuIndex].textContent;}
+function showDimTextHeightMenu(){if(!isolatedDimTextHeightField?.focused())return;$('dim-text-height-menu').hidden=false;selectDimTextHeightMenu(0);}
+function dimTextHeightMenuKey(event){
+  if($('dim-text-height-menu').hidden)return false;
+  if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectDimTextHeightMenu(event.key==='Home'?0:event.key==='End'?4:dimTextHeightMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}
+  if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('dim-text-height-menu').querySelectorAll('button')[dimTextHeightMenuIndex].dataset.textAction;hideDimTextHeightMenu();void editBoundFocusedText(action);return true;}
+  if(event.key==='Escape'){event.preventDefault();hideDimTextHeightMenu();return true;}
+  if(event.key==='Tab')hideDimTextHeightMenu();return false;
+}
+async function openIsolatedDimTextHeight(session,focus=false){
+  const opening=Object.freeze({}),dialog=$('settings-dialog'),initialSize=session.style.textHeight,initial=dimTextHeightInitial(session.style); dimTextHeightFieldOpening=opening;$('dim-text-height-retry').hidden=true;
+  try{
+    const field=await createDimTextHeightField({host:$('dim-text-height-host'),dialog,value:initial.value,quantityMetadata:initial,onAction:action=>{hideDimTextHeightMenu();void editBoundFocusedText(action);},onSubmit:()=>{if(dimTextHeightFieldSession===session&&dimStylePropertyTargetMatches(session))$('settings-form').requestSubmit($('settings-apply'));},onCancel:closeSettings,onTab:backward=>$(backward?'setting-dim-text-style':'setting-dim-arrow-type').focus(),onContext:showDimTextHeightMenu,onMenuKey:dimTextHeightMenuKey});
+    if(dimTextHeightFieldOpening!==opening||dimTextHeightFieldSession!==session||!dimStylePropertyTargetMatches(session)||!dialog.open){field.destroy();return;}
+    if(session.style.textHeight!==initialSize){field.destroy();throw Error('The text height changed while its editor loaded.');}
+    isolatedDimTextHeightField=Object.freeze({...field,session});dimTextHeightFieldOpening=null;if($('settings-error').textContent==='The dimension text-height editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.')$('settings-error').textContent='';if(focus)field.focus();
+  }catch{if(dimTextHeightFieldOpening===opening&&dimTextHeightFieldSession===session&&dimStylePropertyTargetMatches(session)){dimTextHeightFieldOpening=null;$('dim-text-height-retry').hidden=false;$('settings-error').textContent='The dimension text-height editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.';}}
+}
+function retryDimTextHeightField(){
+  const session=dimTextHeightFieldSession;if(!session||!dimStylePropertyTargetMatches(session)||!$('settings-dialog').open||isolatedDimTextHeightField||dimTextHeightFieldOpening||documentActionBusy||documentActionLease)return false;
+  void openIsolatedDimTextHeight(session,true);return true;
+}
+function textStyleHeightInitial(style){
+  const value=geometry.parseLength?lengthFormat(style.defaultHeight,unitFields()):String(style.defaultHeight);
+  return Object.freeze({value,exactValue:String(style.defaultHeight),originalDisplay:value,title:`Exact stored value: ${style.defaultHeight} model units`});
+}
+function focusTextStyleProperty(kind,backward=false){
+  const fields=[['height',isolatedTextStyleHeightField,'text-style-height-retry'],['rotation',isolatedTextStyleRotationField,'text-style-rotation-retry'],['width',isolatedTextStyleWidthField,'text-style-width-retry']];
+  const start=fields.findIndex(([name])=>name===kind);if(start<0)return;
+  for(let index=start;index>=0&&index<fields.length;index+=backward?-1:1){
+    const [,field,retryId]=fields[index];if(field?.live()){field.focus();return;}
+    const retry=$(retryId);if(retry&&!retry.hidden){retry.focus();return;}
+  }
+  $(backward?'setting-font-refresh':'setting-dim-style').focus();
+}
+function focusTextStyleHeight(backward=false){focusTextStyleProperty('height',backward);}
+function textStyleHeightInput(){return isolatedTextStyleHeightField?.element||(!desktop?.adoptDocument?$('setting-text-height'):null);}
+function closeTextStyleHeightField(){textStyleHeightFieldOpening=null;textStyleHeightFieldSession=null;isolatedTextStyleHeightField?.destroy();isolatedTextStyleHeightField=null;hideTextStyleHeightMenu();}
+function hideTextStyleHeightMenu(){const menu=$('text-style-height-menu');if(menu)menu.hidden=true;}
+let textStyleHeightMenuIndex=0;
+function selectTextStyleHeightMenu(index){const buttons=[...$('text-style-height-menu').querySelectorAll('button')];textStyleHeightMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===textStyleHeightMenuIndex?'2px solid #aff0df':'');$('text-style-height-menu-status').textContent=buttons[textStyleHeightMenuIndex].textContent;}
+function showTextStyleHeightMenu(){if(!isolatedTextStyleHeightField?.focused())return;$('text-style-height-menu').hidden=false;selectTextStyleHeightMenu(0);}
+function textStyleHeightMenuKey(event){
+  if($('text-style-height-menu').hidden)return false;
+  if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectTextStyleHeightMenu(event.key==='Home'?0:event.key==='End'?4:textStyleHeightMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}
+  if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('text-style-height-menu').querySelectorAll('button')[textStyleHeightMenuIndex].dataset.textAction;hideTextStyleHeightMenu();void editBoundFocusedText(action);return true;}
+  if(event.key==='Escape'){event.preventDefault();hideTextStyleHeightMenu();return true;}
+  if(event.key==='Tab')hideTextStyleHeightMenu();return false;
+}
+async function openIsolatedTextStyleHeight(session,focus=false){
+  const opening=Object.freeze({}),dialog=$('settings-dialog'),initialSize=session.style.defaultHeight,initial=textStyleHeightInitial(session.style); textStyleHeightFieldOpening=opening;$('text-style-height-retry').hidden=true;
+  try{
+    $('text-style-height-host').replaceChildren();
+    const field=await createTextStyleHeightField({host:$('text-style-height-host'),dialog,value:initial.value,quantityMetadata:initial,onAction:action=>{hideTextStyleHeightMenu();void editBoundFocusedText(action);},onSubmit:()=>{if(textStyleHeightFieldSession===session&&textStylePropertyTargetMatches(session))$('settings-form').requestSubmit($('settings-apply'));},onCancel:closeSettings,onTab:backward=>backward?$('setting-font-refresh').focus():focusTextStyleRotation(),onContext:showTextStyleHeightMenu,onMenuKey:textStyleHeightMenuKey});
+    if(textStyleHeightFieldOpening!==opening||textStyleHeightFieldSession!==session||!textStylePropertyTargetMatches(session)||!dialog.open){field.destroy();return;}
+    if(session.style.defaultHeight!==initialSize){field.destroy();throw Error('The default height changed while its editor loaded.');}
+    isolatedTextStyleHeightField=Object.freeze({...field,session});textStyleHeightFieldOpening=null;if($('settings-error').textContent==='The text-style default-height editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.')$('settings-error').textContent='';if(focus)field.focus();
+  }catch{if(textStyleHeightFieldOpening===opening&&textStyleHeightFieldSession===session&&textStylePropertyTargetMatches(session)){textStyleHeightFieldOpening=null;$('text-style-height-retry').hidden=false;$('settings-error').textContent='The text-style default-height editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.';}}
+}
+function retryTextStyleHeightField(){
+  const session=textStyleHeightFieldSession;if(!session||!textStylePropertyTargetMatches(session)||!$('settings-dialog').open||isolatedTextStyleHeightField||textStyleHeightFieldOpening||documentActionBusy||documentActionLease)return false;
+  void openIsolatedTextStyleHeight(session,true);return true;
+}
+function textStyleRotationInitial(style){
+  const value=geometry.parseAngle?angleFormat(style.defaultRotation,unitFields()):String(style.defaultRotation);
+  return Object.freeze({value,exactValue:String(style.defaultRotation),originalDisplay:value,title:`Exact stored value: ${style.defaultRotation} degrees`});
+}
+function focusTextStyleRotation(backward=false){focusTextStyleProperty('rotation',backward);}
+function textStyleRotationInput(){return isolatedTextStyleRotationField?.element||(!desktop?.adoptDocument?$('setting-text-rotation'):null);}
+function closeTextStyleRotationField(){textStyleRotationFieldOpening=null;textStyleRotationFieldSession=null;isolatedTextStyleRotationField?.destroy();isolatedTextStyleRotationField=null;hideTextStyleRotationMenu();}
+function hideTextStyleRotationMenu(){const menu=$('text-style-rotation-menu');if(menu)menu.hidden=true;}
+let textStyleRotationMenuIndex=0;
+function selectTextStyleRotationMenu(index){const buttons=[...$('text-style-rotation-menu').querySelectorAll('button')];textStyleRotationMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===textStyleRotationMenuIndex?'2px solid #aff0df':'');$('text-style-rotation-menu-status').textContent=buttons[textStyleRotationMenuIndex].textContent;}
+function showTextStyleRotationMenu(){if(!isolatedTextStyleRotationField?.focused())return;$('text-style-rotation-menu').hidden=false;selectTextStyleRotationMenu(0);}
+function textStyleRotationMenuKey(event){
+  if($('text-style-rotation-menu').hidden)return false;
+  if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectTextStyleRotationMenu(event.key==='Home'?0:event.key==='End'?4:textStyleRotationMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}
+  if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('text-style-rotation-menu').querySelectorAll('button')[textStyleRotationMenuIndex].dataset.textAction;hideTextStyleRotationMenu();void editBoundFocusedText(action);return true;}
+  if(event.key==='Escape'){event.preventDefault();hideTextStyleRotationMenu();return true;}
+  if(event.key==='Tab')hideTextStyleRotationMenu();return false;
+}
+async function openIsolatedTextStyleRotation(session,focus=false){
+  const opening=Object.freeze({}),dialog=$('settings-dialog'),initialSize=session.style.defaultRotation,initial=textStyleRotationInitial(session.style); textStyleRotationFieldOpening=opening;$('text-style-rotation-retry').hidden=true;
+  try{
+    $('text-style-rotation-host').replaceChildren();
+    const field=await createTextStyleRotationField({host:$('text-style-rotation-host'),dialog,value:initial.value,quantityMetadata:initial,onAction:action=>{hideTextStyleRotationMenu();void editBoundFocusedText(action);},onSubmit:()=>{if(textStyleRotationFieldSession===session&&textStylePropertyTargetMatches(session))$('settings-form').requestSubmit($('settings-apply'));},onCancel:closeSettings,onTab:backward=>backward?focusTextStyleHeight(true):focusTextStyleWidth(),onContext:showTextStyleRotationMenu,onMenuKey:textStyleRotationMenuKey});
+    if(textStyleRotationFieldOpening!==opening||textStyleRotationFieldSession!==session||!textStylePropertyTargetMatches(session)||!dialog.open){field.destroy();return;}
+    if(session.style.defaultRotation!==initialSize){field.destroy();throw Error('The default rotation changed while its editor loaded.');}
+    isolatedTextStyleRotationField=Object.freeze({...field,session});textStyleRotationFieldOpening=null;if($('settings-error').textContent==='The text-style default-rotation editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.')$('settings-error').textContent='';if(focus)field.focus();
+  }catch{if(textStyleRotationFieldOpening===opening&&textStyleRotationFieldSession===session&&textStylePropertyTargetMatches(session)){textStyleRotationFieldOpening=null;$('text-style-rotation-retry').hidden=false;$('settings-error').textContent='The text-style default-rotation editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.';}}
+}
+function retryTextStyleRotationField(){
+  const session=textStyleRotationFieldSession;if(!session||!textStylePropertyTargetMatches(session)||!$('settings-dialog').open||isolatedTextStyleRotationField||textStyleRotationFieldOpening||documentActionBusy||documentActionLease)return false;
+  void openIsolatedTextStyleRotation(session,true);return true;
+}
+function textStyleWidthInitial(style){return String(style.widthFactor);}
+function focusTextStyleWidth(backward=false){focusTextStyleProperty('width',backward);}
+function textStyleWidthInput(){return isolatedTextStyleWidthField?.element||(!desktop?.adoptDocument?$('setting-text-width-factor'):null);}
+function closeTextStyleWidthField(){textStyleWidthFieldOpening=null;textStyleWidthFieldSession=null;isolatedTextStyleWidthField?.destroy();isolatedTextStyleWidthField=null;hideTextStyleWidthMenu();}
+function hideTextStyleWidthMenu(){const menu=$('text-style-width-menu');if(menu)menu.hidden=true;}
+let textStyleWidthMenuIndex=0;
+function selectTextStyleWidthMenu(index){const buttons=[...$('text-style-width-menu').querySelectorAll('button')];textStyleWidthMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===textStyleWidthMenuIndex?'2px solid #aff0df':'');$('text-style-width-menu-status').textContent=buttons[textStyleWidthMenuIndex].textContent;}
+function showTextStyleWidthMenu(){if(!isolatedTextStyleWidthField?.focused())return;$('text-style-width-menu').hidden=false;selectTextStyleWidthMenu(0);}
+function textStyleWidthMenuKey(event){
+  if($('text-style-width-menu').hidden)return false;
+  if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectTextStyleWidthMenu(event.key==='Home'?0:event.key==='End'?1:textStyleWidthMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}
+  if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('text-style-width-menu').querySelectorAll('button')[textStyleWidthMenuIndex].dataset.textAction;hideTextStyleWidthMenu();void editBoundFocusedText(action);return true;}
+  if(event.key==='Escape'){event.preventDefault();hideTextStyleWidthMenu();return true;}
+  if(event.key==='Tab')hideTextStyleWidthMenu();return false;
+}
+async function openIsolatedTextStyleWidth(session,focus=false){
+  const opening=Object.freeze({}),dialog=$('settings-dialog'),initialSize=session.style.widthFactor,initial=textStyleWidthInitial(session.style); textStyleWidthFieldOpening=opening;$('text-style-width-retry').hidden=true;
+  try{
+    $('text-style-width-host').replaceChildren();
+    const field=await createTextStyleWidthField({host:$('text-style-width-host'),dialog,value:initial,onAction:action=>{hideTextStyleWidthMenu();void editBoundFocusedText(action);},onSubmit:()=>{if(textStyleWidthFieldSession===session&&textStylePropertyTargetMatches(session))$('settings-form').requestSubmit($('settings-apply'));},onCancel:closeSettings,onTab:backward=>backward?focusTextStyleRotation(true):$('setting-dim-style').focus(),onContext:showTextStyleWidthMenu,onMenuKey:textStyleWidthMenuKey});
+    if(textStyleWidthFieldOpening!==opening||textStyleWidthFieldSession!==session||!textStylePropertyTargetMatches(session)||!dialog.open){field.destroy();return;}
+    if(session.style.widthFactor!==initialSize){field.destroy();throw Error('The width factor changed while its editor loaded.');}
+    isolatedTextStyleWidthField=Object.freeze({...field,session});textStyleWidthFieldOpening=null;if($('settings-error').textContent==='The text style width factor editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.')$('settings-error').textContent='';if(focus)field.focus();
+  }catch{if(textStyleWidthFieldOpening===opening&&textStyleWidthFieldSession===session&&textStylePropertyTargetMatches(session)){textStyleWidthFieldOpening=null;$('text-style-width-retry').hidden=false;$('settings-error').textContent='The text style width factor editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.';}}
+}
+function retryTextStyleWidthField(){
+  const session=textStyleWidthFieldSession;if(!session||!textStylePropertyTargetMatches(session)||!$('settings-dialog').open||isolatedTextStyleWidthField||textStyleWidthFieldOpening||documentActionBusy||documentActionLease)return false;
+  void openIsolatedTextStyleWidth(session,true);return true;
+}
+function gridSpacingTargetMatches(session){
+  return !!session&&session.settings===settingsSession&&settingsSession?.editor===editor&&settingsSession?.draft===(typeof settingsDraft==='undefined'?null:settingsDraft);
+}
+function syncGridSpacingDisabled(field=isolatedGridSpacingField){
+  if(!field)return;const disabled=$('setting-grid-adaptive').checked;if(field.element.disabled!==disabled)field.element.disabled=disabled;const tabIndex=disabled?-1:0;if(field.frame.tabIndex!==tabIndex)field.frame.tabIndex=tabIndex;if(disabled)hideGridSpacingMenu();
+}
+function focusGridSpacing(backward=false){
+  if(isolatedGridSpacingField?.live()){if(!isolatedGridSpacingField.element.disabled){isolatedGridSpacingField.focus();return;}}
+  else{const retry=$('grid-spacing-retry');if(retry&&!retry.hidden){retry.focus();return;}}
+  $(backward?'setting-grid-adaptive':'setting-grid').focus();
+}
+function gridSpacingInput(){return isolatedGridSpacingField?.element||(!desktop?.adoptDocument?$('setting-grid-spacing'):null);}
+function closeGridSpacingField(){gridSpacingFieldOpening=null;gridSpacingFieldSession=null;isolatedGridSpacingField?.destroy();isolatedGridSpacingField=null;hideGridSpacingMenu();}
+function hideGridSpacingMenu(){const menu=$('grid-spacing-menu');if(menu)menu.hidden=true;}
+let gridSpacingMenuIndex=0;
+function selectGridSpacingMenu(index){const buttons=[...$('grid-spacing-menu').querySelectorAll('button')];gridSpacingMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===gridSpacingMenuIndex?'2px solid #aff0df':'');$('grid-spacing-menu-status').textContent=buttons[gridSpacingMenuIndex].textContent;}
+function showGridSpacingMenu(){if(!isolatedGridSpacingField?.focused())return;$('grid-spacing-menu').hidden=false;selectGridSpacingMenu(0);}
+function gridSpacingMenuKey(event){
+  if($('grid-spacing-menu').hidden)return false;
+  if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectGridSpacingMenu(event.key==='Home'?0:event.key==='End'?1:gridSpacingMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}
+  if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('grid-spacing-menu').querySelectorAll('button')[gridSpacingMenuIndex].dataset.textAction;hideGridSpacingMenu();void editBoundFocusedText(action);return true;}
+  if(event.key==='Escape'){event.preventDefault();hideGridSpacingMenu();return true;}
+  if(event.key==='Tab')hideGridSpacingMenu();return false;
+}
+async function openIsolatedGridSpacing(session,focus=false){
+  const opening=Object.freeze({}),dialog=$('settings-dialog'),initialSize=session.initialValue,initial=String(initialSize); gridSpacingFieldOpening=opening;$('grid-spacing-retry').hidden=true;
+  try{
+    $('grid-spacing-host').replaceChildren();
+    const field=await createGridSpacingField({host:$('grid-spacing-host'),dialog,value:initial,disabled:$('setting-grid-adaptive').checked,onAction:action=>{hideGridSpacingMenu();void editBoundFocusedText(action);},onSubmit:()=>{if(gridSpacingFieldSession===session&&gridSpacingTargetMatches(session))$('settings-form').requestSubmit($('settings-apply'));},onCancel:closeSettings,onTab:backward=>$(backward?'setting-grid-adaptive':'setting-grid').focus(),onContext:showGridSpacingMenu,onMenuKey:gridSpacingMenuKey});
+    if(gridSpacingFieldOpening!==opening||gridSpacingFieldSession!==session||!gridSpacingTargetMatches(session)||!dialog.open){field.destroy();return;}
+    if(state().settings.gridSpacing!==initialSize){field.destroy();throw Error('The grid spacing changed while its editor loaded.');}
+    isolatedGridSpacingField=Object.freeze({...field,session});syncGridSpacingDisabled();gridSpacingFieldOpening=null;if($('settings-error').textContent==='The fixed grid-spacing editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.')$('settings-error').textContent='';if(focus)field.focus();
+  }catch{if(gridSpacingFieldOpening===opening&&gridSpacingFieldSession===session&&gridSpacingTargetMatches(session)){gridSpacingFieldOpening=null;$('grid-spacing-retry').hidden=false;$('settings-error').textContent='The fixed grid-spacing editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.';}}
+}
+function retryGridSpacingField(){
+  const session=gridSpacingFieldSession;if(!session||!gridSpacingTargetMatches(session)||!$('settings-dialog').open||isolatedGridSpacingField||gridSpacingFieldOpening||documentActionBusy||documentActionLease)return false;
+  void openIsolatedGridSpacing(session,true);return true;
+}
+function linearPrecisionTargetMatches(session){
+  return !!session&&session.settings===settingsSession&&settingsSession?.editor===editor&&settingsSession?.draft===(typeof settingsDraft==='undefined'?null:settingsDraft);
+}
+function syncLinearPrecisionDisabled(field=isolatedLinearPrecisionField){
+  if(!field)return;const disabled=($('setting-linear-format').value==='architectural');if(field.element.disabled!==disabled)if(field.element.disabled!==disabled)field.element.disabled=disabled;const tabIndex=disabled?-1:0;if(field.frame.tabIndex!==tabIndex)field.frame.tabIndex=tabIndex;if(disabled)hideLinearPrecisionMenu();
+}
+function focusLinearPrecision(backward=false){
+  if(isolatedLinearPrecisionField?.live()){if(!isolatedLinearPrecisionField.element.disabled){isolatedLinearPrecisionField.focus();return;}}
+  else{const retry=$('linear-precision-retry');if(retry&&!retry.hidden){retry.focus();return;}}
+  if(backward)$('setting-linear-format').focus();else if(!$('setting-fraction-precision').disabled)$('setting-fraction-precision').focus();else $('units-angular').querySelector('summary').focus();
+}
+function linearPrecisionInput(){return isolatedLinearPrecisionField?.element||(!desktop?.adoptDocument?$('setting-precision'):null);}
+function closeLinearPrecisionField(){linearPrecisionFieldOpening=null;linearPrecisionFieldSession=null;isolatedLinearPrecisionField?.destroy();isolatedLinearPrecisionField=null;hideLinearPrecisionMenu();}
+function hideLinearPrecisionMenu(){const menu=$('linear-precision-menu');if(menu)menu.hidden=true;}
+let linearPrecisionMenuIndex=0;
+function selectLinearPrecisionMenu(index){const buttons=[...$('linear-precision-menu').querySelectorAll('button')];linearPrecisionMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===linearPrecisionMenuIndex?'2px solid #aff0df':'');$('linear-precision-menu-status').textContent=buttons[linearPrecisionMenuIndex].textContent;}
+function showLinearPrecisionMenu(){if(!isolatedLinearPrecisionField?.focused())return;$('linear-precision-menu').hidden=false;selectLinearPrecisionMenu(0);}
+function linearPrecisionMenuKey(event){
+  if($('linear-precision-menu').hidden)return false;
+  if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectLinearPrecisionMenu(event.key==='Home'?0:event.key==='End'?1:linearPrecisionMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}
+  if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('linear-precision-menu').querySelectorAll('button')[linearPrecisionMenuIndex].dataset.textAction;hideLinearPrecisionMenu();void editBoundFocusedText(action);return true;}
+  if(event.key==='Escape'){event.preventDefault();hideLinearPrecisionMenu();return true;}
+  if(event.key==='Tab')hideLinearPrecisionMenu();return false;
+}
+function linearPrecisionInputChanged(session){
+  const owner=isolatedLinearPrecisionField;
+  const refresh=()=>{if(owner?.live()&&isolatedLinearPrecisionField===owner&&linearPrecisionFieldSession===session&&linearPrecisionTargetMatches(session)){$('setting-unit-preset').value='custom';refreshUnitPreview();}};
+  // Native history emits input synchronously. Apply its local UI effect after the exact dispatch check.
+  if(documentTextOperation?.field===owner?.element&&documentTextOperation?.isDispatching?.())queueMicrotask(refresh);else refresh();
+}
+async function openIsolatedLinearPrecision(session,focus=false){
+  const opening=Object.freeze({}),dialog=$('settings-dialog'),initialSize=session.initialValue,initial=String(initialSize); linearPrecisionFieldOpening=opening;$('linear-precision-retry').hidden=true;
+  try{
+    $('linear-precision-host').replaceChildren();
+    const field=await createLinearPrecisionField({host:$('linear-precision-host'),dialog,value:initial,disabled:($('setting-linear-format').value==='architectural'),onInput:()=>linearPrecisionInputChanged(session),onAction:action=>{hideLinearPrecisionMenu();void editBoundFocusedText(action);},onSubmit:()=>{if(linearPrecisionFieldSession===session&&linearPrecisionTargetMatches(session))$('settings-form').requestSubmit($('settings-apply'));},onCancel:closeSettings,onTab:backward=>{if(backward)$('setting-linear-format').focus();else if(!$('setting-fraction-precision').disabled)$('setting-fraction-precision').focus();else $('units-angular').querySelector('summary').focus();},onContext:showLinearPrecisionMenu,onMenuKey:linearPrecisionMenuKey});
+    if(linearPrecisionFieldOpening!==opening||linearPrecisionFieldSession!==session||!linearPrecisionTargetMatches(session)||!dialog.open){field.destroy();return;}
+    if(state().settings.precision!==initialSize){field.destroy();throw Error('The linear precision changed while its editor loaded.');}
+    isolatedLinearPrecisionField=Object.freeze({...field,session});syncLinearPrecisionDisabled();linearPrecisionFieldOpening=null;refreshUnitPreview();if($('settings-error').textContent==='The linear-precision editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.')$('settings-error').textContent='';if(focus)field.focus();
+  }catch{if(linearPrecisionFieldOpening===opening&&linearPrecisionFieldSession===session&&linearPrecisionTargetMatches(session)){linearPrecisionFieldOpening=null;$('linear-precision-retry').hidden=false;$('settings-error').textContent='The linear-precision editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.';}}
+}
+function retryLinearPrecisionField(){
+  const session=linearPrecisionFieldSession;if(!session||!linearPrecisionTargetMatches(session)||!$('settings-dialog').open||isolatedLinearPrecisionField||linearPrecisionFieldOpening||documentActionBusy||documentActionLease)return false;
+  void openIsolatedLinearPrecision(session,true);return true;
+}
+function angularPrecisionTargetMatches(session){
+  return !!session&&session.settings===settingsSession&&settingsSession?.editor===editor&&settingsSession?.draft===(typeof settingsDraft==='undefined'?null:settingsDraft);
+}
+function focusAngularPrecision(backward=false){
+  if(isolatedAngularPrecisionField?.live()&&!isolatedAngularPrecisionField.element.disabled){isolatedAngularPrecisionField.focus();return;}
+  const retry=$('angular-precision-retry');if(retry&&!retry.hidden){retry.focus();return;}
+  $(backward?'setting-angular-format':'setting-grid-adaptive').focus();
+}
+function angularPrecisionInput(){return isolatedAngularPrecisionField?.element||(!desktop?.adoptDocument?$('setting-angular-precision'):null);}
+function closeAngularPrecisionField(){angularPrecisionFieldOpening=null;angularPrecisionFieldSession=null;isolatedAngularPrecisionField?.destroy();isolatedAngularPrecisionField=null;hideAngularPrecisionMenu();}
+function hideAngularPrecisionMenu(){const menu=$('angular-precision-menu');if(menu)menu.hidden=true;}
+let angularPrecisionMenuIndex=0;
+function selectAngularPrecisionMenu(index){const buttons=[...$('angular-precision-menu').querySelectorAll('button')];angularPrecisionMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===angularPrecisionMenuIndex?'2px solid #aff0df':'');$('angular-precision-menu-status').textContent=buttons[angularPrecisionMenuIndex].textContent;}
+function showAngularPrecisionMenu(){if(!isolatedAngularPrecisionField?.focused())return;$('angular-precision-menu').hidden=false;selectAngularPrecisionMenu(0);}
+function angularPrecisionMenuKey(event){
+  if($('angular-precision-menu').hidden)return false;
+  if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectAngularPrecisionMenu(event.key==='Home'?0:event.key==='End'?1:angularPrecisionMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}
+  if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('angular-precision-menu').querySelectorAll('button')[angularPrecisionMenuIndex].dataset.textAction;hideAngularPrecisionMenu();void editBoundFocusedText(action);return true;}
+  if(event.key==='Escape'){event.preventDefault();hideAngularPrecisionMenu();return true;}
+  if(event.key==='Tab')hideAngularPrecisionMenu();return false;
+}
+function angularPrecisionInputChanged(session){
+  const owner=isolatedAngularPrecisionField;
+  const refresh=()=>{if(owner?.live()&&isolatedAngularPrecisionField===owner&&angularPrecisionFieldSession===session&&angularPrecisionTargetMatches(session)){$('setting-unit-preset').value='custom';refreshUnitPreview();}};
+  // Native history emits input synchronously. Apply its local UI effect after the exact dispatch check.
+  if(documentTextOperation?.field===owner?.element&&documentTextOperation?.isDispatching?.())queueMicrotask(refresh);else refresh();
+}
+async function openIsolatedAngularPrecision(session,focus=false){
+  const opening=Object.freeze({}),dialog=$('settings-dialog'),initialSize=session.initialValue,initial=String(initialSize); angularPrecisionFieldOpening=opening;$('angular-precision-retry').hidden=true;
+  try{
+    $('angular-precision-host').replaceChildren();
+    const field=await createAngularPrecisionField({host:$('angular-precision-host'),dialog,value:initial,onInput:()=>angularPrecisionInputChanged(session),onAction:action=>{hideAngularPrecisionMenu();void editBoundFocusedText(action);},onSubmit:()=>{if(angularPrecisionFieldSession===session&&angularPrecisionTargetMatches(session))$('settings-form').requestSubmit($('settings-apply'));},onCancel:closeSettings,onTab:backward=>$(backward?'setting-angular-format':'setting-grid-adaptive').focus(),onContext:showAngularPrecisionMenu,onMenuKey:angularPrecisionMenuKey});
+    if(angularPrecisionFieldOpening!==opening||angularPrecisionFieldSession!==session||!angularPrecisionTargetMatches(session)||!dialog.open){field.destroy();return;}
+    if(state().settings.angularPrecision!==initialSize){field.destroy();throw Error('The angular precision changed while its editor loaded.');}
+    isolatedAngularPrecisionField=Object.freeze({...field,session});angularPrecisionFieldOpening=null;refreshUnitPreview();if($('settings-error').textContent==='The angular-precision editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.')$('settings-error').textContent='';if(focus)field.focus();
+  }catch{if(angularPrecisionFieldOpening===opening&&angularPrecisionFieldSession===session&&angularPrecisionTargetMatches(session)){angularPrecisionFieldOpening=null;$('angular-precision-retry').hidden=false;$('settings-error').textContent='The angular-precision editor could not load. Your staged settings are retained. Retry that editor or Cancel settings.';}}
+}
+function retryAngularPrecisionField(){
+  const session=angularPrecisionFieldSession;if(!session||!angularPrecisionTargetMatches(session)||!$('settings-dialog').open||isolatedAngularPrecisionField||angularPrecisionFieldOpening||documentActionBusy||documentActionLease)return false;
+  void openIsolatedAngularPrecision(session,true);return true;
+}
+function syncTextStylePropertyFields(){
+  if(!desktop?.adoptDocument||textStylePropertyTargetMatches(textStyleHeightFieldSession)&&textStylePropertyTargetMatches(textStyleRotationFieldSession)&&textStylePropertyTargetMatches(textStyleWidthFieldSession))return;
+  closeTextStyleHeightField();closeTextStyleRotationField();closeTextStyleWidthField();const style=settingsTextStyle();if(!settingsSession||!style)return;
+  textStyleHeightFieldSession=Object.freeze({settings:settingsSession,style,name:settingsDraft.textName});
+  textStyleRotationFieldSession=Object.freeze({settings:settingsSession,style,name:settingsDraft.textName});
+  textStyleWidthFieldSession=Object.freeze({settings:settingsSession,style,name:settingsDraft.textName});
+  void openIsolatedTextStyleHeight(textStyleHeightFieldSession);void openIsolatedTextStyleRotation(textStyleRotationFieldSession);void openIsolatedTextStyleWidth(textStyleWidthFieldSession);
+}
+function focusDimStyleProperty(kind,backward=false){
+  const field=kind==='prefix'?isolatedDimPrefixField:isolatedDimSuffixField;
+  if(field?.live()){field.focus();return;}
+  const retry=$(kind==='prefix'?'dim-prefix-retry':'dim-suffix-retry');
+  if(retry&&!retry.hidden){retry.focus();return;}
+  if(backward&&kind==='suffix'){focusDimStyleProperty('prefix',true);return;}
+  if(backward)focusDimPrecision(true);else $('settings-cancel').focus();
+}
+function syncDimStylePropertyFields(){
+  if(!desktop?.adoptDocument)return;
+  if(dimStylePropertyTargetMatches(dimPrefixFieldSession)&&dimStylePropertyTargetMatches(dimSuffixFieldSession)&&dimStylePropertyTargetMatches(dimTickWidthFieldSession)&&dimStylePropertyTargetMatches(dimArrowSizeFieldSession)&&dimStylePropertyTargetMatches(dimGapFieldSession)&&dimStylePropertyTargetMatches(dimExtensionOffsetFieldSession)&&dimStylePropertyTargetMatches(dimExtensionOvershootFieldSession)&&dimStylePropertyTargetMatches(dimScaleFieldSession)&&dimStylePropertyTargetMatches(dimPrecisionFieldSession)&&dimStylePropertyTargetMatches(dimTextHeightFieldSession))return;
+  closeDimPrefixField();closeDimSuffixField();closeDimTickWidthField();closeDimArrowSizeField();closeDimGapField();closeDimExtensionOffsetField();closeDimExtensionOvershootField();closeDimScaleField();closeDimPrecisionField();closeDimTextHeightField();const style=settingsDimStyle();if(!settingsSession||!style)return;
+  dimPrefixFieldSession=Object.freeze({settings:settingsSession,style,name:settingsDraft.dimName});
+  dimSuffixFieldSession=Object.freeze({settings:settingsSession,style,name:settingsDraft.dimName});
+  dimTickWidthFieldSession=Object.freeze({settings:settingsSession,style,name:settingsDraft.dimName});
+  dimArrowSizeFieldSession=Object.freeze({settings:settingsSession,style,name:settingsDraft.dimName});
+  dimGapFieldSession=Object.freeze({settings:settingsSession,style,name:settingsDraft.dimName});
+  dimExtensionOffsetFieldSession=Object.freeze({settings:settingsSession,style,name:settingsDraft.dimName});
+  dimExtensionOvershootFieldSession=Object.freeze({settings:settingsSession,style,name:settingsDraft.dimName});
+  dimScaleFieldSession=Object.freeze({settings:settingsSession,style,name:settingsDraft.dimName});
+  dimPrecisionFieldSession=Object.freeze({settings:settingsSession,style,name:settingsDraft.dimName});
+  dimTextHeightFieldSession=Object.freeze({settings:settingsSession,style,name:settingsDraft.dimName});
+  void openIsolatedDimTextHeight(dimTextHeightFieldSession);void openIsolatedDimPrecision(dimPrecisionFieldSession);void openIsolatedDimScale(dimScaleFieldSession);void openIsolatedDimExtensionOvershoot(dimExtensionOvershootFieldSession);void openIsolatedDimExtensionOffset(dimExtensionOffsetFieldSession);void openIsolatedDimGap(dimGapFieldSession);void openIsolatedDimArrowSize(dimArrowSizeFieldSession);void openIsolatedDimPrefix(dimPrefixFieldSession);void openIsolatedDimSuffix(dimSuffixFieldSession);void openIsolatedDimTickWidth(dimTickWidthFieldSession);
+}
+function closeSettingsFields(){closeTextStyleNameField();closeDimStyleNameField();closeDimPrefixField();closeDimSuffixField();closeDimTickWidthField();closeDimArrowSizeField();closeDimGapField();closeDimExtensionOffsetField();closeDimExtensionOvershootField();closeDimScaleField();closeDimPrecisionField();closeDimTextHeightField();closeTextStyleHeightField();closeTextStyleRotationField();closeTextStyleWidthField();closeGridSpacingField();closeLinearPrecisionField();closeAngularPrecisionField();settingsSession=null;}
+function changeSettingsUnitPreset(){
+  const session=settingsSession,fields=settingsNameFields(),values=fields.map(field=>field?.value),stamp=settingsTextContextStamp(),numberStamp=settingsNumberStamp();
+  if(!settingsCanEdit(session)||!settingsFieldsValid(fields,false,false)||!settingsCanEdit(session)||!settingsNamesUnchanged(fields,values)||settingsTextContextStamp()!==stamp||settingsNumberStamp()!==numberStamp){const prefs=unitFields(),preset=Object.entries(geometry.UNIT_PRESETS||{}).find(([,patch])=>Object.entries(patch).every(([key,value])=>prefs[key]===value));$('setting-unit-preset').value=preset?.[0]||'custom';$('settings-error').textContent='The unit preset could not change. Your current unit settings are retained.';return false;}
+  return changeUnitPreset();
+}
+function settingsCanEdit(session){
+  if(!session||settingsSession!==session||session.editor!==editor||session.draft!==settingsDraft||session.generation!==getEditorDocumentGeneration(editor)||session.revision!==state().revision||session.content!==serializedDrawing()||!$('settings-dialog').open||textStyleNameFieldOpening||dimStyleNameFieldOpening||dimPrefixFieldOpening||dimSuffixFieldOpening||dimTickWidthFieldOpening||dimArrowSizeFieldOpening||dimGapFieldOpening||dimExtensionOffsetFieldOpening||dimExtensionOvershootFieldOpening||dimScaleFieldOpening||dimPrecisionFieldOpening||dimTextHeightFieldOpening||textStyleHeightFieldOpening||textStyleRotationFieldOpening||textStyleWidthFieldOpening||gridSpacingFieldOpening||linearPrecisionFieldOpening||angularPrecisionFieldOpening||documentActionBusy||documentActionLease)return false;
+  if(desktop?.adoptDocument&&(!isolatedTextStyleNameField||!isolatedDimStyleNameField||!isolatedDimPrefixField||!isolatedDimSuffixField||!isolatedDimTickWidthField||!isolatedDimArrowSizeField||!isolatedDimGapField||!isolatedDimExtensionOffsetField||!isolatedDimExtensionOvershootField||!isolatedDimScaleField||!isolatedDimPrecisionField||!isolatedDimTextHeightField||!isolatedTextStyleHeightField||!isolatedTextStyleRotationField||!isolatedTextStyleWidthField||!isolatedGridSpacingField||!isolatedLinearPrecisionField||!isolatedAngularPrecisionField||new Set([isolatedTextStyleNameField,isolatedDimStyleNameField,isolatedDimPrefixField,isolatedDimSuffixField,isolatedDimTickWidthField,isolatedDimArrowSizeField,isolatedDimGapField,isolatedDimExtensionOffsetField,isolatedDimExtensionOvershootField,isolatedDimScaleField,isolatedDimPrecisionField,isolatedDimTextHeightField,isolatedTextStyleHeightField,isolatedTextStyleRotationField,isolatedTextStyleWidthField,isolatedGridSpacingField,isolatedLinearPrecisionField,isolatedAngularPrecisionField]).size!==18||isolatedAngularPrecisionField.session!==angularPrecisionFieldSession||!angularPrecisionTargetMatches(angularPrecisionFieldSession)||isolatedLinearPrecisionField.session!==linearPrecisionFieldSession||!linearPrecisionTargetMatches(linearPrecisionFieldSession)||isolatedLinearPrecisionField.element.disabled!==($('setting-linear-format').value==='architectural')||isolatedGridSpacingField.session!==gridSpacingFieldSession||!gridSpacingTargetMatches(gridSpacingFieldSession)||isolatedGridSpacingField.element.disabled!==$('setting-grid-adaptive').checked||isolatedTextStyleWidthField.session!==textStyleWidthFieldSession||!textStylePropertyTargetMatches(textStyleWidthFieldSession)||isolatedTextStyleRotationField.session!==textStyleRotationFieldSession||!textStylePropertyTargetMatches(textStyleRotationFieldSession)||isolatedTextStyleHeightField.session!==textStyleHeightFieldSession||!textStylePropertyTargetMatches(textStyleHeightFieldSession)||isolatedDimTextHeightField.session!==dimTextHeightFieldSession||!dimStylePropertyTargetMatches(dimTextHeightFieldSession)||isolatedDimPrecisionField.session!==dimPrecisionFieldSession||!dimStylePropertyTargetMatches(dimPrecisionFieldSession)||isolatedDimScaleField.session!==dimScaleFieldSession||!dimStylePropertyTargetMatches(dimScaleFieldSession)||isolatedDimExtensionOvershootField.session!==dimExtensionOvershootFieldSession||!dimStylePropertyTargetMatches(dimExtensionOvershootFieldSession)||isolatedDimExtensionOffsetField.session!==dimExtensionOffsetFieldSession||!dimStylePropertyTargetMatches(dimExtensionOffsetFieldSession)||isolatedDimGapField.session!==dimGapFieldSession||!dimStylePropertyTargetMatches(dimGapFieldSession)||isolatedDimArrowSizeField.session!==dimArrowSizeFieldSession||!dimStylePropertyTargetMatches(dimArrowSizeFieldSession)||isolatedDimTickWidthField.session!==dimTickWidthFieldSession||!dimStylePropertyTargetMatches(dimTickWidthFieldSession)||isolatedDimSuffixField.session!==dimSuffixFieldSession||!dimStylePropertyTargetMatches(dimSuffixFieldSession)||isolatedDimPrefixField.session!==dimPrefixFieldSession||!dimStylePropertyTargetMatches(dimPrefixFieldSession)||isolatedTextStyleNameField.session!==textStyleNameFieldSession||isolatedDimStyleNameField.session!==dimStyleNameFieldSession||[isolatedTextStyleNameField,isolatedDimStyleNameField,isolatedDimPrefixField,isolatedDimSuffixField,isolatedDimTickWidthField,isolatedDimArrowSizeField,isolatedDimGapField,isolatedDimExtensionOffsetField,isolatedDimExtensionOvershootField,isolatedDimScaleField,isolatedDimPrecisionField,isolatedDimTextHeightField,isolatedTextStyleHeightField,isolatedTextStyleRotationField,isolatedTextStyleWidthField,isolatedGridSpacingField,isolatedLinearPrecisionField,isolatedAngularPrecisionField].some(field=>!field.live()||field.session.settings!==session||field.element.disabled&&field!==isolatedGridSpacingField&&field!==isolatedLinearPrecisionField||field.element.readOnly)||!documentBootstrapReady||!documentBinding||documentBindingFailure||documentResumeArmed||documentResumeRecovery||documentReloadPreparation||documentAdoptionPending||documentBindingPending||documentAcquisitionIntent||documentAcquisitionRecovery||closingApplication||annotationFontRefresh||documentBindingAcceptedEditor!==editor||documentBindingAcceptedGeneration!==getEditorDocumentGeneration(editor)||documentBindingAcceptedText!==serializedDrawing()))return false;
+  return true;
+}
+function settingsNameFields(){
+  return [textStyleNameInput(),dimStyleNameInput(),dimPrefixInput(),dimSuffixInput(),dimTickWidthInput(),dimArrowSizeInput(),dimGapInput(),dimExtensionOffsetInput(),dimExtensionOvershootInput(),dimScaleInput(),dimPrecisionInput(),dimTextHeightInput(),textStyleHeightInput(),textStyleRotationInput(),textStyleWidthInput(),gridSpacingInput(),linearPrecisionInput(),angularPrecisionInput()];
+}
+function settingsNamesUnchanged(fields,values){
+  const current=settingsNameFields();return fields.every((field,index)=>field&&field===current[index]&&field.value===values[index]);
+}
+function changeSettingsStyle(kind){
+  const session=settingsSession,key=kind==='text'?'textName':'dimName',select=$(`setting-${kind}-style`),requested=select.value;
+  const fields=settingsNameFields(),values=fields.map(field=>field?.value),stamp=settingsTextContextStamp(),quantityStamp=settingsQuantityMetadataStamp(),numberStamp=settingsNumberStamp(),previousStyle=settingsDimStyle(),previousTextStyle=settingsTextStyle();
+  const target=settingsDraft?.[kind==='text'?'textStyles':'dimStyles'].find(style=>style.name===requested);
+  if(!target||!settingsCanEdit(session)||!settingsFieldsValid(fields)||!settingsNamesUnchanged(fields,values)||settingsTextContextStamp()!==stamp||settingsQuantityMetadataStamp()!==quantityStamp||settingsNumberStamp()!==numberStamp||!captureStyleFields()||settingsQuantityMetadataStamp()!==quantityStamp||settingsNumberStamp()!==numberStamp||!settingsCanEdit(session)||!settingsNamesUnchanged(fields,values)||settingsDimStyle()!==previousStyle||settingsTextStyle()!==previousTextStyle||settingsDraft[kind==='text'?'textStyles':'dimStyles'].find(style=>style.name===requested)!==target||select.value!==requested){if(session?.draft===settingsDraft)select.value=settingsDraft[key];return false;}
+  settingsDraft[key]=requested;if(kind==='text'){displayTextStyleFields();syncTextStylePropertyFields();}else{displayDimStyleFields();syncDimStylePropertyFields();}return true;
+}
+function settingsFieldsValid(fields,includeGrid=false,includeUnitPrecision=true){
+  return fields.every((field,index)=>{
+    if(!field)return false;
+    if(field===linearPrecisionInput()||field===angularPrecisionInput()){
+      if(!includeUnitPrecision)return true;
+      if(!field.reportValidity())return false;
+      const n=field.valueAsNumber;if(!Number.isInteger(n)||n<0||n>8){$('settings-error').textContent=(field===angularPrecisionInput()?'Angular precision':'Precision')+' must be an integer from zero through eight.';return false;}
+    }
+    return (field===gridSpacingInput()&&!includeGrid||field.reportValidity())&&field.value.length<=(index<2?255:index<4?200:Infinity);
+  });
+}
+function applySettings(){
+  const session=settingsSession,textNameSession=textStyleNameFieldSession,dimNameSession=dimStyleNameFieldSession,prefixSession=dimPrefixFieldSession,suffixSession=dimSuffixFieldSession,tickSession=dimTickWidthFieldSession,arrowSession=dimArrowSizeFieldSession,gapSession=dimGapFieldSession,offsetSession=dimExtensionOffsetFieldSession,overshootSession=dimExtensionOvershootFieldSession,scaleSession=dimScaleFieldSession,precisionSession=dimPrecisionFieldSession,textHeightSession=dimTextHeightFieldSession,styleHeightSession=textStyleHeightFieldSession,styleRotationSession=textStyleRotationFieldSession,styleWidthSession=textStyleWidthFieldSession,gridSession=gridSpacingFieldSession,linearSession=linearPrecisionFieldSession,angularSession=angularPrecisionFieldSession;if(!settingsCanEdit(session))return false;
+  const fields=settingsNameFields(),values=fields.map(field=>field?.value),stamp=settingsTextContextStamp(),quantityStamp=settingsQuantityMetadataStamp(),numberStamp=settingsNumberStamp();
+  if(!settingsFieldsValid(fields,true)||!$('settings-form').reportValidity())return false;
+  if(!settingsCanEdit(session)||!settingsNamesUnchanged(fields,values)||settingsTextContextStamp()!==stamp||settingsQuantityMetadataStamp()!==quantityStamp||settingsNumberStamp()!==numberStamp||!captureStyleFields()||settingsQuantityMetadataStamp()!==quantityStamp||settingsNumberStamp()!==numberStamp||!settingsCanEdit(session)||!settingsNamesUnchanged(fields,values))return false;
+  const patch={...unitFields(),gridEnabled:$('setting-grid').checked,snapEnabled:$('setting-snap').checked,orthoEnabled:$('setting-ortho').checked,gridAdaptive:$('setting-grid-adaptive').checked,gridSpacing:gridSpacingInput().valueAsNumber,snapModes:[...document.querySelectorAll('[data-setting-snap]:checked')].map(box=>box.dataset.settingSnap),textStyles:settingsDraft.textStyles,dimStyles:settingsDraft.dimStyles,currentTextStyle:settingsDraft.textName,currentDimStyle:settingsDraft.dimName};
+  const pickAddBox=$('setting-pickadd');if(pickAddBox&&pickAddBox.checked!==(geometry.getPickAdd()!==0)){geometry.setPickAdd(pickAddBox.checked?2:0);persistPickAdd();}
+  const result=resultLog(editor.updateDrawingSettings(patch));if(result?.ok===false){if(settingsSession===session&&textStyleNameFieldSession===textNameSession&&dimStyleNameFieldSession===dimNameSession&&dimPrefixFieldSession===prefixSession&&dimSuffixFieldSession===suffixSession&&dimTickWidthFieldSession===tickSession&&dimArrowSizeFieldSession===arrowSession&&dimGapFieldSession===gapSession&&dimExtensionOffsetFieldSession===offsetSession&&dimExtensionOvershootFieldSession===overshootSession&&dimScaleFieldSession===scaleSession&&dimPrecisionFieldSession===precisionSession&&dimTextHeightFieldSession===textHeightSession&&textStyleHeightFieldSession===styleHeightSession&&textStyleRotationFieldSession===styleRotationSession&&textStyleWidthFieldSession===styleWidthSession&&gridSpacingFieldSession===gridSession&&linearPrecisionFieldSession===linearSession&&angularPrecisionFieldSession===angularSession)$('settings-error').textContent=result.message;return false;}
+  if(settingsSession===session&&textStyleNameFieldSession===textNameSession&&dimStyleNameFieldSession===dimNameSession&&dimPrefixFieldSession===prefixSession&&dimSuffixFieldSession===suffixSession&&dimTickWidthFieldSession===tickSession&&dimArrowSizeFieldSession===arrowSession&&dimGapFieldSession===gapSession&&dimExtensionOffsetFieldSession===offsetSession&&dimExtensionOvershootFieldSession===overshootSession&&dimScaleFieldSession===scaleSession&&dimPrecisionFieldSession===precisionSession&&dimTextHeightFieldSession===textHeightSession&&textStyleHeightFieldSession===styleHeightSession&&textStyleRotationFieldSession===styleRotationSession&&textStyleWidthFieldSession===styleWidthSession&&gridSpacingFieldSession===gridSession&&linearPrecisionFieldSession===linearSession&&angularPrecisionFieldSession===angularSession){closeSettings();canvas.focus();}return true;
+}
+
 function applyTextStyleFields(){
   const style=settingsDraft?.textStyles.find(item=>item.name===settingsDraft.textName);if(!style)return;
-  Object.assign(style,{fontFamily:$('setting-text-font').value,defaultHeight:readQuantityField('setting-text-height','length',unitFields()),defaultRotation:readQuantityField('setting-text-rotation','angle',unitFields()),widthFactor:$('setting-text-width-factor').valueAsNumber});
+  Object.assign(style,{fontFamily:$('setting-text-font').value,defaultHeight:readQuantityField('setting-text-height','length',unitFields()),defaultRotation:readQuantityField('setting-text-rotation','angle',unitFields()),widthFactor:textStyleWidthInput().valueAsNumber});
 }
 function applyDimStyleFields(){
   const style=settingsDraft?.dimStyles.find(item=>item.name===settingsDraft.dimName);if(!style)return;
-  Object.assign(style,{textStyle:$('setting-dim-text-style').value,textHeight:readQuantityField('setting-dim-text-height','length',unitFields()),arrowSize:readQuantityField('setting-dim-arrow-size','length',unitFields()),gap:readQuantityField('setting-dim-gap','length',unitFields()),precision:$('setting-dim-precision').valueAsNumber,scale:$('setting-dim-scale').valueAsNumber,extensionOffset:readQuantityField('setting-dim-extension-offset','length',unitFields()),extensionOvershoot:readQuantityField('setting-dim-extension-overshoot','length',unitFields()),prefix:$('setting-dim-prefix').value,suffix:$('setting-dim-suffix').value});
+  Object.assign(style,{textStyle:$('setting-dim-text-style').value,textHeight:readQuantityField('setting-dim-text-height','length',unitFields()),arrowSize:readQuantityField('setting-dim-arrow-size','length',unitFields()),gap:readQuantityField('setting-dim-gap','length',unitFields()),precision:dimPrecisionInput().valueAsNumber,scale:dimScaleInput().valueAsNumber,extensionOffset:readQuantityField('setting-dim-extension-offset','length',unitFields()),extensionOvershoot:readQuantityField('setting-dim-extension-overshoot','length',unitFields()),prefix:dimPrefixInput().value,suffix:dimSuffixInput().value});
+  const tickWidth=dimTickWidthInput().value.trim();if(tickWidth)style.tickWidth=readQuantityField('setting-dim-tick-width','length',unitFields());else delete style.tickWidth;
   const arrowType=$('setting-dim-arrow-type').value;if(arrowType!=='closed-filled'||Object.hasOwn(style,'arrowType'))style.arrowType=arrowType;
 }
 function captureStyleFields(){try{applyTextStyleFields();applyDimStyleFields();return true;}catch(error){$('settings-error').textContent=error.message||'Check the style values.';return false;}}
-function displayTextStyleFields(){const style=settingsDraft.textStyles.find(item=>item.name===settingsDraft.textName);$('setting-text-font').value=style.fontFamily;displayQuantityField('setting-text-height',style.defaultHeight,'length',unitFields());displayQuantityField('setting-text-rotation',style.defaultRotation,'angle',unitFields());$('setting-text-width-factor').value=style.widthFactor;displayAnnotationFontStatus(style.fontFamily);}
-function displayDimStyleFields(){const style=settingsDraft.dimStyles.find(item=>item.name===settingsDraft.dimName);fillOptions('setting-dim-text-style',settingsDraft.textStyles.map(item=>item.name),style.textStyle);for(const [id,key]of [['text-height','textHeight'],['arrow-size','arrowSize'],['gap','gap'],['extension-offset','extensionOffset'],['extension-overshoot','extensionOvershoot']])displayQuantityField(`setting-dim-${id}`,style[key],'length',unitFields());$('setting-dim-arrow-type').value=style.arrowType||'closed-filled';$('setting-dim-precision').value=style.precision;for(const [id,key]of [['scale','scale'],['prefix','prefix'],['suffix','suffix']])$(`setting-dim-${id}`).value=style[key];}
-function showSettings(){discardRoofGripDraft();flushViewportNavigation();
+function displayTextStyleFields(){const style=settingsDraft.textStyles.find(item=>item.name===settingsDraft.textName);$('setting-text-font').value=style.fontFamily;if(!desktop?.adoptDocument)displayQuantityField('setting-text-height',style.defaultHeight,'length',unitFields());if(!desktop?.adoptDocument)displayQuantityField('setting-text-rotation',style.defaultRotation,'angle',unitFields());if(!desktop?.adoptDocument)$('setting-text-width-factor').value=style.widthFactor;displayAnnotationFontStatus(style.fontFamily);}
+function displayDimStyleFields(){const style=settingsDraft.dimStyles.find(item=>item.name===settingsDraft.dimName);fillOptions('setting-dim-text-style',settingsDraft.textStyles.map(item=>item.name),style.textStyle);for(const [id,key]of [['text-height','textHeight'],['arrow-size','arrowSize'],['gap','gap'],['extension-offset','extensionOffset'],['extension-overshoot','extensionOvershoot']])if(!['text-height','arrow-size','gap','extension-offset','extension-overshoot'].includes(id)||!desktop?.adoptDocument)displayQuantityField(`setting-dim-${id}`,style[key],'length',unitFields());if(!desktop?.adoptDocument){const tickField=$('setting-dim-tick-width');tickField.type='text';if(style.tickWidth===undefined){tickField.value='';tickField.title='Optional geometric tick width in drawing units; style, object and viewport scales apply. Blank inherits lineweight.';delete tickField.dataset.exactValue;delete tickField.dataset.originalDisplay;}else displayQuantityField('setting-dim-tick-width',style.tickWidth,'length',unitFields());}$('setting-dim-arrow-type').value=style.arrowType||'closed-filled';if(!desktop?.adoptDocument)$('setting-dim-precision').value=style.precision;if(!desktop?.adoptDocument)$('setting-dim-scale').value=style.scale;if(!desktop?.adoptDocument){$('setting-dim-prefix').value=style.prefix;$('setting-dim-suffix').value=style.suffix;}}
+function showSettings(){
+  if(documentActionBusy||documentActionLease||desktop?.adoptDocument&&$('settings-dialog').open)return;
+  closeSettingsFields();discardRoofGripDraft();flushViewportNavigation();
   closePalettes();hideCompletion();if(state().command){editor.cancel();update();}
   settingsDraft={textStyles:JSON.parse(JSON.stringify(state().textStyles||[{name:'Standard',fontFamily:'Arial',defaultHeight:2.5,defaultRotation:0,widthFactor:1}])),dimStyles:JSON.parse(JSON.stringify(state().dimStyles||[{name:'Standard',textStyle:'Standard',textHeight:2.5,arrowSize:2.5,gap:1,precision:2,scale:1,extensionOffset:1,extensionOvershoot:1.25,prefix:'',suffix:''}])),textName:state().currentTextStyle||'Standard',dimName:state().currentDimStyle||'Standard'};
-  const prefs=draftingSettings();displayUnitFields(prefs);
+  const prefs=draftingSettings();displayUnitFields(prefs,true);
   $('setting-grid').checked=prefs.gridEnabled;$('setting-snap').checked=prefs.snapEnabled;$('setting-ortho').checked=prefs.orthoEnabled;
-  $('setting-grid-adaptive').checked=prefs.gridAdaptive;$('setting-grid-spacing').value=prefs.gridSpacing;$('setting-grid-spacing').disabled=prefs.gridAdaptive;
-  document.querySelectorAll('[data-setting-snap]').forEach(box=>box.checked=prefs.snapModes.includes(box.dataset.settingSnap));
+  $('setting-grid-adaptive').checked=prefs.gridAdaptive;if(!desktop?.adoptDocument){$('setting-grid-spacing').value=prefs.gridSpacing;$('setting-grid-spacing').disabled=prefs.gridAdaptive;}
+  document.querySelectorAll('[data-setting-snap]').forEach(box=>box.checked=prefs.snapModes.includes(box.dataset.settingSnap));if($('setting-pickadd'))$('setting-pickadd').checked=geometry.getPickAdd()!==0;
   fillOptions('setting-text-style',settingsDraft.textStyles.map(item=>item.name),settingsDraft.textName);fillOptions('setting-dim-style',settingsDraft.dimStyles.map(item=>item.name),settingsDraft.dimName);
-  displayTextStyleFields();displayDimStyleFields();$('settings-error').textContent='';$('new-text-style-name').value='';$('new-dim-style-name').value='';
+  displayTextStyleFields();displayDimStyleFields();$('settings-error').textContent='';if(!desktop?.adoptDocument){$('new-text-style-name').value='';$('new-dim-style-name').value='';}
   for(const id of ['units-tree','units-presets','units-linear','units-angular'])$(id).open=true;if(!$('settings-dialog').open)$('settings-dialog').showModal();$('settings-dialog').scrollTop=0;
+  settingsSession=Object.freeze({editor,draft:settingsDraft,generation:getEditorDocumentGeneration(editor),revision:state().revision,content:serializedDrawing()});
+  if(desktop?.adoptDocument){textStyleNameFieldSession=Object.freeze({settings:settingsSession});dimStyleNameFieldSession=Object.freeze({settings:settingsSession});void openIsolatedTextStyleName(textStyleNameFieldSession);void openIsolatedDimStyleName(dimStyleNameFieldSession);syncDimStylePropertyFields();syncTextStylePropertyFields();gridSpacingFieldSession=Object.freeze({settings:settingsSession,initialValue:prefs.gridSpacing});void openIsolatedGridSpacing(gridSpacingFieldSession);linearPrecisionFieldSession=Object.freeze({settings:settingsSession,initialValue:prefs.precision});void openIsolatedLinearPrecision(linearPrecisionFieldSession);angularPrecisionFieldSession=Object.freeze({settings:settingsSession,initialValue:prefs.angularPrecision});void openIsolatedAngularPrecision(angularPrecisionFieldSession);}
 }
 function finishDialogReload(){if(pendingDevelopmentReload&&!documentActionBusy&&!closingApplication){pendingDevelopmentReload=false;setTimeout(()=>runAction('dev-reload'),0);}}
-function closeSettings(){$('settings-dialog').close();settingsDraft=null;finishDialogReload();}
+function closeSettings(){closeSettingsFields();$('settings-dialog').close();settingsDraft=null;finishDialogReload();}
 function createDraftStyle(kind){
-  if(!captureStyleFields())return;const name=$(`new-${kind}-style-name`).value.trim(),list=settingsDraft[kind==='text'?'textStyles':'dimStyles'];
+  const session=settingsSession,textNameSession=textStyleNameFieldSession,dimNameSession=dimStyleNameFieldSession,prefixSession=dimPrefixFieldSession,suffixSession=dimSuffixFieldSession,tickSession=dimTickWidthFieldSession,arrowSession=dimArrowSizeFieldSession,gapSession=dimGapFieldSession,offsetSession=dimExtensionOffsetFieldSession,overshootSession=dimExtensionOvershootFieldSession,scaleSession=dimScaleFieldSession,precisionSession=dimPrecisionFieldSession,textHeightSession=dimTextHeightFieldSession,styleHeightSession=textStyleHeightFieldSession,styleRotationSession=textStyleRotationFieldSession,styleWidthSession=textStyleWidthFieldSession,gridSession=gridSpacingFieldSession,linearSession=linearPrecisionFieldSession,angularSession=angularPrecisionFieldSession;if(!settingsCanEdit(session))return false;
+  const fields=settingsNameFields(),values=fields.map(field=>field?.value),field=fields[kind==='text'?0:1],raw=field?.value,stamp=settingsTextContextStamp(),quantityStamp=settingsQuantityMetadataStamp(),numberStamp=settingsNumberStamp();
+  if(!field||!settingsFieldsValid(fields)||raw.length>255)return false;
+  if(!settingsCanEdit(session)||!settingsNamesUnchanged(fields,values)||settingsTextContextStamp()!==stamp||settingsQuantityMetadataStamp()!==quantityStamp||settingsNumberStamp()!==numberStamp||!captureStyleFields()||settingsQuantityMetadataStamp()!==quantityStamp||settingsNumberStamp()!==numberStamp||!settingsCanEdit(session)||!settingsNamesUnchanged(fields,values))return false;
+  const name=raw.trim(),list=settingsDraft[kind==='text'?'textStyles':'dimStyles'];
   if(!name||/[<>/\\";:?*|,=\x00-\x1f]/.test(name)||list.some(style=>style.name===name)){$('settings-error').textContent='Enter a new, valid style name.';return;}
   const source=list.find(style=>style.name===settingsDraft[kind==='text'?'textName':'dimName']);list.push({...source,name});settingsDraft[kind==='text'?'textName':'dimName']=name;
-  fillOptions(`setting-${kind}-style`,list.map(style=>style.name),name);displayTextStyleFields();displayDimStyleFields();$(`new-${kind}-style-name`).value='';$('settings-error').textContent='';
+  fillOptions(`setting-${kind}-style`,list.map(style=>style.name),name);displayTextStyleFields();displayDimStyleFields();if(settingsSession!==session||textStyleNameFieldSession!==textNameSession||dimStyleNameFieldSession!==dimNameSession||dimPrefixFieldSession!==prefixSession||dimSuffixFieldSession!==suffixSession||dimTickWidthFieldSession!==tickSession||dimArrowSizeFieldSession!==arrowSession||dimGapFieldSession!==gapSession||dimExtensionOffsetFieldSession!==offsetSession||dimExtensionOvershootFieldSession!==overshootSession||dimScaleFieldSession!==scaleSession||dimPrecisionFieldSession!==precisionSession||dimTextHeightFieldSession!==textHeightSession||textStyleHeightFieldSession!==styleHeightSession||textStyleRotationFieldSession!==styleRotationSession||textStyleWidthFieldSession!==styleWidthSession||gridSpacingFieldSession!==gridSession||linearPrecisionFieldSession!==linearSession||angularPrecisionFieldSession!==angularSession||!settingsNamesUnchanged(fields,values))return false;
+  if(desktop?.adoptDocument){if(kind==='dim')syncDimStylePropertyFields();if(kind==='text'){closeTextStyleNameField();closeTextStyleHeightField();closeTextStyleRotationField();closeTextStyleWidthField();textStyleNameFieldSession=Object.freeze({settings:session});syncTextStylePropertyFields();void openIsolatedTextStyleName(textStyleNameFieldSession,true);}else{closeDimStyleNameField();dimStyleNameFieldSession=Object.freeze({settings:session});void openIsolatedDimStyleName(dimStyleNameFieldSession,true);}}else field.value='';$('settings-error').textContent='';return true;
 }
 function openAnnotationEditor(entityId=null){
+  if(desktop?.adoptDocument&&($('annotation-dialog').open||documentActionBusy))return;
   const entity=entityId?activeEntities().find(item=>item.id===entityId):null;
   if(entityId&&!entity)return;
   const type=entity?.type||(state().command==='LEADER'?'LEADER':state().command==='MTEXT'?'MTEXT':state().commandData?.textEntity?.type||'TEXT');
-  annotationEditor={entityId,type,command:state().command,richText:entity?.richText?structuredClone(entity.richText):null};$('annotation-error').textContent='';$('annotation-dialog-title').textContent=entity?.richText?'Edit formatted multiline source':type==='LEADER'?'Edit leader text':type==='MTEXT'?'Edit multiline text':'Edit drawing text';$('annotation-content').value=entity?.richText?.source??entity?.text??state().commandData?.textEntity?.text??'';
-  $('annotation-content').rows=type==='MTEXT'?6:3;$('annotation-editor-hint').textContent=entity?.richText?'Native MTEXT formatting source remains editable. Keep font, height, paragraph and underline controls to preserve the existing formatting. Invalid source is retained for correction.':type==='LEADER'?'One label for this leader. Apply commits one grouped edit; Cancel retains the original leader.':type==='MTEXT'?'Line breaks are preserved; long lines wrap to the text box width. Apply creates or updates one multiline object.':'One line per object. Apply commits the text; Cancel retains the original drawing.';
+  annotationEditor={entityId,type,command:state().command,richText:entity?.richText?structuredClone(entity.richText):null};$('annotation-error').textContent='';$('annotation-dialog-title').textContent=entity?.richText?'Edit formatted multiline source':type==='LEADER'?'Edit leader text':type==='MTEXT'?'Edit multiline text':'Edit drawing text';const initialText=entity?.richText?.source??entity?.text??state().commandData?.textEntity?.text??'';
+  const rows=type==='MTEXT'?6:3;$('annotation-editor-hint').textContent=entity?.richText?'Native MTEXT formatting source remains editable. Keep font, height, paragraph and underline controls to preserve the existing formatting. Invalid source is retained for correction.':type==='LEADER'?'One label for this leader. Apply commits one grouped edit; Cancel retains the original leader.':type==='MTEXT'?'Line breaks are preserved; long lines wrap to the text box width. Apply creates or updates one multiline object.':'One line per object. Apply commits the text; Cancel retains the original drawing.';
+  if(desktop?.adoptDocument){void openIsolatedAnnotation(initialText,rows,Boolean(entity),annotationEditor);return;}
+  $('annotation-content').value=initialText;$('annotation-content').rows=rows;
   if(!$('annotation-dialog').open)$('annotation-dialog').showModal();$('annotation-content').focus();if(entity)$('annotation-content').select();
 }
 function closeAnnotationEditor(cancelCommand=false){
-  if(cancelCommand&&annotationEditor?.command&&state().command===annotationEditor.command)editor.cancel();$('annotation-dialog').close();annotationEditor=null;update();finishDialogReload();
+  if(cancelCommand&&annotationEditor?.command&&state().command===annotationEditor.command)editor.cancel();closeAnnotationField();$('annotation-dialog').close();annotationEditor=null;update();finishDialogReload();
+}
+function closeAnnotationField(){annotationFieldOpening=null;annotationFieldSession=null;isolatedAnnotationField?.destroy();isolatedAnnotationField=null;hideAnnotationTextMenu();}
+function hideAnnotationTextMenu(){const menu=$('annotation-text-menu');if(menu)menu.hidden=true;}
+let annotationMenuIndex=0;
+function selectAnnotationTextMenu(index){const buttons=[...$('annotation-text-menu').querySelectorAll('button')];annotationMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===annotationMenuIndex?'2px solid #aff0df':'');$('annotation-menu-status').textContent=buttons[annotationMenuIndex].textContent;}
+function showAnnotationTextMenu(){if(!isolatedAnnotationField?.focused())return;$('annotation-text-menu').hidden=false;selectAnnotationTextMenu(0);}
+function annotationTextMenuKey(event){
+  if($('annotation-text-menu').hidden)return false;
+  if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectAnnotationTextMenu(event.key==='Home'?0:event.key==='End'?4:annotationMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}
+  if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('annotation-text-menu').querySelectorAll('button')[annotationMenuIndex].dataset.textAction;hideAnnotationTextMenu();void editBoundFocusedText(action);return true;}
+  if(event.key==='Escape'){event.preventDefault();hideAnnotationTextMenu();return true;}
+  if(event.key==='Tab')hideAnnotationTextMenu();return false;
+}
+async function openIsolatedAnnotation(value,rows,select,session){
+  closeAnnotationField();const opening=Object.freeze({}),dialog=$('annotation-dialog');annotationFieldOpening=opening;dialog.showModal();
+  try{
+    const field=await createAnnotationField({host:$('annotation-content-host'),dialog,value,rows,onAction:action=>{hideAnnotationTextMenu();void editBoundFocusedText(action);},onCancel:()=>{closeAnnotationEditor(true);canvas.focus();},onTab:backward=>$(backward?'annotation-close':'annotation-cancel').focus(),onContext:showAnnotationTextMenu,onMenuKey:annotationTextMenuKey});
+    if(annotationFieldOpening!==opening||annotationEditor!==session||!dialog.open){field.destroy();return;}
+    isolatedAnnotationField=field;annotationFieldSession=session;annotationFieldOpening=null;field.focus();if(select)field.element.select();
+  }catch{if(annotationFieldOpening===opening&&annotationEditor===session){annotationFieldOpening=null;closeAnnotationEditor(true);toast('The annotation editor could not open. Your drawing is unchanged.');}}
 }
 function maybeAnnotationEditor(){
   if(state().commandPhase==='text'&&['TEXT','MTEXT','TEXTEDIT','LEADER'].includes(state().command)&&!$('annotation-dialog').open){
@@ -707,6 +3901,8 @@ function maybeAnnotationEditor(){
   }
 }
 async function publishClipboard(data) {
+  if(desktop?.adoptDocument)return {ok:await performBoundClipboard(false)};
+  if(desktop?.adoptDocument&&!documentBootstrapReady)return {ok:false,error:'Wait for drawing recovery to finish.'};
   if(!data)return {ok:false,error:'No geometry was copied.'};
   const snapshot=JSON.parse(JSON.stringify(data));localGeometryClipboard=snapshot;
   const previous=clipboardWritePromise;
@@ -714,6 +3910,8 @@ async function publishClipboard(data) {
   clipboardWritePromise=operation;return await operation;
 }
 async function finishPreparedCut() {
+  if(desktop?.adoptDocument)return performBoundClipboard(false);
+  if(desktop?.adoptDocument&&!documentBootstrapReady)return false;
   if(clipboardCutPending||state().commandPhase!=='clipboard-ready'||!editor.finishClipboardCut)return;
   clipboardCutPending=true;const owner=editor;
   try{
@@ -725,6 +3923,8 @@ async function finishPreparedCut() {
   finally{clipboardCutPending=false;}
 }
 function trackClipboard(command,result) {
+  if(desktop?.adoptDocument){if(result?.ok!==false&&documentClipboardIntent&&(state().commandPhase==='clipboard-ready'||['COPYCLIP','COPYBASE'].includes(command)&&!state().command))void performBoundClipboard(false);return;}
+  if(desktop?.adoptDocument&&!documentBootstrapReady)return undefined;
   if(result?.ok===false)return;
   if(state().commandPhase==='clipboard-ready'){void finishPreparedCut();return;}
   if(['COPYCLIP','COPYBASE'].includes(command)&&!state().command&&editor.getClipboard){
@@ -732,6 +3932,9 @@ function trackClipboard(command,result) {
   }
 }
 async function preparePaste() {
+  if(desktop?.adoptDocument)return {ok:await performBoundClipboard(true)};
+  if(desktop?.adoptDocument&&!documentBootstrapReady)return {ok:false,error:'Wait for drawing recovery to finish.'};
+  clipboardReadPending++;
   const owner=editor;
   try{
     if(clipboardWritePromise){const written=await clipboardWritePromise;if(!written?.ok){addLog(written?.error||'Paste canceled because the clipboard write failed.','error');return {ok:false};}}
@@ -743,6 +3946,7 @@ async function preparePaste() {
     if(editor.getClipboard()?.entities?.some(entity=>['MESH','POLY3D'].includes(entity.type)))editor.setWorkspace('3d');
     return resultLog(editor.execute('PASTECLIP'));
   }catch(error){addLog(error.message||'Paste failed.','error');return {ok:false};}
+  finally{clipboardReadPending--;}
 }
 function architectureOwner(entity){return entity&&editor.getArchitectureOwner?editor.getArchitectureOwner(entity.id):null;}
 function architectureSource(){return state().architecture||{wallNodes:[],walls:[],rooms:[],openings:[],roofGroups:[]};}
@@ -810,7 +4014,7 @@ function finishRoofGripAcquisition(){
 }
 function submitRoofGripInput(raw){
   const text=String(raw??'');addLog(`${currentPrompt()} ${text.trim()||'↵'}`,'input');
-  if(text.trim()){input.value=text;previewRoofGripText(text);}
+  if(text.trim()){if(input.value!==text&&!setCommandDraft(text))return{ok:false,message:'Command text could not be applied.'};previewRoofGripText(text);}
   return finishRoofGripAcquisition();
 }
 function updateRoofGripPrompt(){
@@ -893,8 +4097,8 @@ function drawRoofComponentSelection(){
   ctx.restore();
   if(operation){const preview=operation.preview,status=preview?.status||'idle',displayed=currentRoofDragPreview(),invalid=!operation.valid||['invalid','error'].includes(status),placement=operation.acquisition==='latched'?operation.typedActive?'Enter to validate and place typed XY':'Click or Enter to validate and place':'Release to validate and place';output.hidden=false;output.dataset.previewStatus=status;output.dataset.acquisition=operation.acquisition;output.dataset.displayedCurrent=String(Boolean(displayed?.isCurrent));output.classList.toggle('invalid',invalid);output.classList.toggle('solved',status==='valid');output.classList.toggle('review',status==='review'||displayed?.status==='review');const detail=status==='error'?`Background roof preview failed · ${preview?.diagnostics?.join(' ')||'Worker unavailable.'}\nAccepted roof shown · current XY can still be validated and placed`:invalid?`Preview unavailable · ${preview?.diagnostics?.join(' ')||operation.error}\nAccepted roof shown · correct the input or cancel` : status==='valid'||status==='review'?`${status==='review'?'Review-only':'Live'} roof preview · ${preview.counts.faces} faces · ${preview.counts.closures} closures · ${preview.counts.edges} physical edges\n${status==='review'?'Drainage review remains required · ':''}${placement} · one Undo step` : status==='waiting'||status==='solving'?displayed?`Updating latest footprint; showing previous solved preview\nPrevious size ${lengthFormat(displayed.bounds.maxX-displayed.bounds.minX)} × ${lengthFormat(displayed.bounds.maxY-displayed.bounds.minY)}${displayed.status==='review'?' · drainage review remains required':''}`:'Solving latest footprint · accepted roof shown':operation.acquisition==='latched'?'Building-local X,Y / @dX,dY · bearing Z stays fixed':'Move the grip to preview the full roof';output.textContent=`Footprint draft · ${lengthFormat(bounds.maxX-bounds.minX)} × ${lengthFormat(bounds.maxY-bounds.minY)}\n${detail} · Esc cancels`;}
 }
-function architectureLength(id){const field=$(id),value=field.value.trim();if(!value)throw Error('Enter a length for every required field.');const parsed=geometry.parseLength(value,state().settings);if(!Number.isFinite(parsed))throw Error('Enter a finite drawing length.');return parsed;}
-function architectureSetLength(id,value){$(id).value=geometry.formatLength(value,state().settings);}
+function architectureLength(id){if(id==='arch-room-target')requireArchRoomTarget();if(id==='arch-room-ceiling')requireArchRoomCeiling();if(id==='arch-span-value')requireArchSpanValue();if(id==='arch-opening-head')requireArchOpeningHead();if(id==='arch-opening-sill')requireArchOpeningSill();if(id==='arch-opening-width')requireArchOpeningWidth();if(id==='arch-opening-station')requireArchOpeningStation();if(id==='arch-node-y')requireArchNodeY();if(id==='arch-node-x')requireArchNodeX();if(id==='arch-wall-thickness')requireArchWallThickness();if(id==='arch-wall-base')requireArchWallBase();if(id==='arch-wall-bearing')requireArchWallBearing();if(id==='arch-wall-x1')requireArchWallStartX();if(id==='arch-wall-y1')requireArchWallStartY();if(id==='arch-wall-x2')requireArchWallEndX();if(id==='arch-wall-y2')requireArchWallEndY();const field=id==='arch-room-target'?archRoomTargetInput():id==='arch-room-ceiling'?archRoomCeilingInput():id==='arch-span-value'?archSpanValueInput():id==='arch-opening-head'?archOpeningHeadInput():id==='arch-opening-sill'?archOpeningSillInput():id==='arch-opening-width'?archOpeningWidthInput():id==='arch-opening-station'?archOpeningStationInput():id==='arch-node-y'?archNodeYInput():id==='arch-node-x'?archNodeXInput():id==='arch-wall-thickness'?archWallThicknessInput():id==='arch-wall-base'?archWallBaseInput():id==='arch-wall-bearing'?archWallBearingInput():id==='arch-wall-x1'?archWallStartXInput():id==='arch-wall-y1'?archWallStartYInput():id==='arch-wall-x2'?archWallEndXInput():id==='arch-wall-y2'?archWallEndYInput():$(id),value=field.value.trim();if(!value)throw Error('Enter a length for every required field.');const parsed=geometry.parseLength(value,state().settings);if(!Number.isFinite(parsed))throw Error('Enter a finite drawing length.');return parsed;}
+function architectureSetLength(id,value){const text=geometry.formatLength(value,state().settings);if(id==='arch-room-target')replaceArchRoomTarget(text);else if(id==='arch-room-ceiling')replaceArchRoomCeiling(text);else if(id==='arch-span-value')replaceArchSpanValue(text);else if(id==='arch-opening-head')replaceArchOpeningHead(text);else if(id==='arch-opening-sill')replaceArchOpeningSill(text);else if(id==='arch-opening-width')replaceArchOpeningWidth(text);else if(id==='arch-opening-station')replaceArchOpeningStation(text);else if(id==='arch-node-y')replaceArchNodeY(text);else if(id==='arch-node-x')replaceArchNodeX(text);else if(id==='arch-wall-thickness')replaceArchWallThickness(text);else if(id==='arch-wall-base')replaceArchWallBase(text);else if(id==='arch-wall-bearing')replaceArchWallBearing(text);else if(id==='arch-wall-x1')replaceArchWallStartX(text);else if(id==='arch-wall-y1')replaceArchWallStartY(text);else if(id==='arch-wall-x2')replaceArchWallEndX(text);else if(id==='arch-wall-y2')replaceArchWallEndY(text);else $(id).value=text;}
 function architecturePoint(xId,yId){return{x:architectureLength(xId),y:architectureLength(yId)};}
 function resetArchitectureInputs(){
   if(architectureInputEditor===editor&&architectureInputUnits===state().settings.units)return;
@@ -902,7 +4106,7 @@ function resetArchitectureInputs(){
   architectureFootprintConfirmed='';architectureReviewHighlight=null;
   $('arch-alternatives-mode').value='fixed-roof';$('arch-alternatives-maximum-fit').checked=true;$('arch-alternatives-max-candidates').value='64';$('arch-alternatives-time-budget').value='10';$('arch-alternatives-max-work').value='4000000';
   const defaults={'arch-wall-thickness':'6"','arch-wall-base':'0','arch-wall-bearing':"10'",'arch-wall-x1':'0','arch-wall-y1':'0','arch-wall-x2':"20'",'arch-wall-y2':'0','arch-node-x':'0','arch-node-y':'0','arch-opening-station':"2'",'arch-opening-width':"3'",'arch-opening-sill':'0','arch-opening-head':"7'",'arch-span-value':"40'",'arch-room-ceiling':"8'",'arch-room-target':"8'",'arch-roof-overhang':"2'",'arch-roof-rake':'0','arch-roof-bearing':"10'",'arch-roof-heel':'0','arch-space-target':"9'",'arch-space-minimum':"7'",'arch-space-headroom':"7'",'arch-space-finish':'0','arch-space-thickness':'0','arch-space-section-coordinate':'0','arch-space-section-x':'0','arch-space-section-y':'0','arch-space-reservation-min-x':'0','arch-space-reservation-max-x':"1'",'arch-space-reservation-min-y':'0','arch-space-reservation-max-y':"1'",'arch-space-reservation-min-z':"9'",'arch-space-reservation-max-z':"10'",'arch-tray-min-x':"4'",'arch-tray-max-x':"16'",'arch-tray-min-y':"3'",'arch-tray-max-y':"9'",'arch-tray-base':"8'",'arch-tray-raised':"9'"};
-  for(const[id,value]of Object.entries(defaults))$(id).value=value;
+  for(const[id,value]of Object.entries(defaults))if(id==='arch-wall-thickness')replaceArchWallThickness(value);else if(id==='arch-wall-base')replaceArchWallBase(value);else if(id==='arch-wall-bearing')replaceArchWallBearing(value);else if(id==='arch-wall-x1')replaceArchWallStartX(value);else if(id==='arch-wall-y1')replaceArchWallStartY(value);else if(id==='arch-wall-x2')replaceArchWallEndX(value);else if(id==='arch-wall-y2')replaceArchWallEndY(value);else if(id==='arch-node-x')replaceArchNodeX(value);else if(id==='arch-node-y')replaceArchNodeY(value);else if(id==='arch-opening-station')replaceArchOpeningStation(value);else if(id==='arch-opening-width')replaceArchOpeningWidth(value);else if(id==='arch-opening-sill')replaceArchOpeningSill(value);else if(id==='arch-opening-head')replaceArchOpeningHead(value);else if(id==='arch-span-value')replaceArchSpanValue(value);else if(id==='arch-room-ceiling')replaceArchRoomCeiling(value);else if(id==='arch-room-target')replaceArchRoomTarget(value);else $(id).value=value;
   $('arch-wall-role').value='exterior';$('arch-wall-reference').value='center';$('arch-roof-pitch').value='8';$('arch-roof-source').value='selection';$('arch-roof-name').value='Hip roof';$('arch-roof-type').value='HIP';$('arch-gable-policy').value='EXPLICIT';architectureGableCandidates=null;architectureGableConfirmed='';$('arch-gable-edges').replaceChildren();resetArchitectureBearingDraft();resetArchitecturePitchDraft();$('arch-room-allow').checked=true;
 }
 function architecturePhysicalLength(value){return geometry.parseLength(value,state().settings);}
@@ -910,8 +4114,8 @@ function architectureChoice(id,items,placeholder='Choose an existing object'){
   const select=$(id),previous=select.value;select.replaceChildren();const empty=document.createElement('option');empty.value='';empty.textContent=placeholder;select.append(empty);
   for(const item of items){const option=document.createElement('option');option.value=item.id;option.textContent=item.label||item.name||item.id;select.append(option);}select.value=items.some(item=>item.id===previous)?previous:'';
 }
-function architectureTabTo(tab){architectureTab=['walls','rooms','roof','space','alternatives','report'].includes(tab)?tab:'walls';for(const button of document.querySelectorAll('[data-architecture-tab]'))button.setAttribute('aria-pressed',String(button.dataset.architectureTab===architectureTab));for(const pane of document.querySelectorAll('[data-architecture-pane]'))pane.hidden=pane.dataset.architecturePane!==architectureTab;if(architectureTab==='report')refreshArchitectureReport();if(architectureTab==='space')loadArchitectureSpace();if(architectureTab==='alternatives')loadArchitectureAlternatives();}
-function architectureReadWall(){return{thickness:architectureLength('arch-wall-thickness'),referenceFace:$('arch-wall-reference').value,baseElevation:architectureLength('arch-wall-base'),bearingElevation:architectureLength('arch-wall-bearing'),role:$('arch-wall-role').value};}
+function architectureTabTo(tab){architectureTab=['walls','rooms','roof','space','alternatives','report'].includes(tab)?tab:'walls';for(const button of document.querySelectorAll('[data-architecture-tab]'))button.setAttribute('aria-pressed',String(button.dataset.architectureTab===architectureTab));for(const pane of document.querySelectorAll('[data-architecture-pane]'))pane.hidden=pane.dataset.architecturePane!==architectureTab;if(architectureTab==='report')refreshArchitectureReport();if(architectureTab==='space')loadArchitectureSpace();if(architectureTab==='alternatives')loadArchitectureAlternatives();updateArchitectureWallFields();}
+function architectureReadWall(){requireArchitectureWallFields();return{thickness:architectureLength('arch-wall-thickness'),referenceFace:$('arch-wall-reference').value,baseElevation:architectureLength('arch-wall-base'),bearingElevation:architectureLength('arch-wall-bearing'),role:$('arch-wall-role').value};}
 function architectureReport(){return editor.getArchitectureReport?editor.getArchitectureReport():{status:'unavailable',message:'Architecture integration is not available in this build.'};}
 function refreshArchitectureReport(){try{$('architecture-report').textContent=JSON.stringify(architectureReport(),null,2);}catch(error){$('architecture-report').textContent=error.message;}}
 function refreshArchitectureSummary(){const source=state().architecture,count=source?.walls?.length||0,roofCount=source?.roofGroups?.length||0,review=state().architectureDerived?.roofs?.some(roof=>roof.status==='needs-review');$('architecture-summary').textContent=count||roofCount?`${count} walls · ${source?.rooms?.length||0} rooms · ${roofCount} roof groups\n${review?'Drainage review required':state().architectureDerived?.validation?.geometry||'Source model'} · surcharge 0`:'No architectural source';}
@@ -924,6 +4128,7 @@ function refreshArchitectureLists(){
   architectureChoice('arch-space-room',(source.rooms||[]).map(room=>({...room,label:room.label||room.id})));architectureChoice('arch-space-roof',source.roofGroups||[]);
   refreshArchitectureAlternativeChoices();
   updateArchitectureRoofPreview();updateArchitectureRoofDetail();refreshArchitectureSummary();if(architectureTab==='report')refreshArchitectureReport();if(architectureTab==='space')loadArchitectureSpace();
+  updateArchitectureWallActions();
 }
 function showArchitecture(tab='walls',owner=null){
   discardRoofGripDraft();
@@ -934,9 +4139,9 @@ function showArchitecture(tab='walls',owner=null){
   if(owner?.kind==='wall'){$('arch-wall-id').value=owner.id;loadArchitectureWall();}
   if(owner?.kind==='room'){$('arch-room-id').value=owner.id;loadArchitectureRoom();}
   if(owner?.kind==='roofGroup'){$('arch-roof-id').value=owner.id;loadArchitectureRoof();if(owner.componentId){$('arch-roof-component-id').value=owner.componentId;loadArchitectureRoof();}}
-  architectureTabTo(tab);$('architecture-error').textContent='';$('architecture-result').textContent='';if(firstOpen)$('architecture-dialog').showModal();
+  architectureTabTo(tab);$('architecture-error').textContent='';$('architecture-result').textContent='';if(firstOpen){$('architecture-dialog').showModal();if(desktop?.adoptDocument){replaceArchWallThickness(archWallThicknessValue());replaceArchWallBase(archWallBaseValue());replaceArchWallBearing(archWallBearingValue());replaceArchWallStartX(archWallStartXValue());replaceArchWallStartY(archWallStartYValue());replaceArchWallEndX(archWallEndXValue());replaceArchWallEndY(archWallEndYValue());reopenArchitectureNodeFields();reopenArchitectureOpeningStation();reopenArchitectureOpeningWidth();reopenArchitectureOpeningSill();reopenArchitectureOpeningHead();reopenArchitectureSpanValue();reopenArchitectureRoomLabel();reopenArchitectureRoomCeiling();reopenArchitectureRoomTarget();reopenArchitectureRoofMinX();}}updateArchitectureWallFields();
 }
-function closeArchitecture(){if(architectureAlternativeStudy.status==='running')invalidateArchitectureAlternatives('The dialog closed before the search was accepted.');$('architecture-dialog').close();finishDialogReload();input.focus();}
+function closeArchitecture(){retainArchRoofMinX();destroyArchRoofMinX();retainArchRoomTarget();destroyArchRoomTarget();retainArchRoomCeiling();destroyArchRoomCeiling();retainArchRoomLabel();destroyArchRoomLabel();retainArchSpanValue();destroyArchSpanValue();retainArchOpeningHead();destroyArchOpeningHead();retainArchOpeningSill();destroyArchOpeningSill();retainArchOpeningWidth();destroyArchOpeningWidth();retainArchOpeningStation();destroyArchOpeningStation();retainArchNodeY();destroyArchNodeY();retainArchNodeX();destroyArchNodeX();retainArchWallEndY();destroyArchWallEndY();retainArchWallEndX();destroyArchWallEndX();retainArchWallStartY();destroyArchWallStartY();retainArchWallStartX();destroyArchWallStartX();retainArchWallThickness();retainArchWallBase();retainArchWallBearing();destroyArchWallThickness();destroyArchWallBase();destroyArchWallBearing();if(architectureAlternativeStudy.status==='running')invalidateArchitectureAlternatives('The dialog closed before the search was accepted.');$('architecture-dialog').close();finishDialogReload();input.focus();}
 function structuralSourceCurrent(){return structuralBridge.editor===editor&&structuralBridge.snapshot===serializedDrawing();}
 function structuralRegions(){return structuralBridge.catalog?.regions||[];}
 function structuralGroupRegion(id=$('structural-roof-group').value){return structuralRegions().filter(region=>region.roofGroupId===id&&region.componentId===null).sort((a,b)=>b.faceIds.length-a.faceIds.length)[0]||null;}
@@ -944,7 +4149,8 @@ function structuralMode(){return $('structural-mode').value;}
 function structuralOwner(){return{roofGroupId:$('structural-roof-group').value,componentId:$('structural-component').value||null};}
 function structuralAssignmentOwnerCurrent(){const a=structuralBridge.assignmentOwner,b=structuralOwner();return Boolean(a&&a.roofGroupId===b.roofGroupId&&a.componentId===b.componentId);}
 function structuralChosenRegion(){const group=$('structural-roof-group').value,component=$('structural-component').value||null,face=structuralMode()==='assignments'?'':$('structural-face').value;if(face==='@loaded-selection')return structuralBridge.loadedSelection?.region||null;return structuralRegions().filter(region=>region.roofGroupId===group&&region.componentId===component&&(!face||region.faceIds.length===1&&region.faceIds[0]===face)).sort((a,b)=>b.faceIds.length-a.faceIds.length)[0]||null;}
-function structuralOptions(){return{...structuralOwner(),faceIds:structuralMode()==='assignments'?null:$('structural-face').value==='@loaded-selection'?structuralBridge.loadedSelection?.faceIds||null:$('structural-face').value?[$('structural-face').value]:null,memberTributaryAreaSF:Number($('structural-member-area').value),...($('structural-member-label').value.trim()?{memberLabel:$('structural-member-label').value.trim()}:{})};}
+function structuralSelectionOptions(){return{...structuralOwner(),faceIds:structuralMode()==='assignments'?null:$('structural-face').value==='@loaded-selection'?structuralBridge.loadedSelection?.faceIds||null:$('structural-face').value?[$('structural-face').value]:null,memberTributaryAreaSF:Number(structuralAreaReplacementValue())};}
+function structuralOptions(){const label=structuralLabelInput();if(!label||!structuralLabelReady()||!structuralAreaReady())throw Error('Member label is not ready.');return{...structuralSelectionOptions(),...(label.value.trim()?{memberLabel:label.value.trim()}:{})};}
 function structuralUsesBoundaries(){return structuralBridge.assignmentProtocol===3||structuralBridge.assignments.some(row=>row.areaMode==='drawn-boundary');}
 function structuralAssignmentOptions({inspection=false,forceBoundary=false}={}){
   if(!structuralAssignmentOwnerCurrent())throw Error('Start an empty schedule for this source region or select the region that owns the current schedule.');
@@ -974,26 +4180,29 @@ function structuralBoundaryInspectionForDraft(){
 }
 function structuralBoundaryState(){const draft=structuralBoundaryDraft,svg=$('structural-boundary-svg'),matrix=draft&&svg.getScreenCTM();return draft?structuredClone({open:$('structural-boundary-dialog').open,assignmentId:draft.assignmentId,faceId:draft.faceId,coordinateSystem:'world-xy-feet',vertices:draft.vertices,faceVertices:draft.faceVertices,viewBox:draft.viewBox,screenMatrix:matrix?{a:matrix.a,b:matrix.b,c:matrix.c,d:matrix.d,e:matrix.e,f:matrix.f}:null,sourceCurrent:structuralSourceCurrent()&&draft.snapshot===structuralBridge.snapshot,message:draft.message||'',inspection:draft.inspection}):{open:false,vertices:[]};}
 function showStructuralBoundary(row){
-  try{if(!structuralSourceCurrent()||!structuralAssignmentOwnerCurrent())throw Error('Reload the current source and select this schedule’s region.');const maximum=structuralBoundaryMaximum(row),faceVertices=maximum.verticesWorldXYFeet,values=faceVertices.flatMap(p=>[p.x,p.y]);if(!faceVertices.length||!values.every(Number.isFinite))throw Error('Current source face has no finite XY boundary.');const minX=Math.min(...faceVertices.map(p=>p.x)),maxX=Math.max(...faceVertices.map(p=>p.x)),minY=Math.min(...faceVertices.map(p=>p.y)),maxY=Math.max(...faceVertices.map(p=>p.y)),margin=Math.max(maxX-minX,maxY-minY,1)*.1;structuralBoundaryDraft={assignmentId:row.id,faceId:row.faceId,owner:structuralOwner(),snapshot:structuralBridge.snapshot,editor,faceVertices:structuredClone(faceVertices),vertices:row.boundaryStale?[]:structuredClone(row.boundaryVertices||[]),viewBox:{x:minX-margin,y:-maxY-margin,width:maxX-minX+2*margin,height:maxY-minY+2*margin},message:row.boundaryStale?'The face changed. Draw a new boundary; the previous polygon is not remapped.':'',focus:document.activeElement};$('structural-boundary-x').value='';$('structural-boundary-y').value='';$('structural-boundary-owner').textContent=`${row.memberLabel||row.id} · ${row.faceId}\nWorld XY coordinates in feet · exact selected-face maximum ${maximum.projectedAreaSFText} SF`;renderStructuralBoundary();$('structural-boundary-dialog').showModal();$('structural-boundary-svg').focus();}catch(error){structuralBridge.message=error.message;renderStructuralBridge();}
+  try{if(structuralBoundaryDraft||$('structural-boundary-dialog').open)throw Error('Finish or cancel the open boundary editor first.');if(!structuralSourceCurrent()||!structuralAssignmentOwnerCurrent()||structuralMode()!=='assignments'||!$('structural-bridge-dialog').open||structuralBridge.busy||documentActionBusy||documentActionLease||!row||!structuralBridge.assignments.includes(row)||structuralBridge.assignments.filter(item=>item.id===row.id).length!==1)throw Error('Reload the current source and select this schedule’s exact region and assignment.');const maximum=structuralBoundaryMaximum(row),faceVertices=maximum.verticesWorldXYFeet,values=faceVertices.flatMap(p=>[p.x,p.y]);if(!faceVertices.length||!values.every(Number.isFinite))throw Error('Current source face has no finite XY boundary.');const minX=Math.min(...faceVertices.map(p=>p.x)),maxX=Math.max(...faceVertices.map(p=>p.x)),minY=Math.min(...faceVertices.map(p=>p.y)),maxY=Math.max(...faceVertices.map(p=>p.y)),margin=Math.max(maxX-minX,maxY-minY,1)*.1;structuralBoundaryDraft={assignmentId:row.id,faceId:row.faceId,owner:structuralOwner(),snapshot:structuralBridge.snapshot,editor,faceVertices:structuredClone(faceVertices),vertices:row.boundaryStale?[]:structuredClone(row.boundaryVertices||[]),viewBox:{x:minX-margin,y:-maxY-margin,width:maxX-minX+2*margin,height:maxY-minY+2*margin},message:row.boundaryStale?'The face changed. Draw a new boundary; the previous polygon is not remapped.':'',focus:document.activeElement};$('structural-boundary-owner').textContent=`${row.memberLabel||row.id} · ${row.faceId}\nWorld XY coordinates in feet · exact selected-face maximum ${maximum.projectedAreaSFText} SF`;structuralBoundaryTransaction=captureStructuralBoundaryTransaction(row,structuralBoundaryDraft);$('structural-boundary-dialog').showModal();renderStructuralBoundary();replaceBoundaryX('');replaceBoundaryY('');$('structural-boundary-svg').focus();}catch(error){structuralBridge.message=error.message;renderStructuralBridge();}
 }
-function closeStructuralBoundary(){const focus=structuralBoundaryDraft?.focus;$('structural-boundary-dialog').close();structuralBoundaryDraft=null;if(focus?.isConnected)focus.focus({preventScroll:true});finishDialogReload();}
+function closeStructuralBoundary(){structuralBoundaryTransaction=null;const focus=structuralBoundaryDraft?.focus;destroyBoundaryXField();boundaryXSeed=null;destroyBoundaryYField();boundaryYSeed=null;$('structural-boundary-dialog').close();structuralBoundaryDraft=null;if(focus?.isConnected)focus.focus({preventScroll:true});finishDialogReload();}
 function structuralBoundaryAddPoint(point){const draft=structuralBoundaryDraft;if(!draft)return;if(draft.vertices.length>=64){draft.message='A boundary supports at most 64 vertices.';renderStructuralBoundary();return;}if(!point||![point.x,point.y].every(Number.isFinite)){draft.message='Enter finite world XY coordinates.';renderStructuralBoundary();return;}draft.vertices.push({x:point.x,y:point.y});draft.message='';renderStructuralBoundary();}
-function structuralBoundaryAddExact(){try{const x=$('structural-boundary-x').value.trim(),y=$('structural-boundary-y').value.trim();if(!x||!y)throw Error('Enter both world X and Y. Bare values are feet; length suffixes are supported.');const prefs={...state().settings,units:'ft'};structuralBoundaryAddPoint({x:geometry.parseLength(x,prefs),y:geometry.parseLength(y,prefs)});}catch(error){if(structuralBoundaryDraft){structuralBoundaryDraft.message=error.message;renderStructuralBoundary();}}}
+function structuralBoundaryAddExact(){try{if(desktop?.adoptDocument&&(!boundaryXEditable()||!boundaryYEditable()))throw Error('Both World X and Y must be ready for this boundary.');const x=boundaryXInput().value.trim(),y=boundaryYInput().value.trim();if(!x||!y)throw Error('Enter both world X and Y. Bare values are feet; length suffixes are supported.');const prefs={...state().settings,units:'ft'};structuralBoundaryAddPoint({x:geometry.parseLength(x,prefs),y:geometry.parseLength(y,prefs)});}catch(error){if(structuralBoundaryDraft){structuralBoundaryDraft.message=error.message;renderStructuralBoundary();}}}
 function commitStructuralBoundary(){
-  const draft=structuralBoundaryDraft;if(!draft)return;const row=structuralBridge.assignments.find(row=>row.id===draft.assignmentId);if(!structuralSourceCurrent()||draft.editor!==editor||draft.snapshot!==structuralBridge.snapshot||!row||row.faceId!==draft.faceId||!structuralAssignmentOwnerCurrent()){draft.message='The source or selected face changed. Cancel and reopen this boundary editor.';renderStructuralBoundary();return;}
-  const inspection=structuralBoundaryInspectionForDraft(),item=inspection?.assignments?.find(item=>item.id===draft.assignmentId);if(item?.geometryStatus!=='ok'){draft.message=item?.diagnostics?.map(item=>item.message).join('\n')||inspection?.diagnostics?.map(item=>item.message).join('\n')||'Draw a valid simple polygon with 3 to 64 vertices inside the selected face.';renderStructuralBoundary();return;}
-  row.areaMode='drawn-boundary';row.boundaryVertices=structuredClone(draft.vertices);row.boundaryFaceId=draft.faceId;row.boundaryStale=false;row.boundaryAreaSF=item.projectedTributaryAreaSF;invalidateStructuralDraft();closeStructuralBoundary();renderStructuralAssignments();renderStructuralBridge();
+  const transaction=structuralBoundaryTransaction,draft=structuralBoundaryDraft;if(!draft)return false;if(!structuralBoundaryCommitReady())return refuseStructuralBoundaryCommit();
+  const inspection=structuralBoundaryInspectionForDraft(),item=inspection?.assignments?.find(item=>item.id===transaction.id);
+  if(structuralBoundaryTransaction!==transaction||!structuralBoundaryCommitReady())return refuseStructuralBoundaryCommit();
+  if(item?.geometryStatus!=='ok'){draft.message=item?.diagnostics?.map(item=>item.message).join('\n')||inspection?.diagnostics?.map(item=>item.message).join('\n')||'Draw a valid simple polygon with 3 to 64 vertices inside the selected face.';renderStructuralBoundary();return false;}
+  const row=transaction.row;structuralBoundaryTransaction=null;row.areaMode='drawn-boundary';row.boundaryVertices=structuredClone(draft.vertices);row.boundaryFaceId=transaction.faceId;row.boundaryStale=false;row.boundaryAreaSF=item.projectedTributaryAreaSF;invalidateStructuralDraft();closeStructuralBoundary();renderStructuralAssignments();renderStructuralBridge();return true;
 }
+
 function renderStructuralBoundary(){
-  const draft=structuralBoundaryDraft;if(!draft)return;const svg=$('structural-boundary-svg'),ns='http://www.w3.org/2000/svg',make=(tag,attributes,title)=>{const node=document.createElementNS(ns,tag);for(const[k,v]of Object.entries(attributes))node.setAttribute(k,String(v));if(title){const text=document.createElementNS(ns,'title');text.textContent=title;node.append(text);}svg.append(node);return node;},points=vertices=>vertices.map(p=>`${p.x},${-p.y}`).join(' ');svg.replaceChildren();svg.setAttribute('viewBox',Object.values(draft.viewBox).join(' '));
+  const draft=structuralBoundaryDraft;if(!draft)return;updateBoundaryX();updateBoundaryY();const svg=$('structural-boundary-svg'),ns='http://www.w3.org/2000/svg',make=(tag,attributes,title)=>{const node=document.createElementNS(ns,tag);for(const[k,v]of Object.entries(attributes))node.setAttribute(k,String(v));if(title){const text=document.createElementNS(ns,'title');text.textContent=title;node.append(text);}svg.append(node);return node;},points=vertices=>vertices.map(p=>`${p.x},${-p.y}`).join(' ');svg.replaceChildren();svg.setAttribute('viewBox',Object.values(draft.viewBox).join(' '));
   for(const face of structuralChosenRegion()?.faces||[])make('polygon',{points:points(face.verticesWorldFt),fill:face.id===draft.faceId?'#346f5c':'#17313b',stroke:face.id===draft.faceId?'#8ecab0':'#3c5c69','stroke-width':1.5,'vector-effect':'non-scaling-stroke','data-source-face-id':face.id},`${face.id} · ${face.risePer12}:12 · projected ${String(face.projectedAreaSF)} SF`);
   for(const row of structuralBridge.assignments)if(row.id!==draft.assignmentId&&row.areaMode==='drawn-boundary'&&row.boundaryVertices?.length>=3)make('polygon',{points:points(row.boundaryVertices),fill:'#dcac6940',stroke:row.boundaryStale?'#ef9b7b':'#dfba83','stroke-width':2,'vector-effect':'non-scaling-stroke','data-boundary-assignment-id':row.id},`${row.memberLabel||row.id} · ${row.faceId}${row.boundaryStale?' · face changed':''}`);
   draft.inspection=structuralBoundaryInspectionForDraft();const item=draft.inspection?.assignments?.find(item=>item.id===draft.assignmentId),valid=item?.geometryStatus==='ok',span=Math.max(draft.viewBox.width,draft.viewBox.height);if(draft.vertices.length>=2)make(draft.vertices.length>=3?'polygon':'polyline',{points:points(draft.vertices),fill:draft.vertices.length>=3?'#85d4be33':'none',stroke:valid?'#b6f0d3':'#f2bd91','stroke-width':2.5,'vector-effect':'non-scaling-stroke'},'Current editor vertices; kept only by Close boundary');
   draft.vertices.forEach((p,index)=>{make('circle',{cx:p.x,cy:-p.y,r:span*.009,fill:index===0?'#f5df9b':'#b6e7d9','data-boundary-vertex-index':index},`Vertex ${index+1}: ${String(p.x)}, ${String(p.y)} ft${index===0?' · click to close':''}`);const text=make('text',{x:p.x+span*.012,y:-p.y-span*.012,fill:'#eff8ee','font-size':span*.028,'pointer-events':'none'});text.textContent=String(index+1);});
-  const overlaps=draft.inspection?.overlapPairs?.filter(pair=>pair.assignmentIds.includes(draft.assignmentId))||[],detail=item?.diagnostics?.map(item=>item.message)||[];$('structural-boundary-message').dataset.status=valid?'ok':'invalid';$('structural-boundary-message').textContent=draft.message||`${draft.vertices.length} vertices · ${valid?`polygon area ${String(item.projectedTributaryAreaSF)} SF`:'polygon is incomplete or invalid'}${overlaps.length?'\nPositive overlap with another drawn assignment. You can keep this draft for repair; export stays blocked.':''}${detail.length?'\n'+detail.join('\n'):''}`;structuralTable('structural-boundary-vertices',['Vertex','World X ft','World Y ft'],draft.vertices.map((p,i)=>[i+1,String(p.x),String(p.y)]));$('structural-boundary-undo').disabled=!draft.vertices.length;$('structural-boundary-clear').disabled=!draft.vertices.length;$('structural-boundary-commit').disabled=!structuralSourceCurrent();
+  const overlaps=draft.inspection?.overlapPairs?.filter(pair=>pair.assignmentIds.includes(draft.assignmentId))||[],detail=item?.diagnostics?.map(item=>item.message)||[];$('structural-boundary-message').dataset.status=valid?'ok':'invalid';$('structural-boundary-message').textContent=draft.message||`${draft.vertices.length} vertices · ${valid?`polygon area ${String(item.projectedTributaryAreaSF)} SF`:'polygon is incomplete or invalid'}${overlaps.length?'\nPositive overlap with another drawn assignment. You can keep this draft for repair; export stays blocked.':''}${detail.length?'\n'+detail.join('\n'):''}`;structuralTable('structural-boundary-vertices',['Vertex','World X ft','World Y ft'],draft.vertices.map((p,i)=>[i+1,String(p.x),String(p.y)]));$('structural-boundary-undo').disabled=!draft.vertices.length;$('structural-boundary-clear').disabled=!draft.vertices.length;updateStructuralBoundaryCommit();
 }
 function renderStructuralAssignments(){
-  const box=$('structural-assignment-list');box.replaceChildren();const region=structuralChosenRegion(),faces=structuralAssignmentOwnerCurrent()?region?.faces||[]:[];
+  const box=$('structural-assignment-list');updateAssignmentAreas();updateAssignmentLabels();updateDeadLoadLabels();updateDeadLoadPsfs();if(desktop?.adoptDocument){for(const node of [...box.children])if(!structuralBridge.assignments.some(row=>row.id===node.dataset.assignmentId))node.remove();}else box.replaceChildren();const region=structuralChosenRegion(),faces=structuralAssignmentOwnerCurrent()?region?.faces||[]:[];
   const field=(parent,label,value,dataset,{options=null,number=false,title=''}={})=>{const wrap=document.createElement('label');wrap.append(document.createTextNode(label));const input=document.createElement(options?'select':'input');Object.assign(input.dataset,dataset);if(options){for(const [id,text]of options){const option=document.createElement('option');option.value=id;option.textContent=text;input.append(option);}if(value&&!options.some(([id])=>id===value)){const option=document.createElement('option');option.value=value;option.textContent='Unmatched source value: '+value;input.append(option);}}else{input.type=number?'number':'text';if(number){input.step='any';input.min='0';}else input.maxLength=160;}input.value=value;input.title=title;input.required=true;wrap.append(input);parent.append(wrap);return input;};
   const button=(parent,label,action)=>{const node=document.createElement('button');node.type='button';node.dataset.assignmentAction=action;node.textContent=label;parent.append(node);return node;};
   for(const [index,row]of structuralBridge.assignments.entries()){
@@ -1006,7 +4215,7 @@ function renderStructuralAssignments(){
     const actions=document.createElement('div');actions.className='structural-area-actions';const maximum=button(actions,'Use exact maximum','exact-maximum');maximum.title='Explicitly fill this face’s exact projected maximum as an unlocated manual area. This does not draw a boundary or infer a load path.';maximum.hidden=drawn;button(actions,row.boundaryVertices?.length&&!row.boundaryStale?'Edit / redraw boundary':'Draw XY boundary','draw-boundary');button(actions,'Clear boundary','clear-boundary');card.append(actions);const boundaryNote=document.createElement('output');boundaryNote.className='structural-boundary-area';boundaryNote.dataset.assignmentBoundarySummary='';boundaryNote.textContent=drawn?row.boundaryStale?'Face changed: previous polygon is invalid until explicitly redrawn or cleared.':`${row.boundaryVertices?.length||0} boundary vertices · world XY feet${Number.isFinite(row.boundaryAreaSF)?' · '+String(row.boundaryAreaSF)+' SF':''}`:'Explicit area is unlocated; spatial overlap checks cannot establish its coverage.';card.append(boundaryNote);
     const note=document.createElement('p');note.className='structural-note';note.textContent='Declared dead-load items — enter your own values and area basis. No material weights are supplied.';card.append(note);
     for(const [i,item]of row.deadLoadItems.entries()){const line=document.createElement('div');line.className='structural-dead-load';line.dataset.deadLoadIndex=String(i);field(line,'Item label',item.label,{deadLoadField:'label'});field(line,'Dead load (PSF)',item.psf,{deadLoadField:'psf'},{number:true,title:'Your declared pounds per square foot. Zero is valid only when explicitly entered.'});field(line,'PSF area basis',item.basis,{deadLoadField:'basis'},{options:[['','Choose the declared basis'],['projected-horizontal','Horizontal projected area'],['sloping-surface','Sloping roof surface']],title:'Sloping-surface PSF is converted using this face’s actual slope; horizontal projected PSF is used directly.'});button(line,'Remove item','remove-dead-load');card.append(line);}
-    button(card,'Add dead-load item','add-dead-load');box.append(card);
+    button(card,'Add dead-load item','add-dead-load');const rendered=prepareAssignmentAreaCard(row,card);if(rendered.parentElement!==box){const previous=[...box.children].find(node=>node.dataset.assignmentId===row.id);if(previous)previous.replaceWith(rendered);else box.append(rendered);}
   }
   if(!structuralBridge.assignments.length){const note=document.createElement('p');note.className='structural-note';note.textContent='No assignment checks yet. Add a check and enter its face, projected area and dead-load items explicitly.';box.append(note);}
 }
@@ -1019,12 +4228,12 @@ function structuralAssignmentInput(event){
 function structuralAssignmentAction(event){
   const button=event.target.closest('[data-assignment-action]');if(!button||structuralBridge.busy||!structuralSourceCurrent())return;const row=structuralBridge.assignments.find(row=>row.id===button.closest('[data-assignment-id]')?.dataset.assignmentId);if(!row)return;
   if(button.dataset.assignmentAction==='draw-boundary'){showStructuralBoundary(row);return;}
-  if(button.dataset.assignmentAction==='exact-maximum'){try{const maximum=structuralBoundaryMaximum(row);row.areaMode='explicit-area';row.projectedTributaryAreaSF=maximum.projectedAreaSFText;}catch(error){structuralBridge.message=error.message;renderStructuralBridge();return;}}
+  if(button.dataset.assignmentAction==='exact-maximum'){try{const maximum=structuralBoundaryMaximum(row);retireAssignmentArea(row);row.areaMode='explicit-area';row.projectedTributaryAreaSF=maximum.projectedAreaSFText;}catch(error){structuralBridge.message=error.message;renderStructuralBridge();return;}}
   if(button.dataset.assignmentAction==='clear-boundary'){row.boundaryVertices=[];row.boundaryAreaSF=null;row.boundaryStale=false;row.boundaryFaceId=null;}
   const action=button.dataset.assignmentAction;if(action==='remove')structuralBridge.assignments=structuralBridge.assignments.filter(item=>item!==row);if(action==='add-dead-load'){if(row.deadLoadItems.length>=32){structuralBridge.message='Each check supports at most 32 declared dead-load items.';renderStructuralBridge();return;}row.deadLoadItems.push({label:'',psf:'',basis:''});}if(action==='remove-dead-load')row.deadLoadItems.splice(Number(button.closest('[data-dead-load-index]').dataset.deadLoadIndex),1);invalidateStructuralDraft();renderStructuralAssignments();renderStructuralBridge();
 }
 function structuralText(value,unit=''){return Number.isFinite(value)?`${format(value,6)}${unit?' '+unit:''}`:'—';}
-function structuralSelectionChanged({components=false,faces=false}={}){
+function structuralSelectionChanged({components=false,faces=false}={}){structuralSelectionRevision++;
   if(!structuralSourceCurrent()){markStructuralStale();return;}
   invalidateStructuralDraft();if(components||faces)structuralBridge.loadedSelection=null;
   if(components){const group=$('structural-roof-group').value,byId=new Map();for(const region of structuralRegions().filter(region=>region.roofGroupId===group&&region.componentId))if(!byId.has(region.componentId)||region.faceIds.length>byId.get(region.componentId).faceIds.length)byId.set(region.componentId,region);architectureChoice('structural-component',[...byId.values()].map(region=>({id:region.componentId,label:region.name})),'Entire roof group');}
@@ -1032,7 +4241,7 @@ function structuralSelectionChanged({components=false,faces=false}={}){
   if(components||faces)renderStructuralAssignments();renderStructuralBridge();
 }
 function structuralTable(id,headings,rows){const box=$(id);box.replaceChildren();if(!rows.length){const note=document.createElement('p');note.textContent='No source records in this category.';box.append(note);return;}const table=document.createElement('table'),head=document.createElement('thead'),header=document.createElement('tr');for(const heading of headings){const cell=document.createElement('th');cell.scope='col';cell.textContent=heading;header.append(cell);}head.append(header);const body=document.createElement('tbody');for(const values of rows){const row=document.createElement('tr');for(const value of values){const cell=document.createElement('td');cell.textContent=String(value);row.append(cell);}body.append(row);}table.append(head,body);box.append(table);}
-function renderStructuralBridge(){
+function renderStructuralBridge({preserveDraft=false}={}){
   const region=structuralChosenRegion(),current=structuralSourceCurrent(),available=Boolean(desktop?.exportStructuralRoofRequest&&desktop?.importStructuralRoofResult),busy=structuralBridge.busy,assigned=structuralMode()==='assignments',ownerCurrent=structuralAssignmentOwnerCurrent();
   $('structural-comparison').hidden=assigned;$('structural-assignments').hidden=!assigned;$('structural-face-label').hidden=assigned;
   $('structural-source').textContent=structuralBridge.catalog?`Model units: ${structuralBridge.catalog.source.modelUnits} · accepted source revision ${structuralBridge.catalog.source.architectureRevision}\nDocument SHA-256: ${structuralBridge.catalog.source.documentHash}`:'No accepted roof source is available.';
@@ -1044,11 +4253,12 @@ function renderStructuralBridge(){
   $('structural-message').textContent=structuralBridge.message||(!available?'JSON exchange requires the Windows desktop application.':structuralBridge.catalog?.diagnostics?.map(item=>item.message).join('\n')||(assigned?'Enter every projected tributary area, dead-load value and area basis explicitly. No member totals or capacities are inferred.':'Enter the member tributary area explicitly. Roof area is not used as a member area.'));$('structural-message').dataset.status=structuralBridge.status;
   for(const control of $('structural-bridge-dialog').querySelectorAll('input,select,button'))control.disabled=busy;
   for(const control of $('structural-comparison').querySelectorAll('input'))control.disabled=busy||assigned;
-  for(const control of $('structural-assignments').querySelectorAll('input,select,button'))control.disabled=busy||!current||!assigned||Boolean(structuralBridge.assignments.length&&!ownerCurrent);
-  for(const card of $('structural-assignment-list').querySelectorAll('[data-assignment-id]')){const row=structuralBridge.assignments.find(row=>row.id===card.dataset.assignmentId),drawn=row?.areaMode==='drawn-boundary',base=busy||!current||!assigned||!ownerCurrent,face=region?.faces.find(face=>face.id===row?.faceId);card.querySelector('[data-assignment-field="projectedTributaryAreaSF"]').disabled=base||drawn;card.querySelector('[data-assignment-action="exact-maximum"]').disabled=base||drawn||!face;card.querySelector('[data-assignment-action="draw-boundary"]').disabled=base||!face;card.querySelector('[data-assignment-action="clear-boundary"]').disabled=base||!row?.boundaryVertices?.length&&!row?.boundaryStale;}
+  updateStructuralLabelDisabled();updateStructuralAreaDisabled();updateAssignmentAreas();updateAssignmentLabels();updateDeadLoadLabels();updateDeadLoadPsfs();if(structuralBoundaryDraft){updateBoundaryX();updateBoundaryY();updateStructuralBoundaryCommit();}
+  for(const control of $('structural-assignments').querySelectorAll('input,select,button'))control.disabled=busy||!current||!assigned||Boolean(structuralBridge.assignments.length&&!ownerCurrent)||control.dataset.deadLoadLabelUnavailable!==undefined||control.dataset.deadLoadPsfUnavailable!==undefined;
+  for(const card of $('structural-assignment-list').querySelectorAll('[data-assignment-id]')){const row=structuralBridge.assignments.find(row=>row.id===card.dataset.assignmentId),drawn=row?.areaMode==='drawn-boundary',base=busy||!current||!assigned||!ownerCurrent,face=region?.faces.find(face=>face.id===row?.faceId);const area=assignmentAreaFields.get(row)?.field?.element||card.querySelector('[data-assignment-field="projectedTributaryAreaSF"]');if(area)area.disabled=base||drawn;card.querySelector('[data-assignment-action="exact-maximum"]').disabled=base||drawn||!face;card.querySelector('[data-assignment-action="draw-boundary"]').disabled=base||!face;card.querySelector('[data-assignment-action="clear-boundary"]').disabled=base||!row?.boundaryVertices?.length&&!row?.boundaryStale;}
   $('structural-face').disabled=busy||assigned;$('structural-assignment-add').disabled=busy||!current||!region||Boolean(structuralBridge.assignments.length&&!ownerCurrent);$('structural-assignment-clear').disabled=busy||!current||!region;$('structural-assignment-review').disabled=busy||!current||!region||!ownerCurrent||!structuralBridge.assignments.length;
-  const spatial=assigned?structuralInspectBoundaries():null,spatialDiagnostics=spatial?.diagnostics||[],pairs=spatial?.overlapPairs||[];$('structural-boundary-summary').dataset.status=spatial&&!spatial.canExport?'invalid':'ok';$('structural-boundary-summary').textContent=spatial?`${spatial.assignments?.filter(row=>row.areaDefinition?.kind==='drawn-boundary').length||0} drawn boundaries · ${spatial.manualAreaIds?.length||0} unlocated explicit areas\n${spatial.manualAreaIds?.length?'Spatial checks are incomplete for unlocated manual areas.\n':''}${pairs.length?'Positive drawn overlap blocks export. Drafts are retained for repair.\n':'Shared edges are allowed; no positive drawn overlap reported.\n'}${spatialDiagnostics.map(item=>(item.assignmentId?item.assignmentId+': ':'')+item.message).join('\n')}`:'Explicit areas have no location. Use Draw XY boundary for spatial containment and overlap checks.';structuralTable('structural-boundary-overlaps',['Assignment pair','Positive overlap SF'],pairs.map(pair=>[pair.assignmentIds.join(' / '),String(pair.projectedIntersectionAreaSF)]));
-  $('structural-export').disabled=busy||!available||!current||!region||Boolean(assigned&&(!ownerCurrent||!structuralBridge.assignments.length||structuralUsesBoundaries()&&!spatial?.canExport));$('structural-import').disabled=busy||!available||!current||!structuralBridge.exportRecord;$('structural-reload').disabled=busy;$('structural-request-open').disabled=busy||!current||!desktop?.loadStructuralRoofRequest;
+  const spatial=assigned?(preserveDraft?(current?structuralBridge.boundaryInspection:null):structuralInspectBoundaries()):null,spatialDiagnostics=spatial?.diagnostics||[],pairs=spatial?.overlapPairs||[];$('structural-boundary-summary').dataset.status=spatial&&!spatial.canExport?'invalid':'ok';$('structural-boundary-summary').textContent=spatial?`${spatial.assignments?.filter(row=>row.areaDefinition?.kind==='drawn-boundary').length||0} drawn boundaries · ${spatial.manualAreaIds?.length||0} unlocated explicit areas\n${spatial.manualAreaIds?.length?'Spatial checks are incomplete for unlocated manual areas.\n':''}${pairs.length?'Positive drawn overlap blocks export. Drafts are retained for repair.\n':'Shared edges are allowed; no positive drawn overlap reported.\n'}${spatialDiagnostics.map(item=>(item.assignmentId?item.assignmentId+': ':'')+item.message).join('\n')}`:'Explicit areas have no location. Use Draw XY boundary for spatial containment and overlap checks.';structuralTable('structural-boundary-overlaps',['Assignment pair','Positive overlap SF'],pairs.map(pair=>[pair.assignmentIds.join(' / '),String(pair.projectedIntersectionAreaSF)]));
+  $('structural-export').disabled=busy||!structuralLabelReady()||!structuralAreaReady()||!assignmentAreasReady()||!assignmentLabelsReady()||!deadLoadLabelsReady()||!deadLoadPsfsReady()||!(desktop?.adoptDocument?desktop.exportBoundStructuralRequest:desktop?.exportStructuralRoofRequest)||!current||!region||Boolean(assigned&&(!ownerCurrent||!structuralBridge.assignments.length||structuralUsesBoundaries()&&!spatial?.canExport));$('structural-import').disabled=busy||!structuralLabelReady()||!structuralAreaReady()||!assignmentAreasReady()||!assignmentLabelsReady()||!deadLoadLabelsReady()||!deadLoadPsfsReady()||!(desktop?.adoptDocument?desktop.importBoundStructuralResult:desktop?.importStructuralRoofResult)||!current||!structuralBridge.exportRecord;$('structural-reload').disabled=busy;$('structural-request-open').disabled=busy||!structuralLabelReady()||!structuralAreaReady()||!assignmentAreasReady()||!assignmentLabelsReady()||!deadLoadLabelsReady()||!deadLoadPsfsReady()||!current||!(desktop?.adoptDocument?desktop.loadBoundStructuralRequest:desktop?.loadStructuralRoofRequest);
   const preview=structuralBridge.assignmentPreview;$('structural-assignment-preview').hidden=!assigned||!preview;structuralTable('structural-assignment-preview-table',['Check','Face / pitch','Projected SF','Declared items / basis','Projected D PSF','D pounds'],(preview?.assignments||[]).map(row=>[row.memberLabel,row.faceId+' / '+preview.region.faces.find(face=>face.id===row.faceId)?.risePer12+':12',structuralText(row.projectedTributaryAreaSF),row.deadLoadItems.map(item=>`${item.label}: ${item.psf} PSF (${item.basis})`).join('; '),structuralText(row.deadLoad?.projectedPSF),structuralText(row.deadLoad?.pounds)]));
   const result=structuralBridge.result,v2=result?.version>=2;$('structural-result').hidden=!result;$('structural-result-title').textContent=v2?'Preliminary independent member-region results':'Preliminary external roof-live comparison';$('structural-result-note').textContent=v2?'Each check is independent. Dead-load pounds and roof-live pounds are separate; there is no combined D + L, grouped-member total, inferred load path or capacity check.':'';
   structuralTable('structural-result-table',v2?['Check','Member','Face','Pitch','Projected SF','F','R1','R2','L0 PSF','Lr PSF','D projected PSF','D pounds','Roof-live pounds']:['Face','Pitch','Member SF','F','R1','R2','L0 PSF','Lr PSF'],(result?.calculations||[]).map(row=>v2?[row.assignmentId,row.memberLabel,row.faceId,row.pitchRisePer12+':12',structuralText(row.projectedTributaryAreaSF),structuralText(row.F),structuralText(row.R1),structuralText(row.R2),structuralText(row.L0PSF),structuralText(row.LrPSF),structuralText(row.deadLoadProjectedPSF),structuralText(row.deadLoadPounds),structuralText(row.roofLivePounds)]:[row.faceId,row.pitchRisePer12+':12',structuralText(row.memberTributaryAreaSF),structuralText(row.F),structuralText(row.R1),structuralText(row.R2),structuralText(row.L0PSF),structuralText(row.LrPSF)]));
@@ -1058,38 +4268,45 @@ function renderStructuralBridge(){
 function markStructuralStale(){structuralBridge.status='stale';structuralBridge.message='The drawing changed. Reload accepted source before exporting or importing another result. A source reload clears assignment drafts from the previous drawing.';structuralBridge.result=null;structuralBridge.assignmentPreview=null;structuralBridge.boundaryInspection=null;renderStructuralBridge();if(structuralBoundaryDraft){structuralBoundaryDraft.message='The drawing changed. Cancel this boundary editor and reload the accepted source.';renderStructuralBoundary();}}
 function syncStructuralBridge(){if($('structural-bridge-dialog').open&&!structuralBridge.busy&&!structuralSourceCurrent()&&structuralBridge.status!=='stale')markStructuralStale();}
 function loadStructuralSource({preserveArea=false,owner=null}={}){
+  closeAssignmentAreas();closeAssignmentLabels();closeDeadLoadLabels();closeDeadLoadPsfs();const labelValue=preserveArea?structuralLabelReplacementValue():'',areaValue=preserveArea?structuralAreaReplacementValue():'';
   const previousGroup=$('structural-roof-group').value,previousComponent=$('structural-component').value,selected=currentRoofComponent(),selectedOwners=activeObjects().filter(object=>state().selectionIds.includes(object.id)).map(architectureOwner).filter(owner=>owner?.kind==='roofGroup'),unique=[...new Set(selectedOwners.map(owner=>owner.id))];
   const changed=structuralBridge.editor!==editor||structuralBridge.snapshot!==serializedDrawing(),discarded=changed&&structuralBridge.assignments.length;if(changed){if(structuralBridge.editor!==editor)$('structural-mode').value='comparison';structuralBridge.assignments=[];structuralBridge.assignmentOwner=null;structuralBridge.assignmentPreview=null;structuralBridge.assignmentProtocol=2;structuralBridge.boundaryInspection=null;structuralBridge.loadedSelection=null;structuralBridge.nextAssignmentId=1;}
   structuralBridge.editor=editor;structuralBridge.snapshot=serializedDrawing();structuralBridge.exportRecord=null;structuralBridge.result=null;structuralBridge.status='ready';structuralBridge.message='';
-  if(!preserveArea){$('structural-member-area').value='';$('structural-member-label').value='';}
+
   try{structuralBridge.catalog=listStructuralRoofRegions(structuralBridge.snapshot);}catch(error){structuralBridge.catalog=null;structuralBridge.status='error';structuralBridge.message=error.message;}
   const byId=new Map();for(const region of structuralRegions())if(!byId.has(region.roofGroupId)||region.faceIds.length>byId.get(region.roofGroupId).faceIds.length)byId.set(region.roofGroupId,region);architectureChoice('structural-roof-group',[...byId.values()].map(region=>({id:region.roofGroupId,label:region.name})),'Choose an accepted roof group');
   const group=preserveArea?previousGroup:owner?.id||selected?.roofGroupId||($('architecture-dialog').open?$('arch-roof-id').value:'')||(unique.length===1?unique[0]:'');$('structural-roof-group').value=group;structuralSelectionChanged({components:true});
   const component=preserveArea?previousComponent:owner?.componentId||selected?.componentId||($('architecture-dialog').open?$('arch-roof-component-id').value:'');if(component){$('structural-component').value=component;structuralSelectionChanged({faces:true});}
   if(!structuralBridge.catalog){structuralBridge.status='error';structuralBridge.message='A physical-unit drawing with accepted source-owned roof geometry is required.';}
   else if(discarded)structuralBridge.message='Accepted source reloaded. The previous drawing’s assignment draft was discarded; saved request JSON files remain separate.';
-  renderStructuralAssignments();
+  replaceStructuralLabel(labelValue);replaceStructuralArea(areaValue);renderStructuralAssignments();
   renderStructuralBridge();
 }
 function showStructuralBridge(owner=null){
+  if(desktop?.adoptDocument&&!documentBootstrapReady)return false;
   if(documentActionBusy||structuralBridge.busy||state().command||ordinaryGripStage||drag||orbitMode||panTool||viewportNavigationDraft){toast('Finish or cancel the current drawing operation before opening Structural bridge.');return{ok:false,message:'Structural bridge requires an idle drawing.'};}
   if(modalIds.some(id=>!['architecture-dialog','structural-bridge-dialog'].includes(id)&&$(id).open)){toast('Close the current editor before opening Structural bridge.');return{ok:false,message:'Another editor is open.'};}
-  closeCanvasMenu(false);hideToolHelp();structuralBridge.focus=document.activeElement;const selected=currentRoofComponent(),target=owner||(selected?{id:selected.roofGroupId,componentId:selected.componentId}:null);if(!structuralSourceCurrent()||!structuralBridge.catalog)loadStructuralSource({owner:target});else if(target&&(target.id!==$('structural-roof-group').value||(target.componentId||'')!==$('structural-component').value)){$('structural-roof-group').value=target.id;structuralSelectionChanged({components:true});$('structural-component').value=target.componentId||'';structuralSelectionChanged({faces:true});}else renderStructuralBridge();if(!$('structural-bridge-dialog').open)$('structural-bridge-dialog').showModal();$('structural-roof-group').focus();return{ok:true,message:'Read-only structural exchange opened.'};
+  closeCanvasMenu(false);hideToolHelp();structuralBridge.focus=document.activeElement;const selected=currentRoofComponent(),target=owner||(selected?{id:selected.roofGroupId,componentId:selected.componentId}:null);if(!structuralSourceCurrent()||!structuralBridge.catalog)loadStructuralSource({owner:target});else if(target&&(target.id!==$('structural-roof-group').value||(target.componentId||'')!==$('structural-component').value)){$('structural-roof-group').value=target.id;structuralSelectionChanged({components:true});$('structural-component').value=target.componentId||'';structuralSelectionChanged({faces:true});}else renderStructuralBridge();if(!$('structural-bridge-dialog').open)$('structural-bridge-dialog').showModal();if(desktop?.adoptDocument&&!isolatedStructuralLabelField&&!structuralLabelOpening)replaceStructuralLabel(structuralLabelReplacementValue());if(desktop?.adoptDocument&&!isolatedStructuralAreaField&&!structuralAreaOpening)replaceStructuralArea(structuralAreaReplacementValue());if(desktop?.adoptDocument){renderStructuralAssignments();renderStructuralBridge();}$('structural-roof-group').focus();return{ok:true,message:'Read-only structural exchange opened.'};
 }
-function closeStructuralBridge(){if(structuralBridge.busy)return;$('structural-bridge-dialog').close();const focus=structuralBridge.focus;if(focus?.isConnected)focus.focus({preventScroll:true});finishDialogReload();}
+function closeStructuralBridge(){if(structuralBridge.busy)return;if($('structural-boundary-dialog').open)closeStructuralBoundary();closeStructuralLabelField();closeStructuralAreaField();closeAssignmentAreas();closeAssignmentLabels();closeDeadLoadLabels();closeDeadLoadPsfs();$('structural-bridge-dialog').close();const focus=structuralBridge.focus;if(focus?.isConnected)focus.focus({preventScroll:true});finishDialogReload();}
 function appendStructuralBridgeLaunch(box,owner){const button=document.createElement('button');button.id='roof-structural-bridge';button.type='button';button.className='architecture-owner-button';button.dataset.structuralBridge='';button.textContent='Structural bridge · read-only exchange';button.addEventListener('click',()=>showStructuralBridge(owner));box.append(button);}
 function populateStructuralRequest(record){
+  if(!structuralLabelReady()||!structuralAreaReady())throw Error('Member comparison fields are not ready for request replacement.');
   const assigned=record.version>=2;$('structural-mode').value=assigned?'assignments':'comparison';$('structural-roof-group').value=record.selection.roofGroupId;structuralSelectionChanged({components:true});$('structural-component').value=record.selection.componentId||'';structuralSelectionChanged({faces:true});
   if(assigned){structuralBridge.assignmentOwner=structuralOwner();structuralBridge.assignmentProtocol=record.version;structuralBridge.assignments=record.assignments.map(row=>({id:row.id,memberLabel:row.memberLabel,faceId:row.faceId,projectedTributaryAreaSF:row.areaDefinition?.kind==='drawn-boundary'?'':String(row.projectedTributaryAreaSF),areaMode:row.areaDefinition?.kind||'explicit-area',boundaryVertices:structuredClone(row.areaDefinition?.vertices||[]),boundaryFaceId:row.areaDefinition?.kind==='drawn-boundary'?row.faceId:null,boundaryAreaSF:row.areaDefinition?.kind==='drawn-boundary'?row.projectedTributaryAreaSF:null,boundaryStale:false,deadLoadItems:row.deadLoadItems.map(item=>({label:item.label,psf:String(item.psf),basis:item.basis}))}));structuralBridge.assignmentPreview=record;structuralBridge.nextAssignmentId=1;}
-  else{$('structural-member-area').value=String(record.member.tributaryAreaSF);$('structural-member-label').value=record.member.label;const selected=record.selection.faceIds,exact=structuralRegions().some(region=>region.roofGroupId===record.selection.roofGroupId&&region.componentId===record.selection.componentId&&region.faceIds.length===selected.length&&selected.every(id=>region.faceIds.includes(id)));if(exact){if(selected.length===1)$('structural-face').value=selected[0];}else{const option=document.createElement('option');option.value='@loaded-selection';option.textContent=`Saved selection · ${selected.length} exact face${selected.length===1?'':'s'}`;$('structural-face').append(option);$('structural-face').value=option.value;structuralBridge.loadedSelection={faceIds:structuredClone(selected),region:structuredClone(record.region)};}}
-  structuralBridge.exportRecord=record;structuralBridge.result=null;structuralBridge.status='exported';renderStructuralAssignments();
+  else{const selected=record.selection.faceIds,exact=structuralRegions().some(region=>region.roofGroupId===record.selection.roofGroupId&&region.componentId===record.selection.componentId&&region.faceIds.length===selected.length&&selected.every(id=>region.faceIds.includes(id)));if(exact){if(selected.length===1)$('structural-face').value=selected[0];}else{const option=document.createElement('option');option.value='@loaded-selection';option.textContent=`Saved selection · ${selected.length} exact face${selected.length===1?'':'s'}`;$('structural-face').append(option);$('structural-face').value=option.value;structuralBridge.loadedSelection={faceIds:structuredClone(selected),region:structuredClone(record.region)};}}
+  structuralBridge.exportRecord=record;structuralBridge.result=null;structuralBridge.status='exported';renderStructuralAssignments();if(!assigned){replaceStructuralLabel(record.member.label);replaceStructuralArea(String(record.member.tributaryAreaSF));}
 }
 async function structuralExchange(kind){
+  if(kind==='import'&&desktop?.adoptDocument)return importBoundStructuralResult();
+  if(kind==='export'&&desktop?.adoptDocument)return exportBoundStructuralRequest();
+  if(kind==='load'&&desktop?.adoptDocument)return loadBoundStructuralRequest();
+  if(desktop?.adoptDocument&&!documentBootstrapReady)return false;
   if(structuralBridge.busy)return;if(!structuralSourceCurrent()){markStructuralStale();return;}
   if(documentActionBusy||state().command||ordinaryGripStage||drag||orbitMode||panTool||viewportNavigationDraft){structuralBridge.status='error';structuralBridge.message='Finish the current drawing operation before exchanging structural data.';renderStructuralBridge();return;}
   const snapshot=structuralBridge.snapshot,sessionEditor=editor,previousResult=structuralBridge.result;
   try{
-    let request;if(kind==='export'){const assigned=structuralMode()==='assignments',options=assigned?structuralAssignmentOptions():structuralOptions();if(!assigned&&!$('structural-member-area').value.trim())throw Error('Enter the member tributary area in square feet.');request={text:snapshot,options};if(assigned)(structuralUsesBoundaries()?createStructuralRoofBoundaryExport:createStructuralRoofAssignmentExport)(snapshot,options);else createStructuralRoofExport(snapshot,options);}
+    let request;if(kind==='export'){const assigned=structuralMode()==='assignments',options=assigned?structuralAssignmentOptions():structuralOptions();if(!assigned&&!structuralAreaReplacementValue().trim())throw Error('Enter the member tributary area in square feet.');request={text:snapshot,options};if(assigned)(structuralUsesBoundaries()?createStructuralRoofBoundaryExport:createStructuralRoofAssignmentExport)(snapshot,options);else createStructuralRoofExport(snapshot,options);}
     else if(kind==='load'){if(!desktop?.loadStructuralRoofRequest)throw Error('Request JSON loading requires the updated Windows desktop host.');request={text:snapshot};}
     else{if(!structuralBridge.exportRecord)throw Error('Export or open this source-bound request before importing its external result.');validateStructuralRequest(snapshot,structuralBridge.exportRecord);request={text:snapshot,exportRecord:structuredClone(structuralBridge.exportRecord)};structuralBridge.result=null;}
     structuralBridge.busy=true;structuralBridge.status='busy';structuralBridge.message=kind==='export'?'Choose a separate JSON file for the roof request.':kind==='load'?'Choose an existing request JSON from this exact current drawing.':'Choose the external calculation result JSON.';renderStructuralBridge();
@@ -1103,10 +4320,12 @@ async function structuralExchange(kind){
   }catch(error){structuralBridge.result=null;structuralBridge.status=structuralSourceCurrent()?'error':'stale';structuralBridge.message=error.message;}
   finally{structuralBridge.busy=false;renderStructuralBridge();}
 }
-function structuralBridgeState(){const current=structuralSourceCurrent(),options=structuralOptions();return structuredClone({open:$('structural-bridge-dialog').open,status:!structuralBridge.editor?'idle':current?structuralBridge.status:'stale',busy:structuralBridge.busy,sourceCurrent:current,source:structuralBridge.catalog?.source||null,mode:structuralMode(),assignmentOwner:structuralBridge.assignmentOwner,boundaryProtocol:structuralUsesBoundaries()?3:2,boundaryInspection:current?structuralInspectBoundaries():null,boundaryEditor:structuralBoundaryState(),assignmentSourceCurrent:current&&structuralAssignmentOwnerCurrent(),assignments:structuralBridge.assignments,assignmentPreview:current?structuralBridge.assignmentPreview:null,reviewRecord:current?structuralBridge.assignmentPreview:null,selection:{roofGroupId:options.roofGroupId,componentId:options.componentId,faceIds:options.faceIds},memberTributaryAreaSF:structuralMode()==='comparison'&&$('structural-member-area').value.trim()&&Number.isFinite(options.memberTributaryAreaSF)?options.memberTributaryAreaSF:null,region:structuralChosenRegion(),exportRecord:current?structuralBridge.exportRecord:null,result:current?structuralBridge.result:null,message:structuralBridge.message});}
-function applyArchitecture(operation){
+function structuralBridgeState(){const current=structuralSourceCurrent(),options=structuralSelectionOptions();return structuredClone({open:$('structural-bridge-dialog').open,status:!structuralBridge.editor?'idle':current?structuralBridge.status:'stale',busy:structuralBridge.busy,sourceCurrent:current,source:structuralBridge.catalog?.source||null,mode:structuralMode(),assignmentOwner:structuralBridge.assignmentOwner,boundaryProtocol:structuralUsesBoundaries()?3:2,boundaryInspection:current?structuralInspectBoundaries():null,boundaryEditor:structuralBoundaryState(),assignmentSourceCurrent:current&&structuralAssignmentOwnerCurrent(),assignments:structuralBridge.assignments,assignmentPreview:current?structuralBridge.assignmentPreview:null,reviewRecord:current?structuralBridge.assignmentPreview:null,selection:{roofGroupId:options.roofGroupId,componentId:options.componentId,faceIds:options.faceIds},memberTributaryAreaSF:structuralMode()==='comparison'&&structuralAreaReplacementValue().trim()&&Number.isFinite(options.memberTributaryAreaSF)?options.memberTributaryAreaSF:null,region:structuralChosenRegion(),exportRecord:current?structuralBridge.exportRecord:null,result:current?structuralBridge.result:null,message:structuralBridge.message});}
+function applyArchitecture(operation,{roofMinXIntent=null}={}){
+  const roomIntent=operation.type==='setRoom'&&Object.hasOwn(operation.values||{},'label')&&Object.hasOwn(operation.values||{},'targetCeilingElevation');
+  const thicknessOwner=archWallThicknessSession,renewThickness=desktop?.adoptDocument&&archWallThicknessTargetMatches(thicknessOwner),thicknessValue=archWallThicknessValue(),baseOwner=archWallBaseSession,renewBase=desktop?.adoptDocument&&archWallBaseTargetMatches(baseOwner),baseValue=archWallBaseValue(),bearingOwner=archWallBearingSession,renewBearing=desktop?.adoptDocument&&archWallBearingTargetMatches(bearingOwner),bearingValue=archWallBearingValue(),renewStartX=desktop?.adoptDocument&&archWallStartXReady(),startXValue=archWallStartXValue(),renewStartY=desktop?.adoptDocument&&archWallStartYReady(),startYValue=archWallStartYValue(),renewEndX=desktop?.adoptDocument&&archWallEndXReady(),endXValue=archWallEndXValue(),renewEndY=desktop?.adoptDocument&&archWallEndYReady(),endYValue=archWallEndYValue(),nodeXOwner=archNodeXSession,renewNodeX=desktop?.adoptDocument&&archNodeXReady(),nodeXValue=archNodeXValue(),nodeYOwner=archNodeYSession,renewNodeY=desktop?.adoptDocument&&archNodeYReady(),nodeYValue=archNodeYValue(),stationOwner=archOpeningStationSession,renewStation=desktop?.adoptDocument&&archOpeningStationReady(),stationValue=archOpeningStationValue(),widthOwner=archOpeningWidthSession,renewWidth=desktop?.adoptDocument&&archOpeningWidthReady(),widthValue=archOpeningWidthValue(),sillOwner=archOpeningSillSession,renewSill=desktop?.adoptDocument&&archOpeningSillReady(),sillValue=archOpeningSillValue(),headOwner=archOpeningHeadSession,renewHead=desktop?.adoptDocument&&archOpeningHeadReady(),headValue=archOpeningHeadValue(),spanOwner=archSpanValueSession,renewSpan=desktop?.adoptDocument&&operation.type==='driveSpan'&&archSpanValueReady(),spanValue=archSpanValueValue(),roomLabelOwner=archRoomLabelSession,renewRoomLabel=desktop?.adoptDocument&&operation.type==='setRoom'&&Object.hasOwn(operation.values||{},'label')&&archRoomLabelReady(),roomCeilingOwner=archRoomCeilingSession,renewRoomCeiling=desktop?.adoptDocument&&operation.type==='setRoom'&&Object.hasOwn(operation.values||{},'ceilingElevation')&&archRoomCeilingReady(),roomTargetOwner=archRoomTargetSession,renewRoomTarget=desktop?.adoptDocument&&roomIntent&&archRoomTargetReady();
   $('architecture-error').textContent='';$('architecture-result').textContent='';
-  try{if(!editor.applyArchitecture)throw Error('Architecture integration is unavailable in this build.');if(state().command)throw Error('Finish or cancel the active drafting command first.');const result=editor.applyArchitecture(operation);resultLog(result);if(result?.ok===false)throw Error(result.message||'Architectural edit rejected.');refreshArchitectureLists();if(operation.type==='addWalls'){$('arch-wall-id').value=architectureSource().walls?.at(-1)?.id||'';loadArchitectureWall();}if(['setRoof','setRoofComponentFootprint'].includes(operation.type))loadArchitectureRoof();if(operation.type==='addRoof'){$('arch-roof-id').value=architectureSource().roofGroups?.at(-1)?.id||'';loadArchitectureRoof();}if(operation.type==='recognizeRooms'){$('arch-room-id').value=architectureSource().rooms?.[0]?.id||'';loadArchitectureRoom();}if(operation.type==='setRoom')loadArchitectureRoom();if(architectureTab==='space')loadArchitectureSpace();$('architecture-result').textContent=result?.message||'Architectural source updated.';return result;}catch(error){$('architecture-error').textContent=error.message||'Architectural edit failed.';return{ok:false,message:error.message};}
+  try{if(roofMinXIntent){requireArchRoofMinX();if(roofMinXIntent!==archRoofMinXSession||operation.roofGroupId!==roofMinXIntent.id||operation.type==='setRoofComponentFootprint'&&operation.componentId!==roofMinXIntent.componentId)throw Error('Reload the selected component before applying.');}if(desktop?.adoptDocument&&roomIntent){requireArchRoomTarget();if(operation.roomId!==archRoomTargetSession.id)throw Error('Reload the selected room before applying its target ceiling.');}if(desktop?.adoptDocument&&operation.type==='setRoom'&&Object.hasOwn(operation.values||{},'ceilingElevation')){requireArchRoomCeiling();if(operation.roomId!==archRoomCeilingSession.id)throw Error('Reload the selected flat room before applying its current ceiling.');}if(desktop?.adoptDocument&&operation.type==='setRoom'&&Object.hasOwn(operation.values||{},'label')){requireArchRoomLabel();if(operation.roomId!==archRoomLabelSession.id)throw Error('Reload the selected room before applying its label.');}if(desktop?.adoptDocument&&operation.type==='driveSpan'){requireArchSpanValue();if(operation.startNodeId!==archSpanValueSession.startId||operation.endNodeId!==archSpanValueSession.endId||operation.axis!==archSpanValueSession.axis)throw Error('Reload the selected span endpoints and axis before applying.');}if(desktop?.adoptDocument&&operation.type==='addOpening'){requireArchOpeningStation();requireArchOpeningWidth();requireArchOpeningSill();requireArchOpeningHead();if(operation.wallId!==archOpeningStationSession.id||operation.wallId!==archOpeningWidthSession.id||operation.wallId!==archOpeningSillSession.id||operation.wallId!==archOpeningHeadSession.id)throw Error('Reload the selected host wall before adding an opening.');}if(desktop?.adoptDocument&&operation.type==='moveNode'){requireArchNodeX();requireArchNodeY();if(operation.nodeId!==archNodeXSession.id||operation.nodeId!==archNodeYSession.id)throw Error('Reload the selected junction before moving it.');}if(desktop?.adoptDocument&&['addWalls','setWall'].includes(operation.type)){requireArchitectureWallFields();if(operation.type==='setWall'&&(operation.wallId!==archWallThicknessSession.id||operation.wallId!==archWallBaseSession.id||operation.wallId!==archWallBearingSession.id))throw Error('Reload the selected wall before applying thickness.');}if(!editor.applyArchitecture)throw Error('Architecture integration is unavailable in this build.');if(state().command)throw Error('Finish or cancel the active drafting command first.');const result=editor.applyArchitecture(operation);resultLog(result);if(result?.ok===false)throw Error(result.message||'Architectural edit rejected.');refreshArchitectureLists();if(operation.type==='addWalls'){$('arch-wall-id').value=architectureSource().walls?.at(-1)?.id||'';loadArchitectureWall({replaceNodeX:false,replaceNodeY:false,replaceOpeningStation:false,replaceOpeningWidth:false,replaceOpeningSill:false,replaceOpeningHead:false});}if(renewThickness&&operation.type!=='addWalls'&&$('architecture-dialog').open&&$('arch-wall-id').value===thicknessOwner.id)replaceArchWallThickness(thicknessValue);if(renewBase&&operation.type!=='addWalls'&&$('architecture-dialog').open&&$('arch-wall-id').value===baseOwner.id)replaceArchWallBase(baseValue);if(renewBearing&&operation.type!=='addWalls'&&$('architecture-dialog').open&&$('arch-wall-id').value===bearingOwner.id)replaceArchWallBearing(bearingValue);if(renewStartX&&$('architecture-dialog').open)replaceArchWallStartX(startXValue);if(renewStartY&&$('architecture-dialog').open)replaceArchWallStartY(startYValue);if(renewEndX&&$('architecture-dialog').open)replaceArchWallEndX(endXValue);if(renewEndY&&$('architecture-dialog').open)replaceArchWallEndY(endYValue);if(renewNodeX&&$('architecture-dialog').open&&$('arch-node-id').value===nodeXOwner.id)replaceArchNodeX(nodeXValue);if(renewNodeY&&$('architecture-dialog').open&&$('arch-node-id').value===nodeYOwner.id)replaceArchNodeY(nodeYValue);if(renewStation&&$('architecture-dialog').open&&$('arch-wall-id').value===stationOwner.id)replaceArchOpeningStation(stationValue);if(renewWidth&&$('architecture-dialog').open&&$('arch-wall-id').value===widthOwner.id)replaceArchOpeningWidth(widthValue);if(renewSill&&$('architecture-dialog').open&&$('arch-wall-id').value===sillOwner.id)replaceArchOpeningSill(sillValue);if(renewHead&&$('architecture-dialog').open&&$('arch-wall-id').value===headOwner.id)replaceArchOpeningHead(headValue);if(renewSpan&&$('architecture-dialog').open&&$('arch-span-start').value===spanOwner.startId&&$('arch-span-end').value===spanOwner.endId&&$('arch-span-axis').value===spanOwner.axis)replaceArchSpanValue(spanValue);updateArchitectureWallActions();if(['setRoof','setRoofComponentFootprint'].includes(operation.type))loadArchitectureRoof({replaceMinX:!!roofMinXIntent&&$('architecture-dialog').open&&$('arch-roof-id').value===roofMinXIntent.id&&$('arch-roof-component-id').value===roofMinXIntent.componentId});if(operation.type==='addRoof'){$('arch-roof-id').value=architectureSource().roofGroups?.at(-1)?.id||'';loadArchitectureRoof();}if(operation.type==='recognizeRooms'){$('arch-room-id').value=architectureSource().rooms?.[0]?.id||'';retainArchRoomLabel();destroyArchRoomLabel();retainArchRoomCeiling();destroyArchRoomCeiling();retainArchRoomTarget();destroyArchRoomTarget();loadArchitectureRoom({replaceLabel:false,replaceCeiling:false,replaceTarget:false});}if(operation.type==='setRoom')loadArchitectureRoom({replaceLabel:!!renewRoomLabel&&$('architecture-dialog').open&&$('arch-room-id').value===roomLabelOwner.id,replaceCeiling:!!renewRoomCeiling&&$('architecture-dialog').open&&$('arch-room-id').value===roomCeilingOwner.id,replaceTarget:!!renewRoomTarget&&$('architecture-dialog').open&&$('arch-room-id').value===roomTargetOwner.id});if(architectureTab==='space')loadArchitectureSpace();$('architecture-result').textContent=result?.message||'Architectural source updated.';return result;}catch(error){$('architecture-error').textContent=error.message||'Architectural edit failed.';return{ok:false,message:error.message};}
 }
 function architectureAction(action){$('architecture-error').textContent='';try{return action();}catch(error){$('architecture-error').textContent=error.message||'Check the architectural input.';return{ok:false,message:error.message};}}
 function architectureSelectedPath({closed=false}={}){
@@ -1119,12 +4338,12 @@ function architectureSelectedPath({closed=false}={}){
     if(Math.abs(point.z||0)>1e-8)throw Error('Architectural source paths must lie in the horizontal building plane.');return{x:point.x,y:point.y};});
   return{points:localPoints,closed:isClosed};
 }
-function loadArchitectureWall(){const wall=architectureSource().walls?.find(item=>item.id===$('arch-wall-id').value);$('arch-wall-apply').disabled=!wall;$('arch-opening-add').disabled=!wall;if(!wall)return;for(const[key,id]of[['thickness','arch-wall-thickness'],['baseElevation','arch-wall-base'],['bearingElevation','arch-wall-bearing']])architectureSetLength(id,wall[key]);$('arch-wall-reference').value=wall.referenceFace;$('arch-wall-role').value=wall.role;const node=architectureSource().wallNodes?.find(item=>item.id===wall.startNodeId);if(node){$('arch-node-id').value=node.id;loadArchitectureNode();}}
-function loadArchitectureNode(){const node=architectureSource().wallNodes?.find(item=>item.id===$('arch-node-id').value);$('arch-node-apply').disabled=!node;if(node){architectureSetLength('arch-node-x',node.x);architectureSetLength('arch-node-y',node.y);}}
-function loadArchitectureRoom(){
-  const room=architectureSource().rooms?.find(item=>item.id===$('arch-room-id').value);$('arch-room-apply').disabled=!room;$('arch-room-ceiling').disabled=room?.ceilingType==='tray';
+function loadArchitectureWall({replaceNodeX=true,replaceNodeY=true,replaceOpeningStation=true,replaceOpeningWidth=true,replaceOpeningSill=true,replaceOpeningHead=true}={}){if(desktop?.adoptDocument){if(replaceOpeningHead)replaceArchOpeningHead(archOpeningHeadValue());else updateArchOpeningHead();if(replaceOpeningSill)replaceArchOpeningSill(archOpeningSillValue());else updateArchOpeningSill();if(replaceOpeningWidth)replaceArchOpeningWidth(archOpeningWidthValue());else updateArchOpeningWidth();if(replaceOpeningStation)replaceArchOpeningStation(archOpeningStationValue());else updateArchOpeningStation();}const wall=architectureSource().walls?.find(item=>item.id===$('arch-wall-id').value);$('arch-wall-apply').disabled=!wall;$('arch-opening-add').disabled=!wall;updateArchitectureWallActions();if(!wall){replaceArchWallThickness(archWallThicknessValue());replaceArchWallBase(archWallBaseValue());replaceArchWallBearing(archWallBearingValue());return;}for(const[key,id]of[['thickness','arch-wall-thickness'],['baseElevation','arch-wall-base'],['bearingElevation','arch-wall-bearing']])architectureSetLength(id,wall[key]);$('arch-wall-reference').value=wall.referenceFace;$('arch-wall-role').value=wall.role;const node=architectureSource().wallNodes?.find(item=>item.id===wall.startNodeId);if(node){$('arch-node-id').value=node.id;loadArchitectureNode({replaceX:replaceNodeX,replaceY:replaceNodeY});}}
+function loadArchitectureNode({replaceX=true,replaceY=true}={}){const id=$('arch-node-id').value,nodes=(architectureSource().wallNodes||[]).filter(item=>item.id===id),node=id&&nodes.length===1?nodes[0]:null;$('arch-node-apply').disabled=!node;if(desktop?.adoptDocument){retainArchNodeX();retainArchNodeY();destroyArchNodeX();destroyArchNodeY();if(replaceX&&node)architectureSetLength('arch-node-x',node.x);if(replaceY&&node)architectureSetLength('arch-node-y',node.y);}else if(node){architectureSetLength('arch-node-x',node.x);architectureSetLength('arch-node-y',node.y);}updateArchitectureWallActions();}
+function loadArchitectureRoom({replaceLabel=true,replaceCeiling=true,replaceTarget=true}={}){
+  const rooms=(architectureSource().rooms||[]).filter(item=>item.id===$('arch-room-id').value),room=rooms.length===1?rooms[0]:null;const ordinaryCeiling=$('arch-room-ceiling');if(ordinaryCeiling)ordinaryCeiling.disabled=!!desktop?.adoptDocument||room?.ceilingType==='tray';if(desktop?.adoptDocument){if(replaceCeiling&&room?.ceilingType==='flat')architectureSetLength('arch-room-ceiling',room.ceilingElevation);else updateArchRoomCeiling();if(room?.ceilingType==='tray'){$('arch-room-ceiling-status').textContent='Accepted tray ceiling is controlled in Space study. Any current ceiling draft is retained.';$('arch-room-ceiling-retry').hidden=true;}}if((replaceTarget||!desktop?.adoptDocument)&&room)architectureSetLength('arch-room-target',room.targetCeilingElevation??room.ceilingElevation);else updateArchRoomTarget();if((replaceLabel||!desktop?.adoptDocument)&&room)replaceArchRoomLabel(room.label||room.id);else updateArchRoomLabel();updateArchitectureWallActions();
   if(!room){$('arch-room-detail').textContent='Recognize rooms, then select one to inspect its ceiling intent.';return;}
-  $('arch-room-label').value=room.label||room.id;architectureSetLength('arch-room-ceiling',room.ceilingElevation);architectureSetLength('arch-room-target',room.targetCeilingElevation??room.ceilingElevation);$('arch-room-allow').checked=room.allowCeilingChange!==false;
+  if(!desktop?.adoptDocument)architectureSetLength('arch-room-ceiling',room.ceilingElevation);$('arch-room-allow').checked=room.allowCeilingChange!==false;
   const derived=state().architectureDerived?.rooms?.find(item=>item.id===room.id),profile=room.trayCeiling;
   $('arch-room-detail').textContent=`${room.label||room.id}\nFloor datum: ${geometry.formatLength(room.floorElevation??derived?.floorElevation??0,state().settings)}\nAccepted ceiling: ${room.ceilingType==='tray'?'tray':'flat'}\n${room.ceilingType==='tray'?`Lower band: ${architectureSpaceLength(profile?.baseElevation??room.ceilingElevation)} · raised plateau: ${architectureSpaceLength(profile?.raisedElevation)}\nThe scalar ceiling field is locked. Edit or explicitly replace the tray in Space study.`:`Ceiling: ${architectureSpaceLength(room.ceilingElevation)}`}${derived?.area!==undefined?`\nInterior area: ${geometry.formatArea(derived.area,state().settings)}`:''}\n${architectureRoomClearanceText(room.id)}`;
 }
@@ -1295,14 +4514,15 @@ function architectureFootprintChanged(){const{component}=architectureRoofSelecti
 function architectureFootprintStamp(){try{const{group,component}=architectureRoofSelection();return JSON.stringify({revision:architectureSource().revision,roofGroupId:group?.id,componentId:component?.id,units:state().settings.units,bounds:architectureReadFootprintBounds()});}catch{return '';}}
 function architectureFootprintSide(bounds,side){const{minX,maxX,minY,maxY}=bounds,pair=side==='south'?[[minX,minY],[maxX,minY]]:side==='east'?[[maxX,minY],[maxX,maxY]]:side==='north'?[[maxX,maxY],[minX,maxY]]:[[minX,maxY],[minX,minY]];return pair.map(point=>`(${point.map(value=>architectureSpaceLength(value)).join(', ')})`).join(' → ');}
 function updateArchitectureFootprintDetail(){
-  const{group,component,composed}=architectureRoofSelection();$('arch-roof-footprint-controls').hidden=!composed||!component;if(!component)return;
+  const{group,component,composed}=architectureRoofSelection();$('arch-roof-footprint-controls').hidden=!composed||!component;updateArchRoofMinX();if(!component)return;
   try{const bounds=architectureReadFootprintBounds(),result=reviseRoofComponentBounds(architectureSource(),group.id,component.id,bounds),changed=architectureFootprintChanged(),confirmed=architectureFootprintConfirmed===architectureFootprintStamp(),accepted=architectureComponentBounds(component),lines=[changed?(confirmed?'Confirmed footprint draft · Apply to accept':'Footprint draft · inspect and confirm before Apply'):'Accepted rectangular source footprint',`Building-local width ${architectureSpaceLength(bounds.maxX-bounds.minX)} · depth ${architectureSpaceLength(bounds.maxY-bounds.minY)}`];
     if(changed){lines.push('Existing edge controls below use accepted source coordinates. Apply remaps their pitch, bearing and gable assignments by the exact side identities shown here.');for(const item of result.mapping)lines.push(`${item.side}: ${architectureFootprintSide(accepted,item.side)} becomes ${architectureFootprintSide(bounds,item.side)}`);}
-    lines.push('The parent union is regenerated from its component rectangles. Ordinary footing references and drafting paths remain independent. A confirmed draft is not approval of an inferred house join.');$('arch-roof-footprint-detail').textContent=lines.join('\n');$('arch-roof-footprint-confirm').disabled=!changed;
+    lines.push('The parent union is regenerated from its component rectangles. Ordinary footing references and drafting paths remain independent. A confirmed draft is not approval of an inferred house join.');$('arch-roof-footprint-detail').textContent=lines.join('\n');$('arch-roof-footprint-confirm').disabled=!changed||!!desktop?.adoptDocument&&!archRoofMinXEditable();
   }catch(error){$('arch-roof-footprint-detail').textContent=`Footprint draft cannot be accepted\n${error.message}`;$('arch-roof-footprint-confirm').disabled=true;}
 }
 function architectureFootprintDirty(){architectureFootprintConfirmed='';architectureBearingConfirmed='';architectureGableDirty();updateArchitectureFootprintDetail();}
 function confirmArchitectureFootprint(){
+  requireArchRoofMinX();
   const{group,component}=architectureRoofSelection();if(!component)throw Error('Choose a source component.');const draft=architectureDraftRoofGroup(),preview=previewRoofGroup(architectureSource(),draft,state().settings),review=draft.reviewDrainage===true&&preview.status==='needs-review'&&preview.validation?.geometry==='valid';if(preview.status!=='ok'&&!review)throw Error((preview.diagnostics||[]).map(item=>item.message||String(item)).join('\n')||'The proposed footprint has no valid joined geometry.');architectureFootprintConfirmed=architectureFootprintStamp();if(!architectureFootprintConfirmed)throw Error('Enter valid footprint lengths.');updateArchitectureFootprintDetail();updateArchitectureRoofPreview();
 }
 function architectureRoofBoundary(){
@@ -1524,7 +4744,7 @@ function updateArchitectureRoofDetail(){
   else lines.push(`${architectureSource().roofGroups?.length||0} accepted roof group(s).`,'Select a roof group to inspect its status.');
   if(diagnostics.length)lines.push('',...diagnostics.map(item=>item.message||String(item)));$('arch-roof-detail').textContent=lines.join('\n');updateArchitectureGableDetail();updateArchitectureBearingDetail();updateArchitecturePitchDetail();updateArchitectureFootprintDetail();updateArchitectureDrainageControls(roof);
 }
-function loadArchitectureRoof(){
+function loadArchitectureRoof({replaceMinX=true}={}){
   const parent=architectureSource().roofGroups?.find(item=>item.id===$('arch-roof-id').value),components=parent?.components||[],previous=$('arch-roof-component-id').value;
   $('arch-roof-component-id').replaceChildren();for(const component of components){const option=document.createElement('option');option.value=component.id;option.textContent=`${component.name||component.id} · ${component.id}`;$('arch-roof-component-id').append(option);}
   $('arch-roof-component-id').value=components.some(item=>item.id===previous)?previous:(components[0]?.id||'');$('arch-roof-component-controls').hidden=!components.length;
@@ -1532,7 +4752,7 @@ function loadArchitectureRoof(){
   $('arch-roof-component-detail').textContent=composed?`${parent.name||parent.id} · ${components.length} joined source components. Edit this component's pitch, bearings and terminal ends below. Apply validates the entire joined roof in one Undo group. Coverage source and Generate are disabled here; component boundary changes require source editing. No parent default is substituted for component values.`:'';
   $('arch-pitch-reset').textContent=composed?'Use component default on all edges':'Use group default on all edges';$('arch-pitch-hint').textContent=$('arch-pitch-hint').textContent.replace(/(?:group|selected component) default pitch/,`${composed?'selected component':'group'} default pitch`);
   architectureGableCandidates=null;architectureGableConfirmed='';resetArchitectureBearingDraft();resetArchitecturePitchDraft();$('arch-gable-edges').replaceChildren();
-  architectureFootprintConfirmed='';if(composed&&group){const bounds=architectureComponentBounds(group);for(const[key,id]of [['minX','arch-roof-min-x'],['maxX','arch-roof-max-x'],['minY','arch-roof-min-y'],['maxY','arch-roof-max-y']])displayQuantityField(id,bounds[key],'length');architectureFootprintConfirmed=architectureFootprintStamp();}
+  architectureFootprintConfirmed='';$('arch-roof-footprint-controls').hidden=!composed||!group;if(composed&&group){const bounds=architectureComponentBounds(group);for(const[key,id]of [['minX','arch-roof-min-x'],['maxX','arch-roof-max-x'],['minY','arch-roof-min-y'],['maxY','arch-roof-max-y']]){if(id!=='arch-roof-min-x'||replaceMinX||!desktop?.adoptDocument)displayQuantityField(id,bounds[key],'length');else updateArchRoofMinX();}architectureFootprintConfirmed=architectureFootprintStamp();}else updateArchRoofMinX();
   if(!group){updateArchitectureRoofPreview();updateArchitectureRoofDetail();return;}
   $('arch-roof-name').value=group.name||'Roof';$('arch-roof-type').value=group.roofType||'HIP';$('arch-roof-source').value=!composed&&group.boundarySource==='walls'?'walls':'selection';$('arch-gable-policy').value=group.gablePolicy||'EXPLICIT';$('arch-roof-pitch').value=String(group.riseTwice);architectureSetLength('arch-roof-overhang',group.overhang??0);architectureSetLength('arch-roof-rake',group.rakeOverhang??0);architectureSetLength('arch-roof-bearing',group.bearingElevation);architectureSetLength('arch-roof-heel',group.heelOffset??0);
   try{inspectArchitectureBearingEdges({accepted:true});}catch(error){architectureBearingUnresolved=group.bearingAssignments||[];$('arch-bearing-detail').textContent=error.message;}
@@ -1542,12 +4762,12 @@ function loadArchitectureRoof(){
 }
 function architectureCreateRoof(){if(architectureRoofSelection().composed)throw Error('Choose a regular roof or a new source before generating. Use Apply component to edit this joined roof.');const operation={type:'addRoof',name:$('arch-roof-name').value.trim()||'Roof',...architectureRoofValues()};if($('arch-roof-source').value==='walls'){const wallIds=(architectureSource().walls||[]).filter(wall=>['exterior','bearing'].includes(wall.role)).map(wall=>wall.id);if(!wallIds.length)throw Error('Declare exterior or bearing walls before creating a linked perimeter roof.');operation.wallIds=wallIds;}else operation.boundary=architectureSelectedPath({closed:true}).points;return applyArchitecture(operation);}
 function applyArchitectureRoof(){
-  const {group,composed,component}=architectureRoofSelection();if(!group)throw Error('Choose an existing roof group.');const values={name:$('arch-roof-name').value.trim()||'Roof',...architectureRoofValues()};
+  const {group,composed,component}=architectureRoofSelection();if(!group)throw Error('Choose an existing roof group.');if(composed)requireArchRoofMinX();const roofMinXIntent=composed&&desktop?.adoptDocument?archRoofMinXSession:null;const values={name:$('arch-roof-name').value.trim()||'Roof',...architectureRoofValues()};
   if(!composed)return applyArchitecture({type:'setRoof',roofGroupId:group.id,values});
   if(!component||!group.components.length)throw Error('Choose an existing component. Empty components cannot replace this coordinated roof.');
   delete values.eaveElevation;
-  if(architectureFootprintChanged())return applyArchitecture({type:'setRoofComponentFootprint',roofGroupId:group.id,componentId:component.id,bounds:architectureReadFootprintBounds(),values});
-  return applyArchitecture({type:'setRoof',roofGroupId:group.id,values:{components:group.components.map(item=>item.id===component.id?{...structuredClone(item),...values}:structuredClone(item))}});
+  if(architectureFootprintChanged())return applyArchitecture({type:'setRoofComponentFootprint',roofGroupId:group.id,componentId:component.id,bounds:architectureReadFootprintBounds(),values},{roofMinXIntent});
+  return applyArchitecture({type:'setRoof',roofGroupId:group.id,values:{components:group.components.map(item=>item.id===component.id?{...structuredClone(item),...values}:structuredClone(item))}},{roofMinXIntent});
 }
 function addArchitectureFootprint(){
   if(state().settings.units==='unitless')throw Error('Assign physical drawing units in Drawing settings before adding a physical footprint.');if(state().activeSpace==='paper'||currentViewport())throw Error('Return to standalone Model before adding a drafting footprint.');
@@ -1555,7 +4775,7 @@ function addArchitectureFootprint(){
   const frame=architectureFrame(),points=presets[$('arch-footprint-preset').value].map(([x,y])=>{const point={x:architecturePhysicalLength(`${x}'`),y:architecturePhysicalLength(`${y}'`)};return geometry.architectureLocalToWorld?geometry.architectureLocalToWorld(point,frame):point;});
   if(frame&&!geometry.architectureLocalToWorld&&(frame.origin?.x||frame.origin?.y||frame.origin?.z||frame.rotation||frame.rotationDegrees))throw Error('Transformed-frame footprint starters require a supported frame adapter.');
   const ucs=activePlane();if(Math.abs(ucs.normal.x)>1e-8||Math.abs(ucs.normal.y)>1e-8||Math.abs((ucs.normal.z??1)-1)>1e-8||Math.hypot(ucs.origin.x,ucs.origin.y,ucs.origin.z)>1e-8||Math.abs(ucs.xAxis.x-1)>1e-8)throw Error('Set World XY UCS at the origin before adding a drafting starter.');
-  let result=editor.execute(points.some(point=>Math.abs(point.z||0)>1e-8)?'3DPOLY':'PLINE');for(const point of points){if(!result.ok)break;result=editor.submitPoint(point);}if(result.ok)result=editor.execute('C');if(!result.ok){editor.cancel();throw Error(result.message||'Footprint creation failed.');}const entity=modelEntities().at(-1);architectureBoundaryEntityId=entity?.id;editor.select(entity?[entity.id]:[]);resultLog(result);refreshArchitectureLists();$('architecture-result').textContent='Closed drafting footprint added and selected. Convert it to walls or generate a roof.';return result;
+  let result=editor.execute(points.some(point=>Math.abs(point.z||0)>1e-8)?'3DPOLY':'PLINE');for(const point of points){if(!result.ok)break;result=editor.submitPoint(point);}if(result.ok)result=editor.execute('C',{createSurface:false});if(!result.ok){editor.cancel();throw Error(result.message||'Footprint creation failed.');}const entity=modelEntities().at(-1);architectureBoundaryEntityId=entity?.id;editor.select(entity?[entity.id]:[]);resultLog(result);refreshArchitectureLists();$('architecture-result').textContent='Closed drafting footprint added and selected. Convert it to walls or generate a roof.';return result;
 }
 function renderArchitectureOwnerProperties(selected){
   const componentData=roofComponentData();
@@ -1609,6 +4829,8 @@ function submitTrimFence(screens,{extend=false,crossing=false}={}){
   syncTrimProjectionView();return editor.trimFence(points,{extend,crossing});
 }
 function runCommand(raw, {recall=true}={}) {
+  if(desktop?.adoptDocument&&documentResumeArmed)return documentBindingRefusal();
+  if(desktop?.adoptDocument&&!documentBootstrapReady)return {ok:false,message:'Wait for drawing recovery to finish.'};
   closeCanvasMenu(false);hideToolHelp();
   if(documentActionBusy)return {ok:false,message:'Wait for the drawing file operation to finish.'};
   if(ordinaryGripStage)return submitOrdinaryGripInput(raw);
@@ -1635,6 +4857,7 @@ function runCommand(raw, {recall=true}={}) {
   if(orbitMode){orbitMode=null;orbitPivot=null;if(!text){update();return {ok:true,message:'Orbit view ended.'};}}
   if(!state().command&&command==='PAN'){panTool=true;update();return{ok:true,message:'Pan view active. Drag to move the view; Enter or Escape exits.'};}
   if(!state().command&&command==='HELP'){showReference();return {ok:true};}
+  if(!state().command&&command==='PROPERTIES'){focusProperties();return {ok:true,message:'Properties are shown in the inspector.'};}
   if(!state().command&&['ARCHITECTURE','WALL','WALLFROM','WALLHEIGHT','ROOM','ROOF','ROOFGABLE','ROOFPITCH','ROOFREPORT','ROOFSPACE','ROOFSECTION','ROOFOPTIMIZE'].includes(command)){showArchitecture(command==='ROOFOPTIMIZE'?'alternatives':['ROOFSPACE','ROOFSECTION'].includes(command)?'space':command==='ROOM'?'rooms':command==='ROOFREPORT'?'report':['ROOF','ROOFGABLE','ROOFPITCH'].includes(command)?'roof':'walls');return{ok:true,message:'Architecture tools opened.'};}
   if(!state().command&&command==='ROOFUPDATE')return applyArchitecture({type:'regenerate'});
   if(!state().command&&['STYLE','DIMSTYLE','UNITS'].includes(command)){showSettings();return {ok:true};}
@@ -1642,14 +4865,15 @@ function runCommand(raw, {recall=true}={}) {
   if(!state().command&&['LAYER','LA'].includes(command)){showLayerManager();return{ok:true};}
   if(!state().command&&command==='PAGESETUP'){showPageSetup(!currentLayout());return{ok:true};}
   if(!state().command&&command==='PASTECLIP')return preparePaste();
-  const anchor=state().commandPoints?.at(-1),direction=pointer&&anchor&&['LINE','PLINE'].includes(state().command)?{x:pointer.x-anchor.x,y:pointer.y-anchor.y,z:(pointer.z||0)-(anchor.z||0)}:null;
+  const displacing=['MOVE','COPY','STRETCH'].includes(state().command)&&state().commandPhase==='target',anchor=displacing?state().commandPoints?.[0]:state().commandPoints?.at(-1),direction=pointer&&anchor&&(['LINE','PLINE'].includes(state().command)||displacing)?{x:pointer.x-anchor.x,y:pointer.y-anchor.y,z:(pointer.z||0)-(anchor.z||0)}:null;
   const inputOptions=direction&&Object.values(direction).every(Number.isFinite)&&Object.values(direction).some(value=>value!==0)?{direction}:{};
-  const starting=!state().command,previousCamera=camera3D(),pendingSnap=onePointSnap,result=state().commandPhase==='text'&&editor.submitText?editor.submitText(String(raw??'')):editor.execute(text,inputOptions);
+  const starting=!state().command,previousCamera=camera3D(),pendingSnap=onePointSnap,clipboardCapture=captureBoundClipboardIntent(command),result=state().commandPhase==='text'&&editor.submitText?editor.submitText(String(raw??'')):editor.execute(text,inputOptions);
+  stageBoundClipboardIntent(clipboardCapture,result);
   // The engine consumed every accepted point through submitPoint. A successful
   // same-command option (including local Undo) may legitimately change content;
   // retain the pending next-point choice across that explicit option only.
   if(pendingSnap&&onePointSnap===pendingSnap&&result.ok&&state().command===pendingSnap.context.command)onePointSnap.context=pointOverrideContext();
-  resultLog(result);trackClipboard(command,result);
+  resultLog(result);trackClipboard(command,result);if(command==='PICKADD'||state().command==='PICKADD')persistPickAdd();
   lastRepeatableCommand=nextRepeatableCommand(commandCatalog,{previous:lastRepeatableCommand,command,activeCommand:state().command,starting,accepted:result.ok===true});
   if(command==='MVIEW'&&result.ok&&!state().command){selectCreatedViewport(result.viewportId);update();}
   if(command==='3DORBITCTR'&&result.ok&&!state().command){const p=toScreen(camera3D().orbitCenter);if(!finiteScreenPoint(p)||p.x<0||p.x>width||p.y<0||p.y>height){setCamera({...camera3D(),orbitCenter:previousCamera.orbitCenter,autoTarget:previousCamera.autoTarget});addLog('Center outside the view; the previous orbit center was retained.');startOrbit('constrained');}else startOrbit('constrained',null,{explicit:true});}
@@ -1755,6 +4979,7 @@ function openCanvasMenu(clientX,clientY,{keyboard=false,snapOnly=false}={}){
   canvasMenu={editor,signature:menuContextSignature(context),context,model,focus:document.activeElement,anchor:{x:clientX,y:clientY},keyboard,openPath:[],typeahead:'',typeaheadAt:0};items.replaceChildren();$('canvas-context-title').textContent=model.title;menu.setAttribute('aria-label',`${model.title} actions`);renderCanvasMenuItems(model.items,items,0);
   menu.hidden=false;canvasMenu.position=clampCanvasMenuPanel(menu,clientX,clientY);focusCanvasMenuItem(0);return true;
 }
+function focusProperties(){$('properties-content').focus({preventScroll:true});return true;}
 function invokeCanvasMenuItem(id){
   if(!canvasMenuCurrent()){closeCanvasMenu();toast('The drawing context changed. Open the menu again.');return false;}
   const saved=canvasMenu,item=canvasMenuItem(id);if(!item?.enabled)return false;
@@ -1764,7 +4989,7 @@ function invokeCanvasMenuItem(id){
   if(id.startsWith('snap:')){const result=setPointSnapOverride(item.mode);canvas.focus({preventScroll:true});return result;}
   if(id==='viewport-lock'||id.startsWith('scale:')){const viewport=saved.context.viewport;if(!viewport?.canEdit)return false;const patch=id==='viewport-lock'?{locked:!viewport.locked}:{scaleDenominator:item.denominator};if(id.startsWith('scale:')&&viewport.locked)return false;const result=resultLog(editor.updateViewport(saved.context.space.layoutId,viewport.id,patch));canvas.focus({preventScroll:true});return result;}
   if(id.startsWith('command:')){const result=runCommand(item.command||id.slice(8));input.focus({preventScroll:true});return result;}
-  if(id==='properties'){$('properties-content').focus({preventScroll:true});return true;}
+  if(id==='properties')return focusProperties();
   if(id==='edit-component'){showArchitecture('roof',saved.context.component);return true;}
   if(id==='structural-bridge'){showStructuralBridge(saved.context.component);return true;}
   if(id==='edit-source'){const owner=saved.context.owner;showArchitecture(owner.kind==='roofGroup'?'roof':owner.kind==='room'?'rooms':'walls',owner);return true;}
@@ -1819,25 +5044,51 @@ function download(content, name, mime) {
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 function safeName() { return documentName.replace(/\.(json|linecraft)$/i, '').replace(/[<>:"/\\|?*]/g, '_') || 'Drawing'; }
-async function save(saveAs=false) {
+async function save(saveAs=false,actionLease=null) {
+  if(desktop?.adoptDocument){
+    const current=currentBoundOperation(actionLease);if(!current)return false;
+    const epoch=documentBindingEpoch,sequence=documentBindingSequence+1;
+    const saved=await saveBoundDesktopDocument(saveAs,actionLease);
+    if(documentBindingEpoch!==epoch||documentBindingSequence!==sequence)return false;
+    if(saved&&(!bindingSnapshotMatches(current.before)||documentBindingFailure||!documentBinding)){
+      documentBinding=null;documentBindingFailure??=editor===current.before.editor?'local-conflict':'association-conflict';return false;
+    }
+    return saved;
+  }
+  if(documentBindingPending||documentAdoptionPending||documentBindingFailure||(desktop?.adoptDocument&&(!documentBinding||!bindingSnapshotMatches({editor:documentBindingAcceptedEditor,generation:documentBindingAcceptedGeneration,text:documentBindingAcceptedText}))))return false;
+  const nativeSaveAs=developmentMode&&!saveAs?!await negotiateDevelopmentRecovery():saveAs;
   const text=serializedDrawing(), fingerprint=documentFingerprint();
   if(desktop){
-    const result=await desktop.saveDrawing(text,saveAs);
+    const result=await desktop.saveDrawing(text,nativeSaveAs);
     if(result?.canceled)return false;
     if(!result?.ok){addLog(result?.error||'The drawing could not be saved.','error');toast(result?.error||'The drawing could not be saved.');return false;}
     documentName=displayName(result.name||documentName);
+    if(developmentMode)consumeDevelopmentBinding(result);
     savedFingerprint=fingerprint;importedAwaitingSave=false;update();toast('Drawing saved.');return true;
   }
   download(text,`${safeName()}.linecraft.json`,'application/json');
   savedFingerprint=fingerprint;importedAwaitingSave=false;update();toast('Drawing saved to your downloads.');return true;
 }
-async function canDiscard() {
+async function canDiscard(actionLease=null) {
+  // Preserve the boolean API and source anchor; queued callers may supply a local decision receipt.
+  const decision=arguments[1]??null;
+  const bound=desktop?.adoptDocument?currentBoundOperation(actionLease):null;
+  if(desktop?.adoptDocument&&!bound)return false;
   if(!isDirty())return true;
   if(!desktop)return window.confirm('Discard changes to the current drawing? Save it first if you want to keep it.');
-  const choice=await desktop.confirmDiscard(documentName);
+  const epoch=bound?documentBindingEpoch:null,sequence=bound?documentBindingSequence+1:null;
+  const choice=desktop.adoptDocument?await boundDiscardDecision(actionLease):await desktop.confirmDiscard(documentName);
+  if(bound&&(documentBindingEpoch!==epoch||documentBindingSequence!==sequence))return false;
+  if(bound&&(!bindingSnapshotMatches(bound.before)||!documentBinding||!matchingOperationBinding(documentBinding,bound.binding)||documentBindingFailure)){
+    documentBinding=null;documentBindingFailure??=editor===bound.before.editor?'local-conflict':'association-conflict';return false;
+  }
   if(choice==='discard')return true;
+  if(choice==='cancel'&&bound&&decision)decision.canceled=true;
   if(choice!=='save')return false;
-  if(!await save())return false;
+  const saveEpoch=bound?documentBindingEpoch:null,saveSequence=bound?documentBindingSequence+1:null;
+  if(!await save(false,actionLease))return false;
+  if(bound&&(documentBindingEpoch!==saveEpoch||documentBindingSequence!==saveSequence))return false;
+  if(bound&&(editor!==bound.before.editor||!currentBoundOperation(actionLease))){documentBinding=null;documentBindingFailure??=editor===bound.before.editor?'local-conflict':'association-conflict';return false;}
   // An edit made while the save was in flight must not be silently discarded.
   if(isDirty()){addLog('The drawing changed while saving. Save the new changes before continuing.','error');return false;}
   return true;
@@ -1850,70 +5101,103 @@ function replaceDrawing(fresh,name,{imported=false}={}) {
   if(localGeometryClipboard&&editor.setClipboard)editor.setClipboard(localGeometryClipboard);
   savedFingerprint=documentFingerprint();importedAwaitingSave=imported;panTool=false;orbitMode=null;orbitPivot=null;drag=null;pointer=null;rawPointer=null;snap=null;pointerUnavailable=null;pointerScalar=null;input.value='';
   if(imported){if(currentLayout())fitPaper();else if(modelWorkspace())setCamera(view3d.fitCamera(modelPoints(),camera3D(),width,height,64));else state().viewport=zoomExtents(visibleEntities(),state().viewport,width,height,64,state());}
-  selectedViewportId=null;selectedSubobject=null;subobjectMode='whole';overlapCycle=null;viewportNavigationDraft=null;for(const id of ['page-setup-dialog','viewport-scale-dialog','layer-manager-dialog'])if($(id).open)$(id).close();
+  selectedViewportId=null;selectedSubobject=null;subobjectMode='whole';overlapCycle=null;viewportNavigationDraft=null;closeLayoutNameField();closeViewportScaleField();for(const id of ['page-setup-dialog','viewport-scale-dialog','layer-manager-dialog'])if($(id).open)$(id).close();
   if($('layer-dialog').open)$('layer-dialog').close();
   if($('help-dialog').open)$('help-dialog').close();
-  if($('reference-dialog').open)$('reference-dialog').close();hideCompletion();closePalettes();
-  if($('annotation-dialog').open)$('annotation-dialog').close();annotationEditor=null;if($('settings-dialog').open)$('settings-dialog').close();settingsDraft=null;
+  closeReferenceField();if($('reference-dialog').open)$('reference-dialog').close();hideCompletion();closePalettes();
+  closeAnnotationField();if($('annotation-dialog').open)$('annotation-dialog').close();annotationEditor=null;closeSettingsFields();if($('settings-dialog').open)$('settings-dialog').close();settingsDraft=null;
   update();input.focus({preventScroll:true});
 }
-function showImportReport(info){
-  const box=$('import-report-content');box.replaceChildren();
-  const headline=document.createElement('p'),paperLayouts=Array.isArray(info.paperLayouts)?info.paperLayouts:[];
-  const paperEntities=paperLayouts.reduce((total,layout)=>total+(layout.entities??0),0);
-  const modelEntities=(info.importedEntities??0)-paperEntities;
-  const modelViewports=paperLayouts.reduce((total,layout)=>total+(layout.viewports??0),0);
-  const sourceRecords=info.modelSourceEntities??0,format=info.sourceFormat||'Drawing';
-  const entityLabel=(count,space)=>`${count} ${space} ${count===1?'entity':'entities'}`;
+function showImportReport(info,preservedDXF=false){
+  const box=$('import-report-content');box.replaceChildren();const headline=document.createElement('p'),paperLayouts=Array.isArray(info.paperLayouts)?info.paperLayouts:[];
+  const total=info.importedEntities??0,paper=paperLayouts.reduce((sum,layout)=>sum+(layout.entities??0),0),model=total-paper,sourceRecords=info.modelSourceEntities??0;
+  const layoutViewports=layout=>Number.isSafeInteger(layout.viewports)&&layout.viewports>0?layout.viewports:0;
+  const viewports=preservedDXF?info.modelViewports:info.sourceFormat==='DXF'
+    ?paperLayouts.reduce((sum,layout)=>sum+layoutViewports(layout),0):0;
   const viewportLabel=count=>`${count} model viewport${count===1?'':'s'}`;
-  const sourceLabel=`${sourceRecords} source record${sourceRecords===1?'':'s'}`;
-  headline.textContent=paperLayouts.length
-    ?`${format} import retained ${entityLabel(modelEntities,'model-space')}, ${entityLabel(paperEntities,'paper-space')} and ${viewportLabel(modelViewports)}. Model space contained ${sourceLabel}.`
-    :`${format} import retained ${entityLabel(modelEntities,'model-space')} from ${sourceLabel}.`;
-  box.append(headline);addLog(headline.textContent);
+  const drawingCount=preservedDXF?info.supportedEntities:total;
+  const retainedCounts=`${drawingCount} drawing entit${drawingCount===1?'y':'ies'} and ${viewportLabel(viewports)}`;
+  if(preservedDXF){
+    const supported=info.supportedEntities,omitted=info.unsupportedEntities;
+    const omittedSummary=omitted?` and omits ${omitted} unsupported record${omitted===1?'':'s'}`:'';
+    headline.textContent=viewports
+      ?`DXF drawing view shows ${retainedCounts}.${omitted?` The view omits ${omitted} unsupported record${omitted===1?'':'s'}.`:''}`
+      :`DXF drawing view shows ${supported} supported object${supported===1?'':'s'}${omittedSummary}.`;
+    const recovery=document.createElement('p');
+    recovery.textContent='The original source is preserved. Use Recover original DXF to save a copy.';
+    box.append(headline,recovery);addLog(headline.textContent);
+  }else{
+    headline.textContent=viewports
+      ?`DXF import retained ${retainedCounts}. The drawing has ${model} model-space and ${paper} paper-space entities, ${paperLayouts.length} paper layout${paperLayouts.length===1?'':'s'} and ${sourceRecords} model-space source record${sourceRecords===1?'':'s'}.`
+      :`${info.sourceFormat||'Drawing'} import: ${total} supported object${total===1?'':'s'} total (${model} model-space, ${paper} paper-space); ${paperLayouts.length?`${paperLayouts.length} paper layout${paperLayouts.length===1?'':'s'}; `:''}${sourceRecords} model-space source record${sourceRecords===1?'':'s'}.`;
+    box.append(headline);addLog(headline.textContent);
+  }
   if(paperLayouts.length){
     const list=document.createElement('ul');
     for(const layout of paperLayouts){
-      const item=document.createElement('li'),paper=layout.paper,offset=layout.plotSettings?.renderOffsetMm;
-      item.textContent=`${layout.name} · ${entityLabel(layout.entities??0,'paper-space')} · ${viewportLabel(layout.viewports??0)}${paper?` · ${paper.widthMm} × ${paper.heightMm} mm`:''}${offset?` · source origin offset ${offset.x}, ${offset.y} mm`:''}`;
+      const item=document.createElement('li'),sheet=layout.paper,offset=layout.plotSettings?.renderOffsetMm;
+      const count=viewports?layoutViewports(layout):0;
+      item.textContent=`${layout.name} · ${layout.entities??0} paper objects${count?` · ${viewportLabel(count)}`:''}${sheet?` · ${sheet.widthMm} × ${sheet.heightMm} mm`:''}${offset?` · source origin offset ${offset.x}, ${offset.y} mm`:''}`;
       list.append(item);
     }
     box.append(list);
   }
-  const skipped=Object.entries(info.unsupportedByType||{}).filter(([,count])=>count>0),warnings=Array.isArray(info.warnings)?info.warnings:[];
-  if(skipped.length){const label=document.createElement('p');label.textContent='Unsupported records were skipped:';const list=document.createElement('ul');for(const[type,count]of skipped){const row=document.createElement('li');row.textContent=`${type}: ${count}`;list.append(row);addLog(`Skipped ${count} ${type} record${count===1?'':'s'}.`);}box.append(label,list);}
+  const skipped=preservedDXF?info.unsupportedTypes.map(({type,count})=>[type,count]):Object.entries(info.unsupportedByType||{}).filter(([,count])=>count>0),warnings=Array.isArray(info.warnings)?info.warnings:[];
+  if(skipped.length){
+    const label=document.createElement('p');label.textContent=preservedDXF?'Records omitted from the drawing view:':'Unsupported records were skipped:';
+    const list=document.createElement('ul');
+    for(const[type,count]of skipped){
+      const row=document.createElement('li');row.textContent=`${type}: ${count}`;list.append(row);
+      addLog(preservedDXF?`${count} ${type} record${count===1?'':'s'} omitted from the drawing view.`:`Skipped ${count} ${type} records.`);
+    }
+    box.append(label,list);
+  }
   if(warnings.length){const list=document.createElement('ul');for(const warning of warnings){const message=typeof warning==='string'?warning:typeof warning?.message==='string'?warning.message+(Number.isFinite(warning.count)&&warning.count>0?` (${warning.count} occurrence${warning.count===1?'':'s'})`:''):'An import warning was reported.';const row=document.createElement('li');row.textContent=message;list.append(row);addLog(message);}box.append(list);}
-  if(skipped.length||warnings.length)$('import-dialog').showModal();else toast('Drawing imported. Save it as a Linecraft file.');
+  if(preservedDXF&&info.detailsOmitted){
+    const limit=document.createElement('p');limit.textContent='The detailed list was shortened.';box.append(limit);
+  }
+  if(preservedDXF||skipped.length||warnings.length)$('import-dialog').showModal();else toast('Drawing imported. Save it as a Linecraft file.');
 }
-function setDocumentBusy(busy){documentActionBusy=busy;$('application').classList.toggle('application-busy',busy);for(const element of document.querySelectorAll('.workspace,.command-panel,.statusbar,.document-bar,.layout-tabbar'))element.inert=busy;$('settings-button').disabled=busy;}
-async function newDrawing() {
-  if(!await canDiscard())return false;
-  if(desktop)await desktop.resetDocumentPath();
+function setDocumentBusy(busy){documentActionBusy=busy;$('application').classList.toggle('application-busy',busy);for(const element of document.querySelectorAll('.workspace,.command-panel,.statusbar,.document-bar,.layout-tabbar'))element.inert=busy;$('settings-button').disabled=busy;updateStructuralBoundaryCommit();updateArchitectureWallFields();}
+async function newDrawing(actionLease=null) {
+  if(desktop?.adoptDocument)return (await acquireDesktopDocument(actionLease,'new')).ok===true;
+  if(!await canDiscard(actionLease))return false;
+  if(desktop){const result=await desktop.resetDocumentPath();if(!result?.ok){addLog(result?.error||'The drawing could not be reset.','error');toast(result?.error||'The drawing could not be reset.');return false;}if(developmentMode)consumeDevelopmentBinding(result);}
   replaceDrawing(createEditor(),'Untitled drawing');
   $('command-log').replaceChildren();addLog('New drawing. Enter a command, or open Commands to explore drawing and editing tools.');return true;
 }
-async function openDrawing() {
+async function openDrawing(actionLease=null) {
+  if(desktop?.adoptDocument){
+    const result=await acquireDesktopDocument(actionLease);
+    if(result.code==='DOCUMENT_ACQUISITION_NO_EDITABLE_CONTENT'){
+      const message='This DXF contains no supported model-space drawing geometry or paper layout content. The current drawing is still open.';
+      addLog(message,'error');toast(message);
+    }
+    return result.ok===true;
+  }
   if(annotationFontRefresh)await annotationFontRefresh;
   if(!desktop){$('file-input').click();return true;}
-  if(!await canDiscard())return false;
+  if(!await canDiscard(actionLease))return false;
   const result=await desktop.openDrawing();
   if(result?.canceled)return false;
   if(!result?.ok){addLog(result?.error||'The drawing could not be opened.','error');toast(result?.error||'The drawing could not be opened.');return false;}
   // A newly constructed editor starts with no import transaction in its undo stack.
-  replaceDrawing(createEditor(JSON.parse(result.text)),result.name,{imported:result.imported===true});
+  const fresh=createEditor(JSON.parse(result.text));
+  if(developmentMode)consumeDevelopmentBinding(result);
+  replaceDrawing(fresh,result.name,{imported:result.imported===true});
   addLog(`Opened ${result.name}.`);if(result.importInfo)showImportReport(result.importInfo);return true;
 }
-function fileOpenDeferralReason(){
+function fileOpenDeferralReason(actionLease=null){
   if(closingApplication)return 'closing';
   if(annotationFontRefresh)return 'font-metrics';
-  if(documentActionBusy||structuralBridge.busy||plotSubmitting||clipboardWritePromise)return 'document-operation';
+  if((documentActionBusy&&(!actionLease||actionLease!==documentActionLease))||structuralBridge.busy||plotSubmitting||clipboardWritePromise)return 'document-operation';
   if(document.querySelector('dialog[open]'))return 'dialog';
   if(state().command)return 'command';
   if(ordinaryGripStage||drag||cubeDrag||orbitMode||panTool)return 'gesture';
   if(viewportNavigationDraft)return 'viewport-navigation';
   if(canvasMenu)return 'context-menu';
   if(input.value.trim())return 'command-input';
-  if(textEditing()&&document.activeElement!==input)return 'field-input';
+  if(textEditing()&&!commandInputFocused())return 'field-input';
   return null;
 }
 function getFileOpenState(){return structuredClone(fileOpenState);}
@@ -1938,6 +5222,7 @@ async function openRequestedDrawing(request){
     const committed=await desktop.openRequest({action:'commit',id:request.id});
     if(committed?.busy)return{...request,status:'deferred'};
     if(!committed?.ok)throw Error(committed?.error||'The requested drawing could not be accepted.');
+    if(developmentMode)consumeDevelopmentBinding(committed);
     replaceDrawing(fresh,prepared.name||request.name);
     addLog(`Opened ${prepared.name||request.name}.`);
     return{...request,status:'opened'};
@@ -1948,7 +5233,103 @@ async function openRequestedDrawing(request){
     addLog(message,'error');toast(message);return{...request,status:'error',message};
   }
 }
+function validOpenRequestId(id) {
+  return typeof id==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(id);
+}
+function queuedOpenRetryAllowed() {
+  if(!desktop?.adoptDocument||typeof desktop.acquireDocument!=='function'||fileOpenState.status!=='blocked'||!validOpenRequestId(fileOpenState.pending?.id)||fileOpenChecking||fileOpenOperation||documentActionLease||custodyAdmissionBusy()||closingApplication)return false;
+  if(documentAcquisitionIntent?.kind==='request'&&documentAcquisitionIntent.requestId===fileOpenState.pending.id)return false;
+  if(documentAcquisitionRecovery?.kind==='request'&&documentAcquisitionRecovery.requestId===fileOpenState.pending.id)return false;
+  if(documentBindingFailure==='local-conflict')return editor===documentBindingAcceptedEditor;
+  return !documentBindingFailure&&Boolean(currentBoundOperation());
+}
+function updateQueuedOpenControl() {
+  const control=document.getElementById?.('retry-open-request');if(!control)return;
+  control.hidden=!desktop?.adoptDocument||fileOpenState.status!=='blocked'||!fileOpenState.pending;
+  control.disabled=!queuedOpenRetryAllowed();
+  control.title=control.disabled?'Finish the current action or recover the drawing before retrying.':'Retry the pending drawing-open request';
+}
+async function retryQueuedOpen() {
+  if(!queuedOpenRetryAllowed())return false;
+  const request=fileOpenState.pending,id=request.id,before=bindingSnapshot(),epoch=documentBindingEpoch,lease=Object.freeze({});
+  const owns=()=>fileOpenOperation===lease&&documentActionLease===lease&&documentBindingEpoch===epoch;
+  fileOpenOperation=lease;documentActionLease=lease;fileOpenChecking=true;setDocumentBusy(true);let retry=false;
+  try{
+    if(documentBindingFailure==='local-conflict'){
+      const reconciled=await synchronizeDocumentBinding();
+      if(!owns()||!reconciled.ok||!bindingSnapshotMatches(before))return false;
+    }
+    const current=currentBoundOperation(lease);if(!owns()||!current||!bindingSnapshotMatches(before)||fileOpenState.pending!==request||request.id!==id)return false;
+    let reply;
+    try{reply=await desktop.acquireDocument({version:1,action:'retry-request',id,expectedBinding:structuredClone(current.binding)});}
+    catch{if(owns()){documentBinding=null;documentBindingFailure='unknown-delivery';}return false;}
+    if(!owns()||!bindingSnapshotMatches(before)||!documentBinding||!matchingOperationBinding(documentBinding,current.binding)||fileOpenState.pending!==request||request.id!==id)return false;
+    if(!rendererExactRecord(reply,['ok','id'])||reply.ok!==true||reply.id!==id){documentBinding=null;documentBindingFailure='unacknowledged';return false;}
+    fileOpenState.status='idle';fileOpenState.deferredReason=null;retry=true;return true;
+  }finally{
+    if(owns()){fileOpenOperation=null;documentActionLease=null;fileOpenChecking=false;setDocumentBusy(false);updateQueuedOpenControl();if(retry)scheduleFileOpen();}
+  }
+}
+async function dismissBoundOpenRequest(id,reason,actionLease) {
+  const current=currentBoundOperation(actionLease),epoch=documentBindingEpoch;
+  if(!current||!validOpenRequestId(id)||!['cancel','terminal-error'].includes(reason))return false;
+  let reply;
+  try{reply=await desktop.acquireDocument({version:1,action:'dismiss-request',id,reason,expectedBinding:structuredClone(current.binding)});}
+  catch{if(documentBindingEpoch===epoch&&documentActionLease===actionLease){documentBinding=null;documentBindingFailure='unknown-delivery';}return false;}
+  if(documentBindingEpoch!==epoch||documentActionLease!==actionLease||!bindingSnapshotMatches(current.before)||!documentBinding||!matchingOperationBinding(documentBinding,current.binding))return false;
+  if(!rendererExactRecord(reply,['ok','id'])||reply.ok!==true||reply.id!==id){documentBinding=null;documentBindingFailure='unacknowledged';return false;}
+  return true;
+}
+async function pumpBoundFileOpen() {
+  if(desktop?.adoptDocument&&!documentBootstrapReady)return;
+  if(fileOpenChecking||closingApplication||fileOpenState.status==='blocked')return;
+  const initial=currentBoundOperation();
+  if(!initial){fileOpenState.status=documentBindingFailure?'blocked':'deferred';fileOpenState.deferredReason='document-operation';if(!documentBindingFailure)scheduleFileOpen(250);return;}
+  const initialEpoch=documentBindingEpoch;
+  const lease=Object.freeze({}),owns=()=>fileOpenOperation===lease&&documentActionLease===lease;
+  fileOpenOperation=lease;documentActionLease=lease;fileOpenChecking=true;fileOpenNotified=false;let retry=false;
+  setDocumentBusy(true);
+  try{
+    const response=await desktop.acquireDocument({version:1,action:'peek-request',expectedBinding:structuredClone(initial.binding)});
+    if(!owns())return;
+    if(documentBindingEpoch!==initialEpoch||!bindingSnapshotMatches(initial.before)||!currentBoundOperation(lease)||!matchingOperationBinding(documentBinding,initial.binding)){fileOpenState.status='blocked';return;}
+    if(!rendererExactRecord(response,['ok','request','blocked'])||response.ok!==true||typeof response.blocked!=='boolean'||(response.request!==null&&(!rendererExactRecord(response.request,['id','name'])||!validOpenRequestId(response.request.id)||typeof response.request.name!=='string'||response.request.name.length>255)))throw Error('The drawing-open request could not be read.');
+    fileOpenState.ready=true;fileOpenState.pending=response.request?{...response.request}:null;
+    if(response.blocked){fileOpenState.status='blocked';return;}
+    if(!response.request){fileOpenState.status='idle';fileOpenState.deferredReason=null;return;}
+    const request=fileOpenState.pending;
+    fileOpenState.status='opening';fileOpenState.deferredReason=null;
+    const result=await acquireDesktopDocument(lease,'request',request.id);
+    if(!owns())return;
+    if(closingApplication){fileOpenState.status='blocked';return;}
+    if(result.ok){fileOpenState.lastResult={...request,status:'opened'};fileOpenState.pending=null;fileOpenState.status='idle';retry=true;return;}
+    if((result.canceled===true||result.terminal===true)&&!documentBindingFailure){
+      const dismissed=await dismissBoundOpenRequest(request.id,result.terminal?'terminal-error':'cancel',lease);
+      if(!owns())return;
+      if(!dismissed){fileOpenState.status='blocked';return;}
+      fileOpenState.lastResult={...request,status:result.terminal?'error':'cancelled'};
+      if(result.terminal){
+        const message=result.code==='DOCUMENT_REQUEST_UNSUPPORTED_FORMAT'
+          ? 'Explorer opening supports native .linecraft files only. Use Open for other drawing formats.'
+          : 'The queued drawing could not be opened.';
+        addLog(message,'error');toast(message);
+      }
+      fileOpenState.pending=null;fileOpenState.status='idle';retry=true;return;
+    }
+    // Failed Save, stale authority and uncertain delivery never imply queue dismissal.
+    fileOpenState.status='blocked';fileOpenState.lastResult={...request,status:'blocked'};
+  }catch{
+    if(owns()){fileOpenState.status='blocked';addLog('The queued drawing could not be safely acknowledged. Keep the current drawing open.','error');}
+  }finally{
+    if(owns()){
+      fileOpenOperation=null;documentActionLease=null;setDocumentBusy(false);fileOpenChecking=false;
+      updateQueuedOpenControl();try{updateAcquiredOpenControl();}catch{}
+      if(fileOpenState.status!=='blocked'&&(retry||fileOpenNotified))scheduleFileOpen(250);
+    }
+  }
+}
 async function pumpFileOpen(){
+  if(desktop?.adoptDocument)return pumpBoundFileOpen();
   if(fileOpenChecking||closingApplication)return;
   fileOpenChecking=true;fileOpenNotified=false;let retry=false,retryDelay=0;
   try{
@@ -1979,27 +5360,40 @@ async function pumpFileOpen(){
   }
 }
 async function exportDrawing() {
+  if(desktop?.adoptDocument&&!documentBootstrapReady)return false;
   const text=editor.exportDXF();
   for(const warning of editor.getExportWarnings?.()||[])addLog(`DXF output: ${warning}`,'notice');
   if(desktop){const images=editor.getDXFImageAssets?.()||[],result=images.length?await desktop.exportDXF(text,{images}):await desktop.exportDXF(text);if(result?.canceled)return false;if(!result?.ok){addLog(result?.error||'DXF export failed.','error');toast(result?.error||'DXF export failed.');return false;}toast(images.length?'DXF and image sidecars exported.':'DXF exported.');return true;}
   download(text,`${safeName()}.dxf`,'application/dxf');toast('DXF exported to your downloads.');return true;
 }
 async function runAction(action) {
+  if(desktop?.adoptDocument&&documentResumeArmed)return false;
+  if(desktop?.adoptDocument&&['undo','redo'].includes(action)&&commandField()&&commandInputFocused()&&!input.value&&!emptyCommandCADHistory())return false;
+  if(desktop?.adoptDocument&&['copy','cut','paste','undo','redo'].includes(action)&&textEditing()&&!(['undo','redo'].includes(action)&&emptyCommandCADHistory()))return editBoundFocusedText(action);
+  if(action==='check-document-resume')return resolveDocumentResume();
+  if(action==='dev-reload'&&desktop?.adoptDocument&&!boundReloadAllowed())return false;
+  if(desktop?.adoptDocument&&!documentBootstrapReady&&['new','open','close','save','save-as','export-dxf','recover-dxf-original','plot','publish','dev-reload','copy','cut','paste','copy-base','undo','redo'].includes(action))return false;
+  if(action==='check-acquired-open')return resolveAcquiredDocument();
+  if(action==='retry-queued-open')return retryQueuedOpen();
+  if(desktop?.adoptDocument&&['new','open','close'].includes(action)&&!currentBoundOperation())return false;
+  if(action==='export-dxf'&&editor.getDXFCustodyStatus?.()?.mode==='preserved-only'){const message='This drawing preserves original DXF source in read-only mode.';addLog(message,'error');toast(message);return false;}
+  if(action==='recover-dxf-original'&&(!currentBoundOperation()||editor.getDXFCustodyStatus?.()?.mode!=='preserved-only'))return false;
   closeCanvasMenu(false);hideToolHelp();
   flushViewportNavigation();
   if(documentActionBusy){if(action==='dev-reload')pendingDevelopmentReload=true;return false;}
-  if(ordinaryGripStage&&!(document.activeElement===input&&input.value&&['copy','cut','paste','undo','redo'].includes(action)))discardOrdinaryGripStage('Grip preview canceled before the drawing action.');
-  const roofTextAction=drag?.mode==='roof-component-grip'&&document.activeElement===input&&input.value&&['copy','cut','paste','undo','redo'].includes(action);
+  if(ordinaryGripStage&&!(commandInputFocused()&&input.value&&['copy','cut','paste','undo','redo'].includes(action)))discardOrdinaryGripStage('Grip preview canceled before the drawing action.');
+  const roofTextAction=drag?.mode==='roof-component-grip'&&commandInputFocused()&&input.value&&['copy','cut','paste','undo','redo'].includes(action);
   if(!roofTextAction&&discardRoofGripDraft())draw();
   if(orbitMode&&['undo','redo','cut','paste','copy-base'].includes(action)){toast('Leave Orbit before editing objects.');return false;}
   if(['undo','redo'].includes(action)&&editorDialogOpen()&&!textEditing())return false;
-  if(['undo','redo'].includes(action)&&textEditing()&&!(document.activeElement===input&&!input.value))return desktop?.editText?desktop.editText(action):document.execCommand(action);
+  if(['undo','redo'].includes(action)&&textEditing()&&!emptyCommandCADHistory()){if(desktop?.adoptDocument)return false;return desktop?.editText?desktop.editText(action):document.execCommand(action);}
   if(action==='dev-reload'&&editorDialogOpen()){pendingDevelopmentReload=true;return false;}
-  if(['new','open','close','save','save-as','export-dxf','plot','publish'].includes(action)&&editorDialogOpen()){toast('Apply or cancel the open editor before using drawing file actions.');return false;}
+  if(['new','open','close','save','save-as','export-dxf','recover-dxf-original','plot','publish'].includes(action)&&editorDialogOpen()){toast('Apply or cancel the open editor before using drawing file actions.');return false;}
   if(action==='plot'||action==='publish')return showPlot(action);
-  const documentAction=['new','open','save','save-as','export-dxf','close','dev-reload'].includes(action);
+  const documentAction=['new','open','save','save-as','export-dxf','recover-dxf-original','close','dev-reload'].includes(action);
   if(documentAction&&documentActionBusy){if(action==='dev-reload')pendingDevelopmentReload=true;return false;}
-  if(documentAction)setDocumentBusy(true);
+  const actionLease=documentAction?Object.freeze({}):null;
+  if(documentAction){documentActionLease=actionLease;setDocumentBusy(true);}
   try {
     if(['copy','cut','paste','copy-base'].includes(action)){
       if(selectedSubobject&&!textEditing()&&action!=='paste'){toast('Choose Whole object before copying or cutting a mesh.');return false;}
@@ -2009,19 +5403,20 @@ async function runAction(action) {
       }
       return await runCommand({copy:'COPYCLIP',cut:'CUTCLIP',paste:'PASTECLIP','copy-base':'COPYBASE'}[action]);
     }
-    if(action==='new')return await newDrawing();
-    if(action==='open')return await openDrawing();
-    if(action==='save'||action==='save-as')return await save(action==='save-as');
+    if(action==='new')return await newDrawing(actionLease);
+    if(action==='open')return await openDrawing(actionLease);
+    if(action==='save'||action==='save-as')return await save(action==='save-as',actionLease);
+    if(action==='recover-dxf-original')return await recoverDXFOriginal(actionLease);
     if(action==='export-dxf')return await exportDrawing();
     if(action==='undo'){selectedSubobject=null;return resultLog(editor.undo());}
     if(action==='redo'){selectedSubobject=null;return resultLog(editor.redo());}
     if(action==='fit'){fit();syncDesktop();return true;}
     if(action==='about'){showHelp();return true;}
-    if(action==='dev-reload')return reloadDevelopmentDrawing();
-    if(action==='close'&&desktop){if(!await canDiscard())return false;if(developmentMode)await desktop.resetDocumentPath();clearDevelopmentCheckpoint();closingApplication=true;await desktop.allowClose();return true;}
+    if(action==='dev-reload')return await reloadDevelopmentDrawing(actionLease);
+    if(action==='close'&&desktop){if(desktop.adoptDocument)return await closeBoundDesktopDocument(actionLease);if(!await canDiscard(actionLease))return false;if(developmentMode){const result=await desktop.resetDocumentPath();if(!result?.ok){addLog(result?.error||'The drawing could not be reset.','error');toast(result?.error||'The drawing could not be reset.');return false;}consumeDevelopmentBinding(result);}clearDevelopmentCheckpoint();closingApplication=true;await desktop.allowClose();return true;}
     return false;
   }catch(error){addLog(error.message||String(error),'error');toast(error.message||'The action could not be completed.');return false;}
-  finally{if(documentAction){setDocumentBusy(false);if(pendingDevelopmentReload&&!closingApplication){pendingDevelopmentReload=false;setTimeout(()=>runAction('dev-reload'),0);}}}
+  finally{if(documentAction&&documentActionLease===actionLease&&(!desktop?.adoptDocument||!documentResumeArmed)){documentActionLease=null;setDocumentBusy(false);try{updateAcquiredOpenControl();}catch{}if(pendingDevelopmentReload&&!closingApplication){pendingDevelopmentReload=false;setTimeout(()=>runAction('dev-reload'),0);}}}
 }
 
 function resized() {
@@ -2089,9 +5484,16 @@ function commandPreviewEntities(){
 function drawModel(){
   const entities=sceneForOrbit(),preview=renderContext&&!renderContext.includeEdits?null:gripPreview(),roofDraft=currentRoofDragPreview(),items=[],roofLines=[],camera=camera3D(),light={x:.3,y:-.4,z:.8660254037844386};
   const addEntity=(entity,ghost=false,draftRoof=false)=>{const selected=state().selectionIds.includes(entity.id),ink=ghost?'#eab47b':selected?'#79b9ff':inkFor(entity),opacity=ghost ? draftRoof ? roofDraft.isCurrent ? .75 : .5 : .55 : roofDraft&&architectureOwner(entity)?.kind==='roofGroup'&&architectureOwner(entity)?.id===roofDraft.request.roofGroupId ? .16 : preview?.id===entity.id ? .3 : 1,roofEdges=draftRoof?roofDraft.data.edges.filter(edge=>edge.entityId===entity.id):roofDisplayEdges(entity,state().architecture,state().architectureDerived);
-    if(entity.type==='MESH'&&camera.renderMode==='shaded'){for(const triangle of view3d.meshTriangles(entity)){const points=triangle.points.map(toScreen);if(points.some(p=>p.clipped||!finiteScreenPoint(p)))continue;const normal=view3d.triangleNormal(...triangle.points),intensity=normal?Math.abs(view3d.dot3(normal,light)):.5;items.push({depth:points.reduce((s,p)=>s+p.depth,0)/3,draw:()=>{ctx.save();ctx.globalAlpha=opacity;ctx.beginPath();ctx.moveTo(points[0].x,points[0].y);points.slice(1).forEach(p=>ctx.lineTo(p.x,p.y));ctx.closePath();ctx.fillStyle=shadeInk(ink,.18+intensity*.34);ctx.fill();if(roofEdges===null){ctx.strokeStyle=shadeInk(ink,.36+intensity*.3);ctx.lineWidth=ghost?1.5:.7;ctx.setLineDash(ghost?[4,3]:[]);ctx.stroke();}ctx.restore();}});}if(roofEdges!==null)for(const edge of roofEdges)roofLines.push({edge,entity,ink,opacity,ghost});}
+    if(entity.type==='MESH'&&camera.renderMode==='shaded'){for(const triangle of roofEdges===null?view3d.meshShadedTriangles(entity):view3d.meshTriangles(entity)){const points=triangle.points.map(toScreen);if(points.some(p=>p.clipped||!finiteScreenPoint(p)))continue;const normal=roofEdges===null?triangle.normal:view3d.triangleNormal(...triangle.points),intensity=normal?Math.abs(view3d.dot3(normal,light)):.5;items.push({depth:points.reduce((s,p)=>s+p.depth,0)/3,draw:()=>{ctx.save();ctx.globalAlpha=opacity;ctx.beginPath();ctx.moveTo(points[0].x,points[0].y);points.slice(1).forEach(p=>ctx.lineTo(p.x,p.y));ctx.closePath();ctx.fillStyle=shadeInk(ink,.18+intensity*.34);ctx.fill();
+      // Match internal coplanar edges to their surface; keep real outlines separate.
+      if(roofEdges===null&&opacity===1&&triangle.outlineEdges.some(edge=>!edge)){
+        ctx.save();ctx.strokeStyle=ctx.fillStyle;ctx.lineWidth=.7;ctx.lineCap='butt';ctx.setLineDash([]);ctx.beginPath();
+        for(let i=0;i<3;i++)if(!triangle.outlineEdges[i]){const a=points[i],b=points[(i+1)%3];ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);}
+        ctx.stroke();ctx.restore();
+      }
+      if(roofEdges===null&&triangle.outlineEdges.some(Boolean)){ctx.strokeStyle=shadeInk(ink,.36+intensity*.3);ctx.lineWidth=ghost?1.5:.7;ctx.setLineDash(ghost?[4,3]:[]);ctx.beginPath();for(let i=0;i<3;i++)if(triangle.outlineEdges[i]){const a=points[i],b=points[(i+1)%3];ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);}ctx.stroke();}ctx.restore();}});}if(roofEdges!==null)for(const edge of roofEdges)roofLines.push({edge,entity,ink,opacity,ghost});}
     else if(entity.type==='MESH'){const points=entity.vertices.map(toScreen).filter(finiteScreenPoint),edges=draftRoof?roofEdges.map(edge=>[edge.a,edge.b]):projectionEdges(entity);items.push({depth:points.reduce((s,p)=>s+p.depth,0)/Math.max(1,points.length),draw:()=>{for(const[a,b]of edges)strokeEntity({type:'LINE',start:a,end:b,layer:entity.layer,lineweight:entity.lineweight,linetype:entity.linetype},{color:ink,opacity,dash:ghost?[4,3]:[]});}});}
-    else{const points=geometry.entityPoints(entity,drawingContext()).map(toScreen).filter(finiteScreenPoint);items.push({depth:points.reduce((s,p)=>s+p.depth,0)/Math.max(1,points.length),draw:()=>strokeEntity(entity,{color:ink,opacity,dash:ghost?[4,3]:[]})});}
+    else{const points=geometry.entityPoints(entity,drawingContext()).map(toScreen).filter(finiteScreenPoint);items.push({depth:points.reduce((s,p)=>s+p.depth,0)/Math.max(1,points.length),draw:()=>strokeEntity(entity,{color:ghost||selected?ink:undefined,fallbackColor:ink,opacity,dash:ghost?[4,3]:[]})});}
   };
   entities.forEach(e=>addEntity(e));if(preview)addEntity(preview,true);
   if(roofDraft)roofDragPreviewEntities(roofDraft).forEach(entity=>addEntity(entity,true,true));
@@ -2115,13 +5517,19 @@ function fontSizeForHeight(height,fontFamily){
   if(ratio===undefined){ctx.save();ctx.font=`100px "${fontFamily}"`;const measured=ctx.measureText('H');ratio=(measured.actualBoundingBoxAscent+measured.actualBoundingBoxDescent)/100;ctx.restore();if(!Number.isFinite(ratio)||ratio<=0)ratio=.72;fontCapRatios.set(fontFamily,ratio);}
   return height/ratio;
 }
-function drawAnnotation(entity,{color,opacity=1,grips=false,dash=[]}={}){
+function drawAnnotation(entity,{color,fallbackColor,blockInk,opacity=1,grips=false,dash=[]}={}){
   if(!geometry.annotationPrimitives)return;
   let primitive;try{primitive=geometry.annotationPrimitives(entity,drawingContext());}catch{return;}
-  const ink=inkFor(entity,color);
+  const ink=inkFor(entity,color||fallbackColor);
+  const inlineInk=(rgb,source)=>{
+    if(color)return color;
+    if(source==='bylayer')return inkFor({layer:entity.layer});
+    if(source==='byblock')return blockInk??aci7Ink();
+    return (source==='aci-7'?aci7Ink():rgb)||ink;
+  };
   ctx.save();ctx.globalAlpha=opacity;ctx.strokeStyle=ink;ctx.fillStyle=ink;ctx.lineWidth=1.2;ctx.setLineDash(entityDash(entity,dash));
   const segments=['DIMENSION','LEADER'].includes(entity.type)?primitive.segments||[]:primitive.decorationSegments||[];
-  for(const [a,b]of segments){const start=toScreen(a),end=toScreen(b);if(!finiteScreenPoint(start)||!finiteScreenPoint(end))continue;ctx.beginPath();ctx.moveTo(start.x,start.y);ctx.lineTo(end.x,end.y);ctx.stroke();}
+  for(const [index,[a,b]]of segments.entries()){if(primitive.tickSegmentIndices?.includes(index))continue;const start=toScreen(a),end=toScreen(b);if(!finiteScreenPoint(start)||!finiteScreenPoint(end))continue;ctx.strokeStyle=inlineInk(primitive.decorationColors?.[index],primitive.decorationColorSources?.[index]);ctx.beginPath();ctx.moveTo(start.x,start.y);ctx.lineTo(end.x,end.y);ctx.stroke();}
   ctx.setLineDash([]);for(const triangle of primitive.arrows||[]){const screen=triangle.map(toScreen);if(!screen.every(finiteScreenPoint))continue;ctx.beginPath();ctx.moveTo(screen[0].x,screen[0].y);screen.slice(1).forEach(point=>ctx.lineTo(point.x,point.y));ctx.closePath();ctx.fill();}
   for(const line of primitive.texts){
     const origin=toScreen(line.position),scale=modelWorkspace()?(camera3D().projection==='perspective'?view3d.focalPixels(camera3D(),height)/origin.viewDistance:camera3D().scale):viewScale(),fontSize=Number.isFinite(line.fontCapRatio)&&line.fontCapRatio>0?line.height*scale/line.fontCapRatio:fontSizeForHeight(line.height*scale,line.fontFamily),targetWidth=line.width*scale;
@@ -2130,7 +5538,7 @@ function drawAnnotation(entity,{color,opacity=1,grips=false,dash=[]}={}){
     ctx.save();ctx.translate(origin.x,origin.y);
     if(modelWorkspace()){const angle=(line.rotation%360)*Math.PI/180,c=Math.cos(angle),s=Math.sin(angle),basis=view3d.cameraBasis(camera3D()),along={x:c,y:s,z:0},down={x:s,y:-c,z:0};ctx.transform(view3d.dot3(along,basis.right),-view3d.dot3(along,basis.up),view3d.dot3(down,basis.right),-view3d.dot3(down,basis.up),0,0);}else ctx.rotate(-(line.rotation%360)*Math.PI/180);
     if(line.metricStatus==='registered')ctx.fontKerning='none';ctx.font=`${line.fontStyle==='italic'?'italic ':''}${line.fontWeight==='bold'||Number(line.fontWeight)>=600?'bold ':''}${fontSize}px "${line.fontFamily}"`;ctx.textBaseline='alphabetic';ctx.textAlign=line.align==='center'?'center':'left';
-    const rendered=line.renderText??line.text,measured=ctx.measureText(rendered).width;if(measured>0&&Number.isFinite(measured)){ctx.scale(targetWidth/measured,1);ctx.fillText(rendered,0,0);}ctx.restore();
+    const rendered=line.renderText??line.text,measured=ctx.measureText(rendered).width;if(measured>0&&Number.isFinite(measured)){ctx.scale(targetWidth/measured,1);ctx.fillStyle=inlineInk(line.color,line.colorSource);ctx.fillText(rendered,0,0);}ctx.restore();
   }
   if(grips){ctx.globalAlpha=1;const corners=primitive.boundsPoints.map(toScreen).filter(finiteScreenPoint);if(['TEXT','MTEXT'].includes(entity.type)&&corners.length===4){ctx.strokeStyle='#6a9aba';ctx.setLineDash([3,4]);ctx.beginPath();ctx.moveTo(corners[0].x,corners[0].y);corners.slice(1).forEach(point=>ctx.lineTo(point.x,point.y));ctx.closePath();ctx.stroke();ctx.setLineDash([]);}for(const point of pointsOf(entity).map(toScreen).filter(point=>finiteScreenPoint(point)&&point.x>=-8&&point.x<=width+8&&point.y>=-8&&point.y<=height+8)){ctx.fillStyle='#5d9be6';ctx.strokeStyle='#a9d2ff';ctx.fillRect(point.x-3.5,point.y-3.5,7,7);ctx.strokeRect(point.x-3.5,point.y-3.5,7,7);}}
   ctx.restore();
@@ -2147,13 +5555,15 @@ function drawShapePrimitives(entity,primitive,{color,dash=[],opacity=1,grips=fal
   if(!analyticFill)for(const fill of primitive.fills||[]){const points=Array.isArray(fill)?fill:fill.points;if(points?.length>=3&&path(points,true)){ctx.globalAlpha=opacity*.3;ctx.fill();ctx.globalAlpha=opacity;}}
   for(const[a,b]of primitive.segments||[])if(path([a,b]))ctx.stroke();
   let exactCurve=false;
-  if(!modelWorkspace()&&entity.type==='ELLIPSE'){const center=toScreen(entity.center),major=Math.hypot(entity.major.x,entity.major.y)*viewScale(),minor=major*entity.ratio;if(finiteScreenPoint(center)&&Number.isFinite(major)&&Number.isFinite(minor)&&major>0&&minor>0&&major<1e7){ctx.beginPath();ctx.ellipse(center.x,center.y,major,minor,-Math.atan2(entity.major.y,entity.major.x),0,Math.PI*2);ctx.stroke();exactCurve=true;}}
+  if(!modelWorkspace()&&entity.type==='ELLIPSE'){const center=toScreen(entity.center),major=Math.hypot(entity.major.x,entity.major.y)*viewScale(),minor=major*entity.ratio;if(finiteScreenPoint(center)&&Number.isFinite(major)&&Number.isFinite(minor)&&major>0&&minor>0&&major<1e7){ctx.beginPath();const angle=-Math.atan2(entity.major.y,entity.major.x);if(entity.sweepParam===undefined)ctx.ellipse(center.x,center.y,major,minor,angle,0,Math.PI*2);else ctx.ellipse(center.x,center.y,major,minor,angle,-entity.startParam,-entity.startParam-entity.sweepParam,true);ctx.stroke();exactCurve=true;}}
   if(!modelWorkspace()&&entity.type==='SPLINE'&&primitive.beziers?.length){const spans=primitive.beziers.map(span=>span.map(toScreen));if(spans.every(span=>span.every(finiteScreenPoint))){ctx.beginPath();ctx.moveTo(spans[0][0].x,spans[0][0].y);for(const[,a,b,end]of spans)ctx.bezierCurveTo(a.x,a.y,b.x,b.y,end.x,end.y);ctx.stroke();exactCurve=true;}}
   if(!exactCurve)for(const item of primitive.paths||[]){const points=Array.isArray(item)?item:item.points;if(points?.length&&path(points,Boolean(item.closed)))ctx.stroke();}
   ctx.restore();if(grips){ctx.save();ctx.fillStyle='#5d9be6';ctx.strokeStyle='#a9d2ff';ctx.lineWidth=1;for(const point of pointsOf(entity).map(toScreen).filter(p=>!p.clipped&&finiteScreenPoint(p)&&p.x>=-8&&p.x<=width+8&&p.y>=-8&&p.y<=height+8)){ctx.fillRect(point.x-3.5,point.y-3.5,7,7);ctx.strokeRect(point.x-3.5,point.y-3.5,7,7);}ctx.restore();}
 }
 const rasterImages=new Map();
 async function resolveDrawingImage(resourceId){
+  if(desktop?.adoptDocument)return resolveBoundDrawingImage(resourceId);
+  if(desktop?.adoptDocument&&!documentBootstrapReady)return false;
   if(documentActionBusy||state().command||!desktop?.chooseImageResource)return;
   const owner=editor,before=owner.serialize();syncDesktop();setDocumentBusy(true);
   try{const result=await desktop.chooseImageResource({resourceId});if(result?.canceled)return;if(!result?.ok)throw Error(result?.error||'The image could not be resolved.');if(editor!==owner||owner.serialize()!==before)throw Error('The drawing changed while choosing an image. Resolve it again against the current drawing.');const{id,name,...patch}=result.resource;if(id!==resourceId)throw Error('The selected image resource no longer matches.');resultLog(owner.updateImageResource(resourceId,patch));}
@@ -2172,16 +5582,52 @@ function drawRasterImage(entity,{color,dash=[],opacity=1,grips=false}={}){
   else{ctx.strokeStyle='#d8a26d';ctx.lineWidth=1.2;ctx.setLineDash([5,3]);ctx.beginPath();ctx.moveTo(origin.x,origin.y);ctx.lineTo(along.x,along.y);ctx.lineTo(corner.x,corner.y);ctx.lineTo(up.x,up.y);ctx.closePath();ctx.moveTo(origin.x,origin.y);ctx.lineTo(corner.x,corner.y);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#d8a26d';ctx.font='11px sans-serif';ctx.fillText(resource?.dataURL&&!image?.linecraftError?'Loading image…':'Unresolved image · '+(resource?.name||entity.resourceId),Math.min(origin.x,up.x)+4,Math.min(origin.y,up.y)+14);}
   ctx.restore();if([1,2].includes(state().rasterSettings?.frame)){ctx.save();ctx.globalAlpha=opacity;ctx.strokeStyle=inkFor(entity,color);ctx.lineWidth=Math.max(1.25,Math.min(8,(entity.lineweight??layerFor(entity)?.lineweight??.25)*4));ctx.setLineDash(entityDash(entity,dash));ctx.beginPath();ctx.moveTo(origin.x,origin.y);for(const point of[along,corner,up])ctx.lineTo(point.x,point.y);ctx.closePath();ctx.stroke();ctx.restore();}if(grips){ctx.save();ctx.fillStyle='#5d9be6';ctx.strokeStyle='#a9d2ff';for(const point of[origin,along,corner,up]){ctx.fillRect(point.x-3.5,point.y-3.5,7,7);ctx.strokeRect(point.x-3.5,point.y-3.5,7,7);}ctx.restore();}
 }
-function strokeEntity(entity, {color, dash=[], opacity=1, grips=false}={}) {
+function strokeVertexAlignedPolyline(points,closed,pattern){
+  const {vertexPaths,interiors,closeVertexPath}=geometry.vertexAlignedPolylinePaths(points,closed,pattern);
+  ctx.save();
+  ctx.lineCap='butt';
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  for(const [start,...rest] of vertexPaths){
+    ctx.moveTo(start.x,start.y);
+    for(const point of rest)ctx.lineTo(point.x,point.y);
+  }
+  if(closeVertexPath)ctx.closePath();
+  ctx.stroke();
+  if(interiors.length){
+    if(pattern.includes(0))ctx.lineCap='round';
+    ctx.setLineDash(pattern);
+    ctx.lineDashOffset=pattern[0];
+    ctx.beginPath();
+    for(const [a,b] of interiors){
+      ctx.moveTo(a.x,a.y);
+      ctx.lineTo(b.x,b.y);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+function strokeEntity(entity, {color, fallbackColor, blockInk, dash=[], opacity=1, grips=false}={}) {
   if(architectureOwner(entity))grips=false;
+  if(entity.type==='INSERT'&&geometry.expandedInsertEntities){
+    const insertInk=inkFor(entity,fallbackColor);
+    for(const child of displayInsertChildren(entity)){
+      const childFallback=child.type==='MTEXT'?undefined:fallbackColor||(!entity.colorSource&&!child.colorSource?entity.color:undefined);
+      strokeEntity(child,{color,fallbackColor:childFallback,blockInk:insertInk,dash,opacity});
+    }
+    if(grips)drawShapePrimitives(entity,{},{color:color||fallbackColor,dash,opacity,grips});
+    return;
+  }
+  if(['TEXT','MTEXT','DIMENSION','LEADER'].includes(entity.type)){drawAnnotation(entity,{color,fallbackColor,blockInk,dash,opacity,grips});return;}
+  color ||= fallbackColor;
   if(entity.type==='VIEWPORT'){drawViewportBorder(entity,{color,dash,opacity,grips});return;}
   if(entity.type==='IMAGE'){drawRasterImage(entity,{color,dash,opacity,grips});return;}
-  if(entity.type==='INSERT'&&geometry.expandedInsertEntities){for(const child of displayInsertChildren(entity))strokeEntity(child,{color:color||(!entity.colorSource&&!child.colorSource?entity.color:undefined),dash,opacity});if(grips)drawShapePrimitives(entity,{},{color,dash,opacity,grips});return;}
   if(['ELLIPSE','SPLINE','HATCH'].includes(entity.type)&&geometry.entityDisplayPrimitives){drawShapePrimitives(entity,geometry.entityDisplayPrimitives(entity,drawingContext()),{color,dash,opacity,grips});return;}
-  if(['TEXT','MTEXT','DIMENSION','LEADER'].includes(entity.type)){drawAnnotation(entity,{color,dash,opacity,grips});return;}
   if(entity.type==='MESH'||spatialCurve(entity)||modelWorkspace()&&['CIRCLE','ARC'].includes(entity.type)){for(const[a,b]of projectionEdges(entity))strokeEntity({type:'LINE',start:a,end:b,layer:entity.layer,color:entity.color,...(entity.colorSource?{colorSource:entity.colorSource}:{}),lineweight:entity.lineweight,linetype:entity.linetype},{color,dash,opacity});if(grips)for(const point of pointsOf(entity).map(toScreen).filter(finiteScreenPoint)){ctx.fillStyle='#5d9be6';ctx.fillRect(point.x-3.5,point.y-3.5,7,7);}return;}
   const points = pointsOf(entity).map(toScreen);
   if (!points.length) return;
+  const arcPolyline=entity.type==='PLINE'&&geometry.hasPolylineArcs?.(entity),drawPoints=arcPolyline?geometry.polylineDisplayPoints(entity).map(toScreen):points;
+  if(arcPolyline&&!drawPoints.every(finiteScreenPoint))return;
   const curved=entity.type==='CIRCLE'||entity.type==='ARC';
   if(!curved&&!points.every(finiteScreenPoint))return;
   let circleCenter,circleRadius,drawCircleOutline=true;
@@ -2198,18 +5644,32 @@ function strokeEntity(entity, {color, dash=[], opacity=1, grips=false}={}) {
   }
   ctx.globalAlpha=opacity;
   ctx.strokeStyle=inkFor(entity,color);
-  ctx.lineWidth=Math.max(1.25,Math.min(8,(entity.lineweight||layerFor(entity)?.lineweight||.25)*4));ctx.setLineDash(entityDash(entity,dash));ctx.beginPath();
-  if(curved){
-    if(drawCircleOutline){
-      if(entity.type==='ARC')ctx.arc(circleCenter.x,circleCenter.y,circleRadius,-entity.startAngle*Math.PI/180,-(entity.startAngle+entity.sweepAngle)*Math.PI/180,entity.sweepAngle>0);
-      else ctx.arc(circleCenter.x,circleCenter.y,circleRadius,0,Math.PI*2);
-    }
+  ctx.lineWidth=Math.max(1.25,Math.min(8,(entity.lineweight||layerFor(entity)?.lineweight||.25)*4));
+  // A wide polyline draws its width to scale, with square ends and mitred corners.
+  const wide=entity.type==='PLINE'&&entity.width>0&&entity.width*viewScale()>ctx.lineWidth;
+  if(wide){ctx.save();ctx.lineWidth=entity.width*viewScale();ctx.lineCap='butt';ctx.lineJoin='miter';}
+  const pattern=entityDash(entity,dash);
+  if(entity.type==='PLINE'&&!arcPolyline&&entity.continuousLinetype===false&&pattern.length&&!dash.length&&!modelWorkspace()){
+    strokeVertexAlignedPolyline(points,entity.closed,pattern);
   }else{
-    ctx.moveTo(points[0].x,points[0].y);
-    for (const point of points.slice(1)) ctx.lineTo(point.x,point.y);
-    if (entity.type === 'RECTANG'||['PLINE','POLY3D'].includes(entity.type)&&entity.closed) ctx.closePath();
+    const roundDots=!dash.length&&pattern.includes(0);
+    if(roundDots){ctx.save();ctx.lineCap='round';}
+    ctx.setLineDash(pattern);ctx.beginPath();
+    if(curved){
+      if(drawCircleOutline){
+        if(entity.type==='ARC')ctx.arc(circleCenter.x,circleCenter.y,circleRadius,-entity.startAngle*Math.PI/180,-(entity.startAngle+entity.sweepAngle)*Math.PI/180,entity.sweepAngle>0);
+        else ctx.arc(circleCenter.x,circleCenter.y,circleRadius,0,Math.PI*2);
+      }
+    }else{
+      ctx.moveTo(drawPoints[0].x,drawPoints[0].y);
+      for (const point of drawPoints.slice(1)) ctx.lineTo(point.x,point.y);
+      if (entity.type === 'RECTANG'||['PLINE','POLY3D'].includes(entity.type)&&entity.closed) ctx.closePath();
+    }
+    ctx.stroke();
+    if(roundDots)ctx.restore();
   }
-  ctx.stroke();ctx.setLineDash([]);ctx.globalAlpha=1;
+  if(wide)ctx.restore();
+  ctx.setLineDash([]);ctx.globalAlpha=1;
   if (grips) {
     for(const point of points.filter(point=>finiteScreenPoint(point)&&point.x>=-8&&point.x<=width+8&&point.y>=-8&&point.y<=height+8)) { ctx.fillStyle='#5d9be6';ctx.strokeStyle='#a9d2ff';ctx.lineWidth=1;ctx.fillRect(point.x-3.5,point.y-3.5,7,7);ctx.strokeRect(point.x-3.5,point.y-3.5,7,7); }
   }
@@ -2226,7 +5686,7 @@ function gripPreview() {
   const opposite=entity.points[(drag.index+2)%4];
   return {...entity,points:[{x:pointer.x,y:pointer.y},{x:opposite.x,y:pointer.y},{x:opposite.x,y:opposite.y},{x:pointer.x,y:opposite.y}]};
 }
-function moveSelectionPreview(){if(drag?.mode!=='move-selection'||!pointer)return[];const delta={x:pointer.x-drag.startPaper.x,y:pointer.y-drag.startPaper.y};return selectionObjects().map(object=>{try{return geometry.translateEntity(object,delta);}catch{return null;}}).filter(Boolean);}
+function moveSelectionPreview(){if(drag?.mode!=='move-selection'||!pointer)return[];const delta={x:pointer.x-drag.startPaper.x,y:pointer.y-drag.startPaper.y};return selectionObjects().map(object=>{try{return geometry.translateEntity(object,delta,state());}catch{return null;}}).filter(Boolean);}
 function drawViewportBorder(viewport,{color,dash=[],opacity=1,grips=false}={}){ctx.save();ctx.globalAlpha=opacity;ctx.strokeStyle=color||inkFor(viewport);ctx.lineWidth=Math.max(state().activeViewportId===(viewport.viewportId||viewport.id)?2.5:1.25,Math.min(8,(viewport.lineweight??layerFor(viewport)?.lineweight??.25)*4));ctx.setLineDash(entityDash(viewport,dash));tracePaperBoundary(viewportBoundary(viewport));ctx.stroke();if(grips){ctx.setLineDash([]);for(const point of pointsOf(viewport).map(paperToScreen).filter(finiteScreenPoint)){ctx.fillStyle='#528fca';ctx.strokeStyle='#bfdfff';ctx.lineWidth=1;ctx.fillRect(point.x-3.5,point.y-3.5,7,7);ctx.strokeRect(point.x-3.5,point.y-3.5,7,7);}}ctx.restore();}
 function drawActiveGeometry(includeEdits=true){const preview=includeEdits?gripPreview():null;for(const entity of visibleEntities()){const selected=includeEdits&&state().selectionIds.includes(entity.id);strokeEntity(entity,{color:selected?'#79b9ff':undefined,opacity:preview?.id===entity.id ? .35 : 1,grips:selected&&preview?.id!==entity.id});}if(preview&&preview.type!=='VIEWPORT')strokeEntity(preview,{color:'#79b9ff',dash:[5,4],grips:true});if(!includeEdits)return;for(const object of moveSelectionPreview().filter(object=>object.type!=='VIEWPORT'))strokeEntity(object,{color:'#79b9ff',dash:[5,4]});const anchor=state().commandPoints?.at(-1);if(pointer&&anchor&&state().command==='LINE')strokeEntity({type:'LINE',start:anchor,end:pointer,layer:state().currentLayer},{color:'#c28d4f',dash:[5,4]});if(pointer&&anchor&&state().command==='RECTANG'&&!state().commandData?.spatial)strokeEntity({type:'RECTANG',points:[anchor,{x:pointer.x,y:anchor.y},pointer,{x:anchor.x,y:pointer.y}],layer:state().currentLayer},{color:'#c28d4f',dash:[5,4]});if(pointer&&(!['LINE','RECTANG'].includes(state().command)||state().commandData?.spatial))for(const entity of commandPreviewEntities()||[])if(entity.type!=='VIEWPORT')strokeEntity(entity,{color:'#c28d4f',dash:[5,4]});}
 function drawPaper(){
@@ -2292,6 +5752,8 @@ function draw() {
     if(snap.type.toLowerCase().includes('mid')) {ctx.beginPath();ctx.moveTo(p.x,p.y-6);ctx.lineTo(p.x+6,p.y+5);ctx.lineTo(p.x-6,p.y+5);ctx.closePath();ctx.stroke();}
     else if(snap.type.toLowerCase().includes('center')){ctx.beginPath();ctx.arc(p.x,p.y,5,0,Math.PI*2);ctx.stroke();}
     else if(snap.type.toLowerCase().includes('quad')){ctx.beginPath();ctx.moveTo(p.x,p.y-6);ctx.lineTo(p.x+6,p.y);ctx.lineTo(p.x,p.y+6);ctx.lineTo(p.x-6,p.y);ctx.closePath();ctx.stroke();}
+    else if(snap.type==='intersection'){ctx.beginPath();ctx.moveTo(p.x-6,p.y-6);ctx.lineTo(p.x+6,p.y+6);ctx.moveTo(p.x+6,p.y-6);ctx.lineTo(p.x-6,p.y+6);ctx.stroke();}
+    else if(snap.type==='nearest'){ctx.beginPath();ctx.moveTo(p.x-6,p.y-6);ctx.lineTo(p.x+6,p.y-6);ctx.lineTo(p.x-6,p.y+6);ctx.lineTo(p.x+6,p.y+6);ctx.closePath();ctx.stroke();}
     else if(snap.type==='perpendicular'){ctx.beginPath();ctx.moveTo(p.x-6,p.y-7);ctx.lineTo(p.x-6,p.y+6);ctx.lineTo(p.x+7,p.y+6);ctx.moveTo(p.x-6,p.y);ctx.lineTo(p.x,p.y);ctx.lineTo(p.x,p.y+6);ctx.stroke();}
     else ctx.strokeRect(p.x-5,p.y-5,10,10);
     ctx.restore();
@@ -2374,7 +5836,7 @@ function renderProperties() {
       const resource=state().imageResources?.find(item=>item.id===entity.resourceId),uLength=Math.hypot(entity.uVector.x,entity.uVector.y),vLength=Math.hypot(entity.vVector.x,entity.vVector.y),rotation=Math.atan2(entity.uVector.y,entity.uVector.x)*180/Math.PI;
       box.append(propertyRow('Image resource',resource?.name||entity.resourceId),propertyRow('Image pixels',resource?`${resource.width} × ${resource.height}`:'Unresolved'),propertyRow('Image data',resource?.dataURL?'Embedded in drawing':'Unresolved — resolve source image before plotting'),propertyRow('Resource SHA-256',resource?.sha256||'Not recorded'));
       if(editor.updateRasterSettings){const row=propertyRow('Image frame · drawing-wide',''),frame=document.createElement('select');frame.setAttribute('aria-label','Drawing image frame');frame.title='Drawing-wide IMAGEFRAME setting. 0 hides frames; 1 displays and plots frames; 2 displays frames without plotting. Image pixels and placement are preserved.';for(const[value,label]of [[0,'0 · Hidden'],[1,'1 · Display and plot'],[2,'2 · Display only']]){const option=document.createElement('option');option.value=String(value);option.textContent=label;frame.append(option);}frame.value=String(state().rasterSettings?.frame??0);frame.addEventListener('change',()=>resultLog(editor.updateRasterSettings({frame:Number(frame.value)})));row.lastElementChild.replaceWith(frame);box.append(row);}
-      if(desktop?.chooseImageResource){const resolve=document.createElement('button');resolve.type='button';resolve.className='property-button';resolve.textContent=resource?.dataURL?'Replace image…':'Resolve image…';resolve.setAttribute('aria-label','Resolve drawing image');resolve.title='Choose a local PNG or JPEG for this resource. Physical placement is retained; accepting the image is one drawing edit with Undo.';resolve.addEventListener('click',()=>void resolveDrawingImage(entity.resourceId));box.append(resolve);}
+      if(desktop?.adoptDocument?desktop?.chooseBoundImageResource:desktop?.chooseImageResource){const resolve=document.createElement('button');resolve.type='button';resolve.className='property-button';resolve.textContent=resource?.dataURL?'Replace image…':'Resolve image…';resolve.setAttribute('aria-label','Resolve drawing image');resolve.title='Choose a local PNG or JPEG for this resource. Physical placement is retained; accepting the image is one drawing edit with Undo.';resolve.addEventListener('click',()=>void resolveDrawingImage(entity.resourceId));box.append(resolve);}
       pointProperties(box,'Image insertion',entity.position,position=>editor.setImageProperties(entity.id,{position}));
       box.append(numberProperty('Image width',uLength,'Image physical width',value=>editor.setImageProperties(entity.id,{uVector:{x:entity.uVector.x*value/uLength,y:entity.uVector.y*value/uLength}}),{min:0,kind:'length'}),numberProperty('Image height',vLength,'Image physical height',value=>editor.setImageProperties(entity.id,{vVector:{x:entity.vVector.x*value/vLength,y:entity.vVector.y*value/vLength}}),{min:0,kind:'length'}),numberProperty('Image rotation',rotation,'Image rotation',value=>{const radians=(value-rotation)*Math.PI/180,c=Math.cos(radians),s=Math.sin(radians),rotate=p=>({x:p.x*c-p.y*s,y:p.x*s+p.y*c});return editor.setImageProperties(entity.id,{uVector:rotate(entity.uVector),vVector:rotate(entity.vVector)});},{kind:'angle'}));
       box.append(propertyRow('Affine U vector',`${lengthFormat(entity.uVector.x)}, ${lengthFormat(entity.uVector.y)}`),propertyRow('Affine V vector',`${lengthFormat(entity.vVector.x)}, ${lengthFormat(entity.vVector.y)}`));
@@ -2392,7 +5854,12 @@ function renderProperties() {
       pointProperties(box,'Dimension placement',entity.placement,placement=>editor.setDimensionProperties(entity.id,{placement}));
     }else if(entity.type==='ELLIPSE'){
       const major=Math.hypot(entity.major.x,entity.major.y);box.append(propertyRow('Center X / Y',`${lengthFormat(entity.center.x)} / ${lengthFormat(entity.center.y)}`),propertyRow('Major radius',lengthFormat(major)),propertyRow('Minor radius',lengthFormat(major*entity.ratio)),propertyRow('Axis rotation',angleFormat(Math.atan2(entity.major.y,entity.major.x)*180/Math.PI)));
-      if(editor.setAdvancedProperties){box.append(numberProperty('Axis ratio',entity.ratio,'Ellipse axis ratio',ratio=>editor.setAdvancedProperties(entity.id,{ratio}),{min:0}));pointProperties(box,'Ellipse center',entity.center,center=>editor.setAdvancedProperties(entity.id,{center}));}
+      if(editor.setAdvancedProperties){box.append(numberProperty('Axis ratio',entity.ratio,'Ellipse axis ratio',ratio=>editor.setAdvancedProperties(entity.id,{ratio}),{min:0}));pointProperties(box,'Ellipse center',entity.center,center=>editor.setAdvancedProperties(entity.id,{center}));
+        if(entity.sweepParam!==undefined){
+          box.append(numberProperty('Start parameter',entity.startParam*180/Math.PI,'Ellipse arc start parameter',value=>editor.setAdvancedProperties(entity.id,{startParam:value*Math.PI/180}),{kind:'angle'}),numberProperty('Sweep parameter',entity.sweepParam*180/Math.PI,'Ellipse arc sweep parameter',value=>editor.setAdvancedProperties(entity.id,{sweepParam:value*Math.PI/180}),{kind:'angle'}));
+          const note=document.createElement('p');note.className='empty-property';note.textContent='Stored parameters follow the major axis. Start is 0 to less than one turn; sweep is greater than 0 and less than one turn.';box.append(note);
+        }
+      }
     }else if(entity.type==='SPLINE'){
       box.append(propertyRow('Degree',entity.degree),propertyRow('Control vertices',entity.controlPoints.length),propertyRow('Knots',entity.knots.length),propertyRow('Closed',entity.closed?'Yes':'No'));const note=document.createElement('p');note.className='empty-property';note.textContent='Drag a blue control-vertex grip to reshape the cubic curve.';box.append(note);
     }else if(entity.type==='HATCH'){
@@ -2411,10 +5878,10 @@ function renderProperties() {
       box.append(propertyRow('Center X / Y',`${lengthFormat(entity.center.x)} / ${lengthFormat(entity.center.y)}`),propertyRow('Radius',lengthFormat(entity.radius)),propertyRow('Start angle',angleFormat(entity.startAngle)),propertyRow('Sweep angle',angleFormat(entity.sweepAngle)),propertyRow('Arc length',lengthFormat(entity.radius*Math.abs(entity.sweepAngle)*Math.PI/180)));
       if(entity.type==='ARC'&&geometry.arcPoint){for(const [label,fraction] of [['Start X / Y',0],['End X / Y',1]]){const point=geometry.arcPoint(entity,fraction);box.append(propertyRow(label,`${lengthFormat(point.x)} / ${lengthFormat(point.y)}`));}}
     } else if(entity.type==='PLINE'){
-      const vertices=entity.points,edges=vertices.slice(1).map((point,index)=>[vertices[index],point]);if(entity.closed)edges.push([vertices.at(-1),vertices[0]]);
-      const length=edges.reduce((total,[a,b])=>total+Math.hypot(b.x-a.x,b.y-a.y),0);
+      const vertices=entity.points,{length,area}=geometry.polylineMeasure(entity),arcs=(entity.bulges||[]).filter(Boolean).length;
       box.append(propertyRow('Vertices',vertices.length),propertyRow('Closed',entity.closed?'Yes':'No'),propertyRow('Length',lengthFormat(length)),propertyRow('First vertex X / Y',`${lengthFormat(vertices[0].x)} / ${lengthFormat(vertices[0].y)}`));
-      if(entity.closed){const origin=vertices[0],area=Math.abs(edges.reduce((total,[a,b])=>total+(a.x-origin.x)*(b.y-origin.y)-(b.x-origin.x)*(a.y-origin.y),0))/2;box.append(propertyRow('Area',areaFormat(area)));}
+      if(arcs)box.append(propertyRow('Arc segments',arcs));if(entity.width)box.append(propertyRow('Global width',lengthFormat(entity.width)));
+      if(entity.closed)box.append(propertyRow('Area',areaFormat(area)));
     } else if(entity.type==='RECTANG'&&entity.points?.length===4){
       const [a,b,,d]=entity.points;const w=Math.hypot(b.x-a.x,b.y-a.y),h=Math.hypot(d.x-a.x,d.y-a.y);
       const angle=(Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI+360)%360;
@@ -2455,7 +5922,30 @@ function renderLayerManager(){
 }
 function showLayerManager(){if(documentActionBusy)return;discardRoofGripDraft();flushViewportNavigation();closePalettes();hideCompletion();if(state().command)editor.cancel();$('layer-manager-error').textContent='';$('layer-manager-dialog').showModal();renderLayerManager();}
 function closeLayerManager(){$('layer-manager-dialog').close();finishDialogReload();canvas.focus();}
-function entityDash(entity,dash=[]){if(dash.length)return dash;const type=String(entity.linetype&&entity.linetype!=='BYLAYER'?entity.linetype:layerFor(entity)?.linetype).toUpperCase();return currentLayout()?(({DASHED:[4,2],CENTER:[8,2,1,2],HIDDEN:[2,1]})[type]||[]).map(value=>value*paperView().scale):({DASHED:[10,6],CENTER:[16,5,3,5],HIDDEN:[6,4]})[type]||[];}
+function entityDash(entity,dash=[]){
+  if(dash.length)return dash;
+  const layer=layerFor(entity),layout=currentLayout(),is3D=modelWorkspace(),document=state();
+  const viewport=layout?renderingViewport():null,settings=document.settings;
+  if(!is3D&&document.dxfLinetypes?.length){
+    const outputScale=viewport&&settings.dxfPaperLinetypeScale!==0?paperView().scale:viewScale();
+    const retained=geometry.projectDXFLinetypePattern(entity,layer,document,outputScale);
+    if(retained)return retained;
+  }
+  const type=String(entity.linetype&&entity.linetype!=='BYLAYER'?entity.linetype:layer?.linetype).toUpperCase();
+  const pattern=layout
+    ? (({DASHED:[4,2],CENTER:[8,2,1,2],HIDDEN:[2,1]})[type]||[]).map(value=>value*paperView().scale)
+    : ({DASHED:[10,6],CENTER:[16,5,3,5],HIDDEN:[6,4]})[type]||[];
+  if(!pattern.length||(layout&&is3D))return pattern;
+  const scalable=!is3D&&entity.type!=='VIEWPORT';
+  const modelToPaper=scalable&&viewport&&settings.dxfPaperLinetypeScale===0
+    ?geometry.modelUnitMillimeters(settings)/viewport.scaleDenominator:1;
+  const drawingScale=scalable?(settings.dxfGlobalLinetypeScale??1):1;
+  const scale=(modelToPaper*drawingScale)*(entity.dxfLinetypeScale??1);
+  if(scale===1)return pattern;
+  const scaled=pattern.map(value=>value*scale);
+  const period=scaled.reduce((sum,value)=>sum+value,0);
+  return Number.isFinite(period)&&period>0?scaled:pattern;
+}
 function setPaperView(view){const result=editor.setPaperView?editor.setPaperView(view):{ok:true};if(!editor.setPaperView)state().paperViewport=view;return result;}
 function fitPaper(){const layout=currentLayout();if(!layout)return;setPaperView({center:{x:layout.paper.widthMm/2,y:layout.paper.heightMm/2},scale:Math.max(1e-6,Math.min(1e6,Math.min(Math.max(10,width-100)/layout.paper.widthMm,Math.max(10,height-80)/layout.paper.heightMm)))});}
 function enterSpace(space,layoutId=null,viewportId=null){if(documentActionBusy||!editor.setSpace)return;discardRoofGripDraft();clearRoofDragPreview();flushViewportNavigation();editor.cancel();orbitMode=null;orbitPivot=null;drag=null;pointer=null;rawPointer=null;snap=null;selectedSubobject=null;overlapCycle=null;selectedViewportId=viewportId;viewportNavigationDraft=null;const result=editor.setSpace(space,layoutId,viewportId);if(result?.ok===false){resultLog(result);return;}update();canvas.focus();}
@@ -2471,15 +5961,51 @@ function renderSpaceTabs(){
   const layout=currentLayout(),viewport=selectedViewport();$('page-setup-button').textContent=layout?'Page setup':'New layout';$('new-viewport-button').hidden=!layout;$('viewport-shape-control').hidden=!layout;$('viewport-lock-button').hidden=!viewport;$('viewport-scale-control').hidden=!viewport;$('viewport-view-control').hidden=!viewport;$('viewport-lock-button').textContent=viewport?.locked?'Viewport locked':'Viewport unlocked';$('viewport-lock-button').setAttribute('aria-pressed',String(Boolean(viewport?.locked)));$('viewport-lock-button').title=viewport?.locked?'Unlock to change viewport scale. Wheel and middle drag navigate the sheet while locked.':'Unlocked: wheel and middle drag change this model view. Lock after setting the scale.';if(viewport){populateViewportScalePicker($('viewport-scale'),viewport);populateViewportViewPicker($('viewport-view'),viewport);}
   $('space-mode-button').textContent=currentViewport()?'VIEWPORT MODEL':paperSpace()?'PAPER · mm':'MODEL';$('space-mode-button').title=currentViewport()?'Return to paper space':layout?'Enter selected viewport model space':'Standalone model space';
 }
+function closeLayoutNameField(){layoutFieldOpening=null;layoutFieldSession=null;isolatedLayoutField?.destroy();isolatedLayoutField=null;hideLayoutTextMenu();}
+function hideLayoutTextMenu(){const menu=$('layout-text-menu');if(menu)menu.hidden=true;}
+let layoutMenuIndex=0;
+function selectLayoutTextMenu(index){const buttons=[...$('layout-text-menu').querySelectorAll('button')];layoutMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===layoutMenuIndex?'2px solid #aff0df':'');$('layout-menu-status').textContent=buttons[layoutMenuIndex].textContent;}
+function showLayoutTextMenu(){if(!isolatedLayoutField?.focused())return;$('layout-text-menu').hidden=false;selectLayoutTextMenu(0);}
+function layoutTextMenuKey(event){
+  if($('layout-text-menu').hidden)return false;
+  if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectLayoutTextMenu(event.key==='Home'?0:event.key==='End'?4:layoutMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}
+  if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('layout-text-menu').querySelectorAll('button')[layoutMenuIndex].dataset.textAction;hideLayoutTextMenu();void editBoundFocusedText(action);return true;}
+  if(event.key==='Escape'){event.preventDefault();hideLayoutTextMenu();return true;}
+  if(event.key==='Tab')hideLayoutTextMenu();return false;
+}
+async function openIsolatedLayoutName(value,session){
+  const opening=Object.freeze({}),dialog=$('page-setup-dialog');layoutFieldOpening=opening;
+  try{
+    const field=await createLayoutNameField({host:$('layout-name-host'),dialog,value,onAction:action=>{hideLayoutTextMenu();void editBoundFocusedText(action);},onSubmit:()=>{if(layoutFieldSession===session)$('page-setup-form').requestSubmit();},onCancel:closePageSetup,onTab:backward=>$(backward?'page-setup-close':'layout-paper-size').focus(),onContext:showLayoutTextMenu,onMenuKey:layoutTextMenuKey});
+    if(layoutFieldOpening!==opening||layoutFieldSession!==session||session.editor!==editor||!dialog.open){field.destroy();return;}
+    isolatedLayoutField=Object.freeze({...field,session});layoutFieldOpening=null;field.focus();field.element.select();
+  }catch{if(layoutFieldOpening===opening&&layoutFieldSession===session){closePageSetup();toast('The layout name could not open. Your drawing is unchanged.');}}
+}
+function pageSetupCanApply(session){
+  if(!session||layoutFieldSession!==session||session.editor!==editor||session.layoutId!==pageSetupLayoutId||session.generation!==getEditorDocumentGeneration(editor)||session.revision!==state().revision||session.content!==serializedDrawing()||!$('page-setup-dialog').open||layoutFieldOpening||documentActionBusy||documentActionLease)return false;
+  if(session.layoutId&&!state().layouts?.some(layout=>layout.id===session.layoutId))return false;
+  if(desktop?.adoptDocument&&(!isolatedLayoutField?.live()||isolatedLayoutField.session!==session||isolatedLayoutField.element.disabled||isolatedLayoutField.element.readOnly||!documentBootstrapReady||!documentBinding||documentBindingFailure||documentResumeArmed||documentResumeRecovery||documentReloadPreparation||documentAdoptionPending||documentBindingPending||documentAcquisitionIntent||documentAcquisitionRecovery||closingApplication||documentBindingAcceptedEditor!==editor||documentBindingAcceptedGeneration!==getEditorDocumentGeneration(editor)||documentBindingAcceptedText!==serializedDrawing()))return false;
+  return true;
+}
+function applyPageSetup(){
+  const session=layoutFieldSession;if(!pageSetupCanApply(session))return false;
+  const field=isolatedLayoutField?.element||(!desktop?.adoptDocument?$('layout-name-input'):null);
+  if(!field||!field.reportValidity())return false;
+  if(field.value.length>255){$('page-setup-error').textContent='Layout names must be 255 characters or fewer.';field.focus();return false;}
+  if(!$('page-setup-form').reportValidity()||!pageSetupCanApply(session))return false;
+  const patch={name:field.value,paper:pageSetupPaper()},result=session.layoutId?editor.updateLayout(session.layoutId,patch):editor.addLayout(patch.name,patch.paper);
+  if(result?.ok===false){$('page-setup-error').textContent=result.message;return false;}
+  const created=!session.layoutId,id=session.layoutId||result.layoutId;closePageSetup();selectedViewportId=null;enterSpace('paper',id);if(created)fitPaper();resultLog(result);return true;
+}
 function showPageSetup(create=false){
-  if(documentActionBusy||!editor.addLayout)return;
+  if(documentActionBusy||documentActionLease||!editor.addLayout)return;
   discardRoofGripDraft();flushViewportNavigation();closePalettes();hideCompletion();editor.cancel();
-  const layout=create?null:currentLayout(),paper=layout?.paper||{size:'A3',orientation:'landscape',widthMm:420,heightMm:297};pageSetupLayoutId=layout?.id||null;
+  closeLayoutNameField();const layout=create?null:currentLayout(),paper=layout?.paper||{size:'A3',orientation:'landscape',widthMm:420,heightMm:297};pageSetupLayoutId=layout?.id||null;layoutFieldSession=Object.freeze({editor,layoutId:pageSetupLayoutId,generation:getEditorDocumentGeneration(editor),revision:state().revision,content:serializedDrawing()});layoutPaperRevision++;
   const sizes=geometry.PAPER_SIZES||{};fillOptions('layout-paper-size',[...Object.keys(sizes),'Custom'],paper.size);
   for(const option of $('layout-paper-size').options){const preset=sizes[option.value];option.textContent=preset?`${option.value} · ${preset.widthMm} × ${preset.heightMm} mm`:'Custom';}
-  $('layout-name-input').value=layout?.name||`Layout ${(state().layouts?.length||0)+1}`;$('layout-orientation').value=paper.orientation;
+  const name=layout?.name||`Layout ${(state().layouts?.length||0)+1}`;if(!desktop?.adoptDocument)$('layout-name-input').value=name;$('layout-orientation').value=paper.orientation;
   $('layout-paper-width').value=String(paper.widthMm);$('layout-paper-height').value=String(paper.heightMm);
-  $('page-setup-title').textContent=layout?'Page setup':'Create paper layout';$('page-setup-error').textContent='';refreshPageSetup();$('page-setup-dialog').showModal();
+  $('page-setup-title').textContent=layout?'Page setup':'Create paper layout';$('page-setup-error').textContent='';refreshPageSetup();if(!$('page-setup-dialog').open)$('page-setup-dialog').showModal();if(desktop?.adoptDocument)void openIsolatedLayoutName(name,layoutFieldSession);
 }
 function pageSetupPaper(){
   const paper={size:$('layout-paper-size').value,orientation:$('layout-orientation').value};
@@ -2499,7 +6025,7 @@ function refreshPageSetup(){
   const[w,h]=paper.orientation==='portrait'?[preset.widthMm,preset.heightMm]:[preset.heightMm,preset.widthMm];
   $('layout-paper-width').value=String(w);$('layout-paper-height').value=String(h);$('layout-paper-preview').textContent=`${w} × ${h} millimeters · paper coordinates stay independent of the model`;
 }
-function closePageSetup(){$('page-setup-dialog').close();finishDialogReload();canvas.focus();}
+function closePageSetup(){closeLayoutNameField();$('page-setup-dialog').close();finishDialogReload();canvas.focus();}
 function updateSelectedViewport(patch){flushViewportNavigation();const layout=currentLayout(),viewport=selectedViewport();return layout&&viewport?editor.updateViewport(layout.id,viewport.id,patch):{ok:false,message:'Select a viewport frame first.'};}
 function viewportScalePreference(){return ['in','ft'].includes(state().settings.units)?'architectural':'ratios';}
 function viewportScaleMatch(value){return geometry.matchViewportScale(value,{preferredGroup:viewportScalePreference()});}
@@ -2515,7 +6041,7 @@ function populateViewportScalePicker(select,viewport){
   const current=select.querySelector('option[value="current-custom"]'),match=viewportScaleMatch(viewport.scaleDenominator);current.hidden=Boolean(match);current.textContent=`Custom · 1:${String(viewport.scaleDenominator)}`;select.value=match?viewportScaleOptionValue(match):'current-custom';select.disabled=Boolean(viewport.locked);select.title=`${viewport.locked?'Unlock to change viewport scale. ':''}Viewport scale: ${viewportScaleLabel(viewport.scaleDenominator)}. Exact denominator: ${String(viewport.scaleDenominator)}. ${viewportScaleDescription(viewport.scaleDenominator)}`;
 }
 function viewportScaleChoice(select){
-  const value=select.value;flushViewportNavigation();if(value==='custom'){showViewportScaleDialog();return;}
+  const value=select.value;if(value==='custom'){if(documentActionBusy||documentActionLease)return;showViewportScaleDialog();return;}flushViewportNavigation();
   const item=geometry.getViewportScale(value);setViewportScale(item?.scaleDenominator??value);
 }
 function setViewportScale(value,{target=null}={}){
@@ -2523,15 +6049,54 @@ function setViewportScale(value,{target=null}={}){
   let scaleDenominator;try{scaleDenominator=geometry.parseViewportScale(value);}catch(error){const result={ok:false,message:error.message||'Enter a valid viewport scale.'};$('viewport-scale-error').textContent=result.message;return resultLog(result);}
   const result=resultLog(target?editor.updateViewport(target.layoutId,target.viewportId,{scaleDenominator}):updateSelectedViewport({scaleDenominator}));if(result?.ok===false)$('viewport-scale-error').textContent=result.message;return result;
 }
+function viewportScaleInput(){return isolatedViewportScaleField?.element||(!desktop?.adoptDocument?$('viewport-custom-scale'):null);}
+function closeViewportScaleField(){viewportScaleFieldOpening=null;viewportScaleFieldSession=null;isolatedViewportScaleField?.destroy();isolatedViewportScaleField=null;hideViewportScaleTextMenu();}
+function hideViewportScaleTextMenu(){const menu=$('viewport-scale-text-menu');if(menu)menu.hidden=true;}
+let viewportScaleMenuIndex=0;
+function selectViewportScaleTextMenu(index){const buttons=[...$('viewport-scale-text-menu').querySelectorAll('button')];viewportScaleMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===viewportScaleMenuIndex?'2px solid #aff0df':'');$('viewport-scale-menu-status').textContent=buttons[viewportScaleMenuIndex].textContent;}
+function showViewportScaleTextMenu(){if(!isolatedViewportScaleField?.focused())return;$('viewport-scale-text-menu').hidden=false;selectViewportScaleTextMenu(0);}
+function viewportScaleTextMenuKey(event){
+  if($('viewport-scale-text-menu').hidden)return false;
+  if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectViewportScaleTextMenu(event.key==='Home'?0:event.key==='End'?4:viewportScaleMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}
+  if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('viewport-scale-text-menu').querySelectorAll('button')[viewportScaleMenuIndex].dataset.textAction;hideViewportScaleTextMenu();void editBoundFocusedText(action);return true;}
+  if(event.key==='Escape'){event.preventDefault();hideViewportScaleTextMenu();return true;}
+  if(event.key==='Tab')hideViewportScaleTextMenu();return false;
+}
+async function openIsolatedViewportScale(value,session){
+  const opening=Object.freeze({}),dialog=$('viewport-scale-dialog');viewportScaleFieldOpening=opening;
+  try{
+    const field=await createViewportScaleField({host:$('viewport-scale-host'),dialog,value,onInput:refreshViewportScalePreview,onAction:action=>{hideViewportScaleTextMenu();void editBoundFocusedText(action);},onSubmit:()=>{if(viewportScaleFieldSession===session)$('viewport-scale-form').requestSubmit();},onCancel:closeViewportScaleDialog,onTab:backward=>$(backward?'viewport-scale-apply':'viewport-scale-cancel').focus(),onContext:showViewportScaleTextMenu,onMenuKey:viewportScaleTextMenuKey});
+    if(viewportScaleFieldOpening!==opening||viewportScaleFieldSession!==session||session.editor!==editor||viewportScaleTarget!==session.target||!dialog.open){field.destroy();return;}
+    isolatedViewportScaleField=Object.freeze({...field,session});viewportScaleFieldOpening=null;refreshViewportScalePreview();field.focus();field.element.select();
+  }catch{if(viewportScaleFieldOpening===opening&&viewportScaleFieldSession===session){closeViewportScaleDialog();toast('The viewport scale could not open. Your drawing is unchanged.');}}
+}
+function viewportScaleCanApply(session){
+  if(!session||viewportScaleFieldSession!==session||session.editor!==editor||session.target!==viewportScaleTarget||session.generation!==getEditorDocumentGeneration(editor)||session.revision!==state().revision||session.content!==serializedDrawing()||!$('viewport-scale-dialog').open||viewportScaleFieldOpening||documentActionBusy||documentActionLease)return false;
+  const viewport=state().layouts?.find(layout=>layout.id===session.target.layoutId)?.viewports.find(view=>view.id===session.target.viewportId);if(!viewport||viewport.locked)return false;
+  if(desktop?.adoptDocument&&(!isolatedViewportScaleField?.live()||isolatedViewportScaleField.session!==session||isolatedViewportScaleField.element.disabled||isolatedViewportScaleField.element.readOnly||!documentBootstrapReady||!documentBinding||documentBindingFailure||documentResumeArmed||documentResumeRecovery||documentReloadPreparation||documentAdoptionPending||documentBindingPending||documentAcquisitionIntent||documentAcquisitionRecovery||closingApplication||documentBindingAcceptedEditor!==editor||documentBindingAcceptedGeneration!==getEditorDocumentGeneration(editor)||documentBindingAcceptedText!==serializedDrawing()))return false;
+  return true;
+}
+function applyViewportScale(){
+  const session=viewportScaleFieldSession;if(!viewportScaleCanApply(session))return false;
+  const field=viewportScaleInput();if(!field||!field.reportValidity())return false;
+  if(field.value.length>256){$('viewport-scale-error').textContent='Enter a viewport scale with 256 characters or fewer.';field.focus();return false;}
+  if(!$('viewport-scale-form').reportValidity()||!viewportScaleCanApply(session))return false;
+  const result=setViewportScale(field.value,{target:session.target});if(result?.ok===false)return false;if(viewportScaleFieldSession===session)closeViewportScaleDialog();return true;
+}
 function showViewportScaleDialog(){
-  discardRoofGripDraft();
-  flushViewportNavigation();const viewport=selectedViewport(),layout=currentLayout();if(!viewport||!layout)return;if(viewport.locked){toast('Unlock the viewport before changing its scale.');renderSpaceTabs();return;}viewportScaleTarget={layoutId:layout.id,viewportId:viewport.id};$('viewport-custom-scale').value=String(viewport.scaleDenominator);$('viewport-scale-context').textContent=`${layout.name} · ${currentViewport()?.id===viewport.id?'active model viewport':'selected viewport frame'} · unlocked`;$('viewport-scale-error').textContent='';refreshViewportScalePreview();renderSpaceTabs();$('viewport-scale-dialog').showModal();$('viewport-custom-scale').focus();$('viewport-custom-scale').select();
+  if(documentActionBusy||documentActionLease)return;
+  discardRoofGripDraft();flushViewportNavigation();const viewport=selectedViewport(),layout=currentLayout();if(!viewport||!layout)return;if(viewport.locked){toast('Unlock the viewport before changing its scale.');renderSpaceTabs();return;}
+  closeViewportScaleField();viewportScaleTarget=Object.freeze({layoutId:layout.id,viewportId:viewport.id});viewportScaleFieldSession=Object.freeze({editor,target:viewportScaleTarget,generation:getEditorDocumentGeneration(editor),revision:state().revision,content:serializedDrawing()});
+  const value=String(viewport.scaleDenominator);if(!desktop?.adoptDocument)$('viewport-custom-scale').value=value;
+  $('viewport-scale-context').textContent=`${layout.name} · ${currentViewport()?.id===viewport.id?'active model viewport':'selected viewport frame'} · unlocked`;$('viewport-scale-error').textContent='';$('viewport-scale-preview').textContent='';renderSpaceTabs();if(!$('viewport-scale-dialog').open)$('viewport-scale-dialog').showModal();
+  if(desktop?.adoptDocument)void openIsolatedViewportScale(value,viewportScaleFieldSession);else{refreshViewportScalePreview();$('viewport-custom-scale').focus();$('viewport-custom-scale').select();}
 }
 function refreshViewportScalePreview(){
-  try{const value=geometry.parseViewportScale($('viewport-custom-scale').value),label=viewportScaleLabel(value);$('viewport-scale-preview').textContent=`${label}${label===`1:${String(value)}`?'':` · 1:${String(value)}`}\n${viewportScaleDescription(value)}`;$('viewport-scale-preview').dataset.valid='true';$('viewport-scale-error').textContent='';}
+  const field=viewportScaleInput();if(!field)return;
+  try{const value=geometry.parseViewportScale(field.value),label=viewportScaleLabel(value);$('viewport-scale-preview').textContent=`${label}${label===`1:${String(value)}`?'':` · 1:${String(value)}`}\n${viewportScaleDescription(value)}`;$('viewport-scale-preview').dataset.valid='true';$('viewport-scale-error').textContent='';}
   catch(error){$('viewport-scale-preview').textContent=error.message||'Enter a viewport scale.';$('viewport-scale-preview').dataset.valid='false';}
 }
-function closeViewportScaleDialog(){$('viewport-scale-dialog').close();viewportScaleTarget=null;update();finishDialogReload();canvas.focus();}
+function closeViewportScaleDialog(){closeViewportScaleField();$('viewport-scale-dialog').close();viewportScaleTarget=null;update();finishDialogReload();canvas.focus();}
 function viewportScaleProperty(viewport){const row=propertyRow('Standard scale',''),select=document.createElement('select');select.id='viewport-properties-scale';select.setAttribute('aria-label','Viewport standard scale');populateViewportScalePicker(select,viewport);select.addEventListener('change',()=>viewportScaleChoice(select));row.classList.add('viewport-scale-property');row.lastElementChild.replaceWith(select);return row;}
 const viewportViewPresets=['top','front','right','left','back','bottom','iso'];
 function populateViewportViewPicker(select,viewport){
@@ -2583,6 +6148,8 @@ function updateStatus() {
   if(ordinaryGripStage){$('command-prompt').textContent=currentPrompt();$('command-state').textContent='Grip stretch';input.placeholder='Destination X,Y / @offset · Escape cancels';$('canvas-note').textContent=ordinaryGripStage.error||'Grip preview only · release, then click a destination or enter coordinates · Escape cancels';}
 }
 function update() {
+  updateArchitectureWallFields();
+  updateQueuedOpenControl();updateAcquiredOpenControl();
   syncOrdinaryGripStage();
   observePointSubmissions();syncPointOverride();
   syncGripAcquisition();
@@ -2592,7 +6159,7 @@ function update() {
   $('command-prompt').textContent=currentPrompt();
   const phase=state().commandPhase;
   const placeholders={selection:'Select objects, then Enter…',mode:'Single or Multiple…',angle:'Angle in drawing input units or point…',rotation:'Rotation in drawing angle input units…',height:'Positive text height…',text:'Text content…',position:'Text insertion point…','first-corner':'First text-box corner…','second-corner':'Opposite text-box corner…','mtext-height':'Positive text height…','origin-first':'First dimension origin…','origin-second':'Second dimension origin…',placement:'Dimension placement…',distance:'Positive offset distance…',factor:'Positive scale factor…',object:'Pick a source object…','delete-choice':'Yes / No; Enter keeps sources…','clipboard-ready':'Writing drawing clipboard…','first-break':'First break point…','second-break':'Second break point…','arc-first':'Arc start point…','arc-second':'Point on the arc…','arc-third':'Arc end point…'};
-  Object.assign(placeholders,{'viewport-polygon':'Next paper vertex · C closes · U undoes…','viewport-object':'Pick a closed paper polyline or rectangle…','join-selection':'Select additional paths, then Enter…','axis-first':'First axis endpoint or Center (C)…','axis-second':'Other endpoint of first axis…','ellipse-center':'Ellipse center…','major-endpoint':'First-axis endpoint…','minor-distance':'Other-axis distance or point…','control-point':'Next cubic control vertex or Enter…',vertex:'Angle vertex…','ray-first':'Point on first angle ray…','ray-second':'Point on second angle ray…','window-first':'First crossing-window corner…','window-second':'Opposite crossing-window corner…','block-base':'Block base point…',boundary:'Pick one closed boundary edge…','first-line':'Pick first retained line side…','second-line':'Pick second retained line side…'});
+  Object.assign(placeholders,{'viewport-polygon':'Next paper vertex · C closes · U undoes…','viewport-object':'Pick a closed paper polyline or rectangle…','join-selection':'Select additional paths, then Enter…','axis-first':'First axis endpoint, Arc (A) or Center (C)…','axis-second':'Other endpoint of first axis…','ellipse-center':'Ellipse center…','major-endpoint':'First-axis endpoint…','minor-distance':'Other-axis distance or point…','ellipse-start':'Start angle/parameter or endpoint ray…','ellipse-end':'End angle/parameter or endpoint ray…','control-point':'Next cubic control vertex or Enter…',vertex:'Angle vertex…','ray-first':'Point on first angle ray…','ray-second':'Point on second angle ray…','window-first':'First crossing-window corner…','window-second':'Opposite crossing-window corner…','block-base':'Block base point…',boundary:'Pick one closed boundary edge…','first-line':'Pick first retained line side…','second-line':'Pick second retained line side…'});
   input.placeholder=placeholders[phase]||(phase==='radius'?(state().commandData?.diameter?'Diameter or point…':'Radius or point…'):state().commandData?.targetKind==='object'?'Pick a line near the part to edit…':state().command?'X,Y or @offset…':'Type a command or coordinate…');
   if(state().commandData?.targetKind==='none'&&!['view-vector','plan-choice'].includes(phase))input.placeholder='Enter the requested value or option…';
   if(phase==='zoom-option')input.placeholder='Extents (E) or paper-mm/model-unit factorXP…';
@@ -2607,8 +6174,8 @@ function update() {
   $('entity-count').textContent=`${activeObjects().length} object${activeObjects().length===1?'':'s'}`;
   document.querySelectorAll('[data-tool]').forEach(button=>button.classList.toggle('active',button.dataset.tool===(state().command || (panTool?'PAN':'SELECT'))));
   canvas.style.cursor=panTool||orbitMode||['pan','orbit'].includes(drag?.mode)?'grabbing':'none';
-  const notes={selection:'Select objects • Enter to continue',mode:'Enter Single or Multiple',angle:`Enter an angle (${state().settings?.angularInputUnit||'degrees'}) or click a direction`,distance:'Enter a positive offset distance',factor:'Enter a positive scale factor or pick a distance',object:state().command?.startsWith('DIM')?'Pick the circle to dimension':'Pick a source object • Enter to finish',position:'Pick or enter a text insertion point',height:'Enter text height • Enter uses the style default',rotation:'Enter text rotation • Enter uses the style default','first-corner':'Pick or enter the first text-box corner','second-corner':'Pick opposite corner • H to change text height','mtext-height':'Enter the multiline text height','origin-first':'Pick or enter the first dimension origin','origin-second':'Pick or enter the second dimension origin',placement:state().command==='DIMLINEAR'?'Place dimension • H / V chooses its axis':'Pick or enter the dimension placement','delete-choice':'Delete sources? Yes / No • Enter keeps them','clipboard-ready':'Writing drawing clipboard…','first-break':'Pick or enter the first break point','second-break':'Pick or enter the second break point','arc-first':'Pick or enter the arc start point','arc-second':'Pick or enter a point on the arc','arc-third':'Pick or enter the arc end point'};
-  Object.assign(notes,{'join-selection':'Select connected additional paths • Enter joins them','axis-first':'Pick first axis endpoint • C chooses center construction','axis-second':'Pick the other first-axis endpoint','ellipse-center':'Pick the ellipse center','major-endpoint':'Pick the first-axis endpoint','minor-distance':'Enter a positive other-axis distance or pick a point','control-point':'Place control vertices • at least four • U removes the latest • Enter finishes',vertex:'Pick the angle vertex','ray-first':'Pick a point on the first angle ray','ray-second':'Pick a point on the second angle ray','window-first':'Pick the first corner of a planar crossing window','window-second':'Pick its opposite corner • enclosed vertices will stretch','block-base':'Pick the base used for block insertion',boundary:'Pick one closed boundary edge to capture the hatch region','first-line':'Pick the first LINE on the side to retain','second-line':'Pick the second LINE on the side to retain'});
+  const notes={selection:'Select objects • Enter to continue',mode:'Enter Single or Multiple',angle:`Enter an angle (${state().settings?.angularInputUnit||'degrees'}) or click a direction`,distance:'Enter a positive offset distance',factor:'Enter a positive scale factor or pick a distance',object:state().command?.startsWith('DIM')?'Pick the circle to dimension':'Pick a source object • Enter to finish',position:'Pick or enter a text insertion point',height:'Enter text height • Enter uses the style default',rotation:'Enter text rotation • Enter uses the style default','first-corner':'Pick or enter the first text-box corner','second-corner':'Pick opposite corner • H to change text height','mtext-height':'Enter the multiline text height','origin-first':'Pick or enter the first dimension origin','chain-origin':'Pick the next extension line origin • S selects another base • U undoes • Enter to select','chain-select':'Pick a linear or aligned dimension • Enter to finish','origin-second':'Pick or enter the second dimension origin',placement:state().command==='DIMLINEAR'?'Place dimension • H / V chooses its axis':'Pick or enter the dimension placement','delete-choice':'Delete sources? Yes / No • Enter keeps them','clipboard-ready':'Writing drawing clipboard…','first-break':'Pick or enter the first break point','second-break':'Pick or enter the second break point','arc-first':'Pick or enter the arc start point','arc-second':'Pick or enter a point on the arc','arc-third':'Pick or enter the arc end point'};
+  Object.assign(notes,{'join-selection':'Select connected additional paths • Enter joins them','axis-first':'Pick first axis endpoint • A chooses Arc • C chooses Center','axis-second':'Pick the other first-axis endpoint','ellipse-center':'Pick the ellipse center','major-endpoint':'Pick the first-axis endpoint','minor-distance':'Enter a positive other-axis distance or pick a point','ellipse-start':'First-axis basis • enter an angle or parameter, or pick an endpoint ray','ellipse-end':'First-axis basis • positive counterclockwise span • mode switches retain the start','control-point':'Place control vertices • at least four • U removes the latest • Enter finishes',vertex:'Pick the angle vertex','ray-first':'Pick a point on the first angle ray','ray-second':'Pick a point on the second angle ray','window-first':'Pick the first corner of a planar crossing window','window-second':'Pick its opposite corner • enclosed vertices will stretch','block-base':'Pick the base used for block insertion',boundary:'Pick one closed boundary edge to capture the hatch region','first-line':'Pick the first LINE on the side to retain','second-line':'Pick the second LINE on the side to retain'});
   $('canvas-note').textContent=notes[phase]||(state().commandData?.targetKind==='object'?'Pick the line portion to edit • U to undo • Enter to finish':state().command?'Click a point or enter exact coordinates':state().selectionIds.length?'Click a blue grip, then choose its destination • Delete to erase':'Type a command or choose a drawing tool');
   if(phase==='viewport-polygon')$('canvas-note').textContent='Pick paper vertices • C closes the polygon • U removes a vertex';else if(phase==='viewport-object')$('canvas-note').textContent='Pick an edge of a closed paper polyline or rectangle';else if(!state().command&&paperSpace()&&selectionObjects().length===1&&selectedViewport())$('canvas-note').textContent=selectedViewport().boundary?'Click a vertex or edge grip, then place it • Double-click inside to edit model space':'Click a corner or edge grip, then place it • Double-click inside to edit model space';else if(!state().command&&currentViewport())$('canvas-note').textContent=currentViewport().locked?'Locked view: wheel and middle drag navigate the sheet • Double-click outside returns to paper':'Wheel zooms at the cursor • Middle drag pans this view • Double-click outside returns to paper';
   if(state().commandData?.targetKind==='none'&&phase!=='selection')$('canvas-note').textContent='Enter the requested value or option in the command line';
@@ -2617,7 +6184,7 @@ function update() {
   if(selectedSubobject&&!state().command)$('canvas-note').textContent=`${selectedSubobject.kind} selected • drag orange grip / edit world coordinates • Shift+F1 Whole object`;else if(modelWorkspace()&&subobjectMode!=='whole'&&!state().command)$('canvas-note').textContent=`Pick mesh ${subobjectMode}s • Ctrl+Space cycles obscured candidates • Shift+F1–F4 filters • Esc clears`;
   if(!state().command&&!orbitMode&&selectionObjects().some(architectureOwner))$('canvas-note').textContent='Generated architecture selected • Edit architectural source in Properties';
   if(currentRoofComponent()&&!orbitMode)$('canvas-note').textContent='Roof component selected · amber corner / edge grips resize its footprint · Esc cancels';
-  if(!$('command-suggestions').hidden){if(document.activeElement===input)renderCompletion();else hideCompletion();}
+  if(!$('command-suggestions').hidden){if(commandInputFocused())renderCompletion();else hideCompletion();}
   renderSpaceTabs();renderLayerManager();renderProperties();refreshArchitectureSummary();if(orbitMode)$('properties-content').querySelectorAll('input,select,button').forEach(field=>field.disabled=true);renderLayers();if(orbitMode)$('layers-list').querySelectorAll('input,select,button').forEach(field=>field.disabled=true);renderBlockLibrary();updateModelControls();updateStatus();draw();syncDesktop();scheduleDevelopmentCheckpoint();maybeAnnotationEditor();
 }
 
@@ -2866,7 +6433,7 @@ canvas.addEventListener('pointerdown',event=>{
     }
     syncTrimProjectionView();
   }
-  if(state().command&&state().commandData?.targetKind!=='none'&&!['selection','join-selection','mode','axis','view-vector','plan-choice','distance','delete-choice','clipboard-ready'].includes(state().commandPhase)&&state().command!=='ZOOM'){if(!pointer){toast(pointerUnavailable||'Type a coordinate or choose a different view.');return;}const command=state().command;if(pointerScalar!==null){runCommand(String(pointerScalar));input.focus({preventScroll:true});return;}addLog(`${currentPrompt()} ${format(pointer.x,6)},${format(pointer.y,6)}${pointer.z!==undefined?`,${format(pointer.z,6)}`:''}`,'input');let result;if((modelWorkspace()||currentViewport())&&state().commandData?.targetKind==='object'&&editor.submitObject){const picked=modelWorkspace()?projectedPick(rawPointer,visibleEntities()):null,id=picked?.entityId||(!modelWorkspace()?objectAtScreen(rawPointer,visibleEntities()):null);result=id?editor.submitObject(id,picked?.point||pointer):{ok:false,message:'No visible object was picked at that screen location.'};}else result=editor.submitPoint({...pointer});resultLog(result);trackClipboard(command,result);if(command==='MVIEW'&&result.ok&&!state().command){selectCreatedViewport(result.viewportId);update();}input.focus({preventScroll:true});return;}
+  if(state().command&&state().commandData?.targetKind!=='none'&&!['selection','join-selection','mode','axis','view-vector','plan-choice','distance','delete-choice','clipboard-ready'].includes(state().commandPhase)&&state().command!=='ZOOM'){if(!pointer){toast(pointerUnavailable||'Type a coordinate or choose a different view.');return;}const command=state().command,clipboardCapture=captureBoundClipboardIntent(command);if(pointerScalar!==null){runCommand(String(pointerScalar));input.focus({preventScroll:true});return;}addLog(`${currentPrompt()} ${format(pointer.x,6)},${format(pointer.y,6)}${pointer.z!==undefined?`,${format(pointer.z,6)}`:''}`,'input');let result;if((modelWorkspace()||currentViewport())&&state().commandData?.targetKind==='object'&&editor.submitObject){const picked=modelWorkspace()?projectedPick(rawPointer,visibleEntities()):null,id=picked?.entityId||(!modelWorkspace()?objectAtScreen(rawPointer,visibleEntities()):null);result=id?editor.submitObject(id,picked?.point||pointer):{ok:false,message:'No visible object was picked at that screen location.'};}else result=editor.submitPoint({...pointer});stageBoundClipboardIntent(clipboardCapture,result);resultLog(result);trackClipboard(command,result);if(command==='MVIEW'&&result.ok&&!state().command){selectCreatedViewport(result.viewportId);update();}input.focus({preventScroll:true});return;}
   if(state().command&&!selectingObjects()){input.focus({preventScroll:true});return;}
   const grip=selectingObjects()?null:acquiredGrip||gripAt(rawPointer);
   if(grip&&grip.kind==='ordinary'){startOrdinaryGripStage(grip,event);return;}
@@ -2913,8 +6480,8 @@ canvas.addEventListener('pointerup',event=>{
   else if(operation.mode==='move-selection'){if(operation.moved&&pointer){let result=editor.execute('MOVE');if(result.ok)result=editor.submitPoint(operation.startPaper);if(result.ok)result=editor.submitPoint(pointer);resultLog(result);}}
   else if(operation.mode==='box'){
     const selectingCommand=selectingObjects();
-    if(operation.moved){const ids=currentViewport()?objectsInViewportBox(operation.start,operation.screen,operation.screen.x<operation.start.x):modelWorkspace()?view3d.entitiesInProjectedBox(selectableObjects(),operation.start,operation.screen,operation.screen.x<operation.start.x,camera3D(),width,height,e=>geometry.entityPoints(e,state()),projectionEdges,projectionFills):entitiesInBox(selectableObjects(),operation.world,toWorld(operation.screen),operation.screen.x<operation.start.x,state());editor.select(ids,{add:operation.shift||selectingCommand});addLog(`${ids.length} object${ids.length===1?'':'s'} found.`);}
-    else {const component=!operation.shift&&!selectingCommand&&roofComponentPick(operation.screen);if(component&&selectRoofComponent(component)){}else{selectedRoofComponent=null;const id=objectAtScreen(operation.screen);if(id)editor.select([id],{toggle:operation.shift,add:selectingCommand&&!operation.shift});else if(!operation.shift&&!selectingCommand)editor.clearSelection();}}
+    if(operation.moved){const ids=currentViewport()?objectsInViewportBox(operation.start,operation.screen,operation.screen.x<operation.start.x):modelWorkspace()?view3d.entitiesInProjectedBox(selectableObjects(),operation.start,operation.screen,operation.screen.x<operation.start.x,camera3D(),width,height,e=>geometry.entityPoints(e,state()),projectionEdges,projectionFills):entitiesInBox(selectableObjects(),operation.world,toWorld(operation.screen),operation.screen.x<operation.start.x,state());editor.select(ids,geometry.pickSelectionOptions({shift:operation.shift,selecting:selectingCommand,window:true}));addLog(`${ids.length} object${ids.length===1?'':'s'} found.`);}
+    else {const component=!operation.shift&&!selectingCommand&&roofComponentPick(operation.screen);if(component&&selectRoofComponent(component)){}else{selectedRoofComponent=null;const id=objectAtScreen(operation.screen);if(id)editor.select([id],geometry.pickSelectionOptions({shift:operation.shift,selecting:selectingCommand}));else if(geometry.emptyPickClears({shift:operation.shift,selecting:selectingCommand}))editor.clearSelection();}}
   }
   update();if(state().command)input.focus({preventScroll:true});else canvas.focus({preventScroll:true});
 });
@@ -2929,11 +6496,14 @@ canvas.addEventListener('dblclick',event=>{
 canvas.addEventListener('pointerleave',()=>{if(!drag){rawPointer=null;pointer=null;snap=null;acquiredGrip=null;updateStatus();draw();}});
 canvas.addEventListener('contextmenu',event=>{event.preventDefault();openCanvasMenu(event.clientX,event.clientY,{snapOnly:event.shiftKey&&commandPointPrompt()});});
 canvas.addEventListener('wheel',event=>{event.preventDefault();if(documentActionBusy||!Number.isFinite(event.deltaY))return;if(discardRoofGripDraft())update();const factor=Math.exp(Math.max(-40,Math.min(40,-event.deltaY*.0015)));if(currentLayout()){const screen=canvasPosition(event);zoomSheetOrViewport(factor,screen);scheduleViewportFrame(screen);if(!viewportNavigationDraft)scheduleDevelopmentCheckpoint();return;}if(modelWorkspace()){const screen=canvasPosition(event),anchor=projectedPick(screen,visibleEntities())?.point||toWorld(screen)||view3d.pointOnTargetPlane(screen,camera3D(),width,height);setCamera(view3d.zoomCameraAt(camera3D(),factor,screen,width,height,anchor));updateModelControls();}else state().viewport=zoomAt(state().viewport,factor,canvasPosition(event),width,height);pointerPosition(event);draw();scheduleDevelopmentCheckpoint();},{passive:false});
-document.addEventListener('keydown',event=>{if(event.key==='Shift'&&trimInteraction()?.target&&!documentActionBusy&&!editorDialogOpen()){trimPointerExtend=true;draw();}});
-document.addEventListener('keyup',event=>{if(event.key==='Shift'){const active=trimPointerExtend;trimPointerExtend=false;if(active&&trimInteraction()?.target)draw();}});
+function trimKeyDown(event){if(event.key==='Shift'&&trimInteraction()?.target&&!documentActionBusy&&!editorDialogOpen()){trimPointerExtend=true;draw();}}
+document.addEventListener('keydown',trimKeyDown);
+function trimKeyUp(event){if(event.key==='Shift'){const active=trimPointerExtend;trimPointerExtend=false;if(active&&trimInteraction()?.target)draw();}}
+document.addEventListener('keyup',trimKeyUp);
 
 function commandInputChanged(){if(ordinaryGripStage){hideCompletion();previewOrdinaryGripText(input.value);}else if(drag?.mode==='roof-component-grip'){hideCompletion();previewRoofGripText(input.value);}else renderCompletion();}
 function submitCommandInput({key='Enter',useCompletion=true}={}){
+  if(desktop?.adoptDocument&&(!documentBootstrapReady||!commandField()?.snapshot()))return{ok:false,message:'The command editor is not ready. Your draft is unchanged.'};
   if(documentActionBusy||editorDialogOpen())return{ok:false,message:'Finish the open drawing operation or dialog first.'};
   if(ordinaryGripStage){const result=submitOrdinaryGripInput(input.value);input.focus({preventScroll:true});return result;}
   let selectedToken=null;
@@ -2949,15 +6519,18 @@ function submitCommandInput({key='Enter',useCompletion=true}={}){
 }
 $('command-form').addEventListener('submit',event=>{event.preventDefault();submitCommandInput({key:'Enter'});});
 input.addEventListener('input',commandInputChanged);
-input.addEventListener('blur',()=>setTimeout(()=>{if(document.activeElement!==input)hideCompletion();},120));
-input.addEventListener('keydown',event=>{
+input.addEventListener('blur',()=>setTimeout(()=>{if(!commandInputFocused())hideCompletion();},120));
+function commandInputKeyDown(event){
+  if(event.defaultPrevented||event.isComposing||event.keyCode===229)return;
+  if(commandField()&&event.key==='Enter'&&!event.altKey&&!event.ctrlKey&&!event.metaKey){event.preventDefault();submitCommandInput({key:'Enter'});return;}
   if(event.key===' '&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&state().commandPhase!=='text'){event.preventDefault();submitCommandInput({key:'Space'});return;}
   if(event.ctrlKey&&!event.altKey&&event.code==='Space'){event.preventDefault();renderCompletion({force:true});return;}
   if(!$('command-suggestions').hidden&&event.key==='Escape'){event.preventDefault();event.stopPropagation();hideCompletion();return;}
   if(!$('command-suggestions').hidden&&['ArrowUp','ArrowDown','Tab'].includes(event.key)){event.preventDefault();if(event.key==='Tab'&&!event.shiftKey)acceptCompletion();else selectCompletion(completionIndex<0?(event.key==='ArrowDown'?0:completionItems.length-1):completionIndex+(event.key==='ArrowDown'?1:-1));return;}
-  if(event.key==='ArrowUp'){event.preventDefault();if(commandRecall.length){recallIndex=Math.max(0,recallIndex-1);input.value=commandRecall[recallIndex]||'';if(drag?.mode==='roof-component-grip')commandInputChanged();}}
-  if(event.key==='ArrowDown'){event.preventDefault();recallIndex=Math.min(commandRecall.length,recallIndex+1);input.value=commandRecall[recallIndex]||'';if(drag?.mode==='roof-component-grip')commandInputChanged();}
-});
+  if(event.key==='ArrowUp'){event.preventDefault();if(commandRecall.length){recallIndex=Math.max(0,recallIndex-1);setCommandDraft(commandRecall[recallIndex]||'');hideCompletion();if(drag?.mode==='roof-component-grip')commandInputChanged();}}
+  if(event.key==='ArrowDown'){event.preventDefault();recallIndex=Math.min(commandRecall.length,recallIndex+1);setCommandDraft(commandRecall[recallIndex]||'');hideCompletion();if(drag?.mode==='roof-component-grip')commandInputChanged();}
+}
+if(!commandField())input.addEventListener('keydown',commandInputKeyDown);
 document.querySelectorAll('[data-tool]').forEach(button=>button.addEventListener('click',()=>{
   discardRoofGripDraft();
   const tool=button.dataset.tool;if(tool==='SELECT')cancel();else if(tool==='PAN'){editor.cancel();orbitMode=null;orbitPivot=null;panTool=!panTool;update();}else {if(state().command)editor.cancel();runCommand(tool);}input.focus();
@@ -2974,6 +6547,9 @@ $('save-document').addEventListener('click',()=>runAction('save'));
 $('export-dxf').addEventListener('click',()=>runAction('export-dxf'));
 $('new-document').addEventListener('click',()=>runAction('new'));
 $('open-document').addEventListener('click',()=>runAction('open'));
+$('retry-open-request').addEventListener('click',()=>runAction('retry-queued-open'));
+$('check-acquired-open').addEventListener('click',()=>runAction('check-acquired-open'));
+$('check-document-resume').addEventListener('click',()=>runAction('check-document-resume'));
 $('file-input').addEventListener('change',async event=>{
   const file=event.target.files[0];if(!file)return;
   if(!await canDiscard()){event.target.value='';return;}
@@ -2989,17 +6565,52 @@ Object.assign($('layer-name-input').style,{width:'100%',padding:'9px',border:'1p
 Object.assign($('layer-dialog-actions').style,{display:'flex',justifyContent:'flex-end',gap:'8px',marginTop:'22px'});
 Object.assign($('layer-cancel').style,{padding:'8px 14px',border:'1px solid #3d606b',borderRadius:'4px'});
 Object.assign($('layer-confirm').style,{padding:'8px 14px',background:'#284c46',color:'#aff0df',borderRadius:'4px'});
-$('add-layer').addEventListener('click',()=>{
+$('add-layer').addEventListener('click',async()=>{
+  if(desktop?.adoptDocument){await openIsolatedLayerName();return;}
   if(desktop){$('layer-name-input').value='Geometry';$('layer-dialog').showModal();$('layer-name-input').focus();$('layer-name-input').select();return;}
   const name=window.prompt('Name for the new layer:','Geometry');if(!name?.trim())return;
   const result=editor.addLayer(name.trim(),{color:'#f5b36c'});resultLog(result);if(result?.ok!==false){editor.setCurrentLayer(name.trim());update();}
 });
 $('layer-form').addEventListener('submit',event=>{
-  event.preventDefault();const name=$('layer-name-input').value.trim();if(!name)return;
+  event.preventDefault();if(documentActionBusy)return;const field=isolatedLayerField?.element||$('layer-name-input');if(!field||isolatedLayerField&&!isolatedLayerField.live()||!field.reportValidity()||field.value.length>255)return;const name=field.value.trim();if(!name)return;
   const result=editor.addLayer(name,{color:'#f5b36c'});resultLog(result);
   if(result?.ok!==false){editor.setCurrentLayer(name);$('layer-dialog').close();update();input.focus();}
 });
-$('layer-cancel').addEventListener('click',()=>$('layer-dialog').close());
+$('layer-cancel').addEventListener('click',closeLayerNameDialog);
+function closeLayerNameDialog(){closeLayerField();$('layer-dialog').close();input.focus();}
+function closeLayerField(){layerFieldOpening=null;isolatedLayerField?.destroy();isolatedLayerField=null;hideLayerTextMenu();}
+function hideLayerTextMenu(){const menu=$('layer-text-menu');if(menu)menu.hidden=true;}
+let layerMenuIndex=0;
+function selectLayerTextMenu(index){const buttons=[...$('layer-text-menu').querySelectorAll('button')];layerMenuIndex=(index+buttons.length)%buttons.length;buttons.forEach((button,n)=>button.style.outline=n===layerMenuIndex?'2px solid #aff0df':'');$('layer-menu-status').textContent=buttons[layerMenuIndex].textContent;}
+function showLayerTextMenu(){if(!isolatedLayerField?.focused())return;const menu=$('layer-text-menu');menu.hidden=false;selectLayerTextMenu(0);}
+function layerTextMenuKey(event){
+  if($('layer-text-menu').hidden)return false;
+  if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();selectLayerTextMenu(event.key==='Home'?0:event.key==='End'?4:layerMenuIndex+(event.key==='ArrowDown'?1:-1));return true;}
+  if(['Enter',' '].includes(event.key)){event.preventDefault();const action=$('layer-text-menu').querySelectorAll('button')[layerMenuIndex].dataset.textAction;hideLayerTextMenu();void editBoundFocusedText(action);return true;}
+  if(event.key==='Escape'){event.preventDefault();hideLayerTextMenu();return true;}
+  if(event.key==='Tab')hideLayerTextMenu();return false;
+}
+async function openIsolatedLayerName(){
+  const dialog=$('layer-dialog');if(dialog.open||documentActionBusy)return;
+  closeLayerField();const opening=Object.freeze({});layerFieldOpening=opening;dialog.showModal();
+  try{
+    const field=await createLayerNameField({host:$('layer-name-host'),dialog,onAction:action=>{hideLayerTextMenu();void editBoundFocusedText(action);},onSubmit:()=>$('layer-form').requestSubmit(),onCancel:closeLayerNameDialog,onTab:backward=>$(backward?'layer-confirm':'layer-cancel').focus(),onContext:showLayerTextMenu,onMenuKey:layerTextMenuKey});
+    if(layerFieldOpening!==opening||!dialog.open){field.destroy();return;}
+    isolatedLayerField=field;layerFieldOpening=null;field.focus();field.element.select();
+  }catch{if(layerFieldOpening===opening){layerFieldOpening=null;dialog.close();toast('The layer name editor could not open. Your drawing is unchanged.');}}
+}
+$('layer-dialog').addEventListener('close',()=>{if(!$('layer-dialog').open){closeLayerField();input.focus();}});
+$('layer-dialog').addEventListener('cancel',event=>{event.preventDefault();closeLayerNameDialog();});
+$('layer-form').querySelector('label').addEventListener('click',()=>isolatedLayerField?.focus());
+for(const [id,backward] of [['layer-cancel',true],['layer-confirm',false]])$(id).addEventListener('keydown',event=>{
+  if(event.key==='Tab'&&event.shiftKey===backward&&isolatedLayerField){event.preventDefault();isolatedLayerField.focus();}
+});
+for(const button of $('layer-text-menu').querySelectorAll('button')){
+  button.tabIndex=-1;
+  button.addEventListener('pointerdown',event=>event.preventDefault());
+  button.addEventListener('click',()=>{hideLayerTextMenu();void editBoundFocusedText(button.dataset.textAction);});
+}
+
 buildPalette('Draw',$('draw-command-list'));buildPalette('Modify',$('modify-command-list'));buildPalette('Clipboard',$('clipboard-command-list'));buildPalette('Annotate',$('annotation-command-list'));buildPalette('Measure',$('measurement-command-list'));buildPalette('Model',$('model-command-list'));buildPalette('Blocks',$('blocks-command-list'));buildPalette('Output',$('output-command-list'));
 $('blocks-tools').hidden=!commandCatalog.some(command=>command.group==='Blocks');$('output-tools').hidden=!commandCatalog.some(command=>command.group==='Output');
 for(const id of ['draw','modify','clipboard','annotation','model','blocks','output']){
@@ -3007,8 +6618,16 @@ for(const id of ['draw','modify','clipboard','annotation','model','blocks','outp
   $(`${id}-palette`).querySelector('.palette-close').addEventListener('click',closePalettes);
 }
 document.querySelectorAll('[data-reference]').forEach(button=>button.addEventListener('click',()=>showReference(button.dataset.reference)));
-for(const category of ['All','Draw','Model','Architecture','Annotate','Measure','Modify','Blocks','Clipboard','Settings','Output','Navigate','Unavailable'].filter(category=>category==='All'||category==='Unavailable'&&unavailableCatalog.length||commandCatalog.some(command=>command.group===category))){const button=document.createElement('button');button.textContent=category;button.setAttribute('aria-pressed',String(category==='All'));button.addEventListener('click',()=>{referenceCategory=category;renderReference();});$('reference-filters').append(button);}
-$('reference-tools').addEventListener('click',()=>showReference());$('close-reference').addEventListener('click',()=>$('reference-dialog').close());$('reference-search-input').addEventListener('input',renderReference);
+for(const category of ['All','Draw','Model','Architecture','Annotate','Measure','Modify','Blocks','Clipboard','Settings','Output','Navigate','Unavailable'].filter(category=>category==='All'||category==='Unavailable'&&unavailableCatalog.length||commandCatalog.some(command=>command.group===category))){const button=document.createElement('button');button.textContent=category;button.setAttribute('aria-pressed',String(category==='All'));button.addEventListener('click',()=>{referenceCategory=category;referenceCategoryRevision++;hideReferenceTextMenu();renderReference();});$('reference-filters').append(button);}
+$('reference-tools').addEventListener('click',()=>showReference());$('close-reference').addEventListener('click',closeReferenceDialog);$('reference-search-input').addEventListener('input',renderReference);
+$('reference-dialog').addEventListener('close',()=>{if(!$('reference-dialog').open)closeReferenceField();});
+$('reference-dialog').addEventListener('cancel',event=>{event.preventDefault();closeReferenceDialog();});
+$('reference-search-label').addEventListener('click',()=>isolatedReferenceField?.focus());
+$('close-reference').addEventListener('keydown',event=>{if(event.key==='Tab'&&!event.shiftKey&&isolatedReferenceField){event.preventDefault();isolatedReferenceField.focus();}});
+$('reference-filters').firstElementChild.addEventListener('keydown',event=>{if(event.key==='Tab'&&event.shiftKey&&isolatedReferenceField){event.preventDefault();isolatedReferenceField.focus();}});
+for(const button of $('reference-text-menu').querySelectorAll('button')){
+  button.tabIndex=-1;button.addEventListener('pointerdown',event=>event.preventDefault());button.addEventListener('click',()=>{hideReferenceTextMenu();void editBoundFocusedText(button.dataset.textAction);});
+}
 document.addEventListener('pointerdown',event=>{
   hideToolHelp();if(!canvasMenu||event.target.closest('#canvas-context-menu'))return;
   if(event.target===canvas){closeCanvasMenu();canvasMenuDismissPointerId=event.pointerId;event.preventDefault();event.stopImmediatePropagation();return;}
@@ -3085,15 +6704,36 @@ for(const [id,select]of[['plot-layout-all',true],['plot-layout-none',false]])$(i
 $('plot-preview-sheet').addEventListener('change',()=>renderPlotPreviewPage(Number($('plot-preview-sheet').value)));$('plot-preview-previous').addEventListener('click',()=>renderPlotPreviewPage(plotPreviewIndex-1));$('plot-preview-next').addEventListener('click',()=>renderPlotPreviewPage(plotPreviewIndex+1));
 $('settings-button').addEventListener('click',showSettings);$('settings-close').addEventListener('click',closeSettings);$('settings-cancel').addEventListener('click',closeSettings);$('settings-dialog').addEventListener('cancel',event=>{event.preventDefault();closeSettings();});
 for(let riseTwice=2;riseTwice<=24;riseTwice++){const option=document.createElement('option');option.value=String(riseTwice);option.textContent=`${riseTwice/2}:12`;if(riseTwice===8)option.selected=true;$('arch-roof-pitch').append(option);}
+$('architecture-dialog').addEventListener('input',()=>{architectureParentRevision++;});$('architecture-dialog').addEventListener('change',()=>{architectureParentRevision++;});
+$('arch-wall-thickness-retry').addEventListener('click',retryArchWallThickness);for(const button of $('arch-wall-thickness-menu').querySelectorAll('[data-text-action]')){button.addEventListener('mousedown',event=>event.preventDefault());button.addEventListener('click',()=>{hideArchWallThicknessMenu();void editBoundFocusedText(button.dataset.textAction);});}
+$('arch-node-x-retry').addEventListener('click',retryArchNodeX);for(const button of $('arch-node-x-menu').querySelectorAll('[data-text-action]')){button.addEventListener('mousedown',event=>event.preventDefault());button.addEventListener('click',()=>{hideArchNodeXMenu();void editBoundFocusedText(button.dataset.textAction);});}
+$('arch-roof-min-x-retry').addEventListener('click',retryArchRoofMinX);for(const button of $('arch-roof-min-x-menu').querySelectorAll('[data-text-action]')){button.addEventListener('mousedown',event=>event.preventDefault());button.addEventListener('click',()=>{hideArchRoofMinXMenu();void editBoundFocusedText(button.dataset.textAction);});}
+$('arch-room-target-retry').addEventListener('click',retryArchRoomTarget);for(const button of $('arch-room-target-menu').querySelectorAll('[data-text-action]')){button.addEventListener('mousedown',event=>event.preventDefault());button.addEventListener('click',()=>{hideArchRoomTargetMenu();void editBoundFocusedText(button.dataset.textAction);});}
+$('arch-room-ceiling-retry').addEventListener('click',retryArchRoomCeiling);for(const button of $('arch-room-ceiling-menu').querySelectorAll('[data-text-action]')){button.addEventListener('mousedown',event=>event.preventDefault());button.addEventListener('click',()=>{hideArchRoomCeilingMenu();void editBoundFocusedText(button.dataset.textAction);});}
+$('arch-room-label-retry').addEventListener('click',retryArchRoomLabel);for(const button of $('arch-room-label-menu').querySelectorAll('[data-text-action]')){button.addEventListener('mousedown',event=>event.preventDefault());button.addEventListener('click',()=>{hideArchRoomLabelMenu();void editBoundFocusedText(button.dataset.textAction);});}
+$('arch-span-value-retry').addEventListener('click',retryArchSpanValue);for(const button of $('arch-span-value-menu').querySelectorAll('[data-text-action]')){button.addEventListener('mousedown',event=>event.preventDefault());button.addEventListener('click',()=>{hideArchSpanValueMenu();void editBoundFocusedText(button.dataset.textAction);});}
+$('arch-opening-head-retry').addEventListener('click',retryArchOpeningHead);for(const button of $('arch-opening-head-menu').querySelectorAll('[data-text-action]')){button.addEventListener('mousedown',event=>event.preventDefault());button.addEventListener('click',()=>{hideArchOpeningHeadMenu();void editBoundFocusedText(button.dataset.textAction);});}
+$('arch-opening-sill-retry').addEventListener('click',retryArchOpeningSill);for(const button of $('arch-opening-sill-menu').querySelectorAll('[data-text-action]')){button.addEventListener('mousedown',event=>event.preventDefault());button.addEventListener('click',()=>{hideArchOpeningSillMenu();void editBoundFocusedText(button.dataset.textAction);});}
+$('arch-opening-width-retry').addEventListener('click',retryArchOpeningWidth);for(const button of $('arch-opening-width-menu').querySelectorAll('[data-text-action]')){button.addEventListener('mousedown',event=>event.preventDefault());button.addEventListener('click',()=>{hideArchOpeningWidthMenu();void editBoundFocusedText(button.dataset.textAction);});}
+$('arch-opening-station-retry').addEventListener('click',retryArchOpeningStation);for(const button of $('arch-opening-station-menu').querySelectorAll('[data-text-action]')){button.addEventListener('mousedown',event=>event.preventDefault());button.addEventListener('click',()=>{hideArchOpeningStationMenu();void editBoundFocusedText(button.dataset.textAction);});}
+$('arch-node-y-retry').addEventListener('click',retryArchNodeY);for(const button of $('arch-node-y-menu').querySelectorAll('[data-text-action]')){button.addEventListener('mousedown',event=>event.preventDefault());button.addEventListener('click',()=>{hideArchNodeYMenu();void editBoundFocusedText(button.dataset.textAction);});}
+$('arch-wall-base-retry').addEventListener('click',retryArchWallBase);for(const button of $('arch-wall-base-menu').querySelectorAll('[data-text-action]')){button.addEventListener('mousedown',event=>event.preventDefault());button.addEventListener('click',()=>{hideArchWallBaseMenu();void editBoundFocusedText(button.dataset.textAction);});}
+$('arch-wall-bearing-retry').addEventListener('click',retryArchWallBearing);for(const button of $('arch-wall-bearing-menu').querySelectorAll('[data-text-action]')){button.addEventListener('mousedown',event=>event.preventDefault());button.addEventListener('click',()=>{hideArchWallBearingMenu();void editBoundFocusedText(button.dataset.textAction);});}
+$('arch-wall-x1-retry').addEventListener('click',retryArchWallStartX);for(const button of $('arch-wall-x1-menu').querySelectorAll('[data-text-action]')){button.addEventListener('mousedown',event=>event.preventDefault());button.addEventListener('click',()=>{hideArchWallStartXMenu();void editBoundFocusedText(button.dataset.textAction);});}
+$('arch-wall-y1-retry').addEventListener('click',retryArchWallStartY);for(const button of $('arch-wall-y1-menu').querySelectorAll('[data-text-action]')){button.addEventListener('mousedown',event=>event.preventDefault());button.addEventListener('click',()=>{hideArchWallStartYMenu();void editBoundFocusedText(button.dataset.textAction);});}
+$('arch-wall-x2-retry').addEventListener('click',retryArchWallEndX);for(const button of $('arch-wall-x2-menu').querySelectorAll('[data-text-action]')){button.addEventListener('mousedown',event=>event.preventDefault());button.addEventListener('click',()=>{hideArchWallEndXMenu();void editBoundFocusedText(button.dataset.textAction);});}
+$('arch-wall-y2-retry').addEventListener('click',retryArchWallEndY);for(const button of $('arch-wall-y2-menu').querySelectorAll('[data-text-action]')){button.addEventListener('mousedown',event=>event.preventDefault());button.addEventListener('click',()=>{hideArchWallEndYMenu();void editBoundFocusedText(button.dataset.textAction);});}
 $('architecture-button').addEventListener('click',()=>showArchitecture());$('architecture-inspect').addEventListener('click',()=>showArchitecture());$('architecture-close').addEventListener('click',closeArchitecture);$('architecture-dialog').addEventListener('cancel',event=>{event.preventDefault();closeArchitecture();});
 $('structural-button').addEventListener('click',()=>showStructuralBridge());$('architecture-structural-open').addEventListener('click',()=>showStructuralBridge());$('structural-close').addEventListener('click',closeStructuralBridge);$('structural-done').addEventListener('click',closeStructuralBridge);$('structural-bridge-dialog').addEventListener('cancel',event=>{event.preventDefault();closeStructuralBridge();});$('structural-form').addEventListener('submit',event=>event.preventDefault());
 $('structural-roof-group').addEventListener('change',()=>structuralSelectionChanged({components:true}));$('structural-component').addEventListener('change',()=>structuralSelectionChanged({faces:true}));$('structural-face').addEventListener('change',()=>{const face=structuralGroupRegion()?.faces.find(face=>face.id===$('structural-face').value);if(face?.componentId&&$('structural-component').value!==face.componentId){const id=face.id;$('structural-component').value=face.componentId;structuralSelectionChanged({faces:true});$('structural-face').value=id;}structuralSelectionChanged();});
-for(const id of ['structural-member-area','structural-member-label'])$(id).addEventListener('input',()=>structuralSelectionChanged());$('structural-reload').addEventListener('click',()=>loadStructuralSource({preserveArea:true}));$('structural-export').addEventListener('click',()=>structuralExchange('export'));$('structural-import').addEventListener('click',()=>structuralExchange('import'));
+for(const id of desktop?.adoptDocument?[]:['structural-member-area','structural-member-label'])$(id).addEventListener('input',()=>structuralSelectionChanged());$('structural-reload').addEventListener('click',()=>loadStructuralSource({preserveArea:true}));$('structural-export').addEventListener('click',()=>structuralExchange('export'));$('structural-import').addEventListener('click',()=>structuralExchange('import'));
 $('structural-mode').addEventListener('change',()=>{if(!structuralSourceCurrent()){markStructuralStale();return;}invalidateStructuralDraft();if(!structuralBridge.assignments.length)structuralBridge.assignmentOwner=structuralOwner();renderStructuralAssignments();renderStructuralBridge();});$('structural-assignment-add').addEventListener('click',structuralAddAssignment);$('structural-assignment-clear').addEventListener('click',structuralResetAssignments);$('structural-assignment-review').addEventListener('click',structuralAssignmentPreview);$('structural-assignment-list').addEventListener('input',structuralAssignmentInput);$('structural-assignment-list').addEventListener('change',structuralAssignmentInput);$('structural-assignment-list').addEventListener('click',structuralAssignmentAction);$('structural-request-open').addEventListener('click',()=>structuralExchange('load'));
 for(const id of ['structural-boundary-close','structural-boundary-cancel'])$(id).addEventListener('click',closeStructuralBoundary);
 $('structural-boundary-dialog').addEventListener('cancel',event=>{event.preventDefault();closeStructuralBoundary();});
+$('boundary-x-retry').addEventListener('click',retryBoundaryX);for(const button of $('boundary-x-menu').querySelectorAll('[data-text-action]')){button.addEventListener('mousedown',event=>event.preventDefault());button.addEventListener('click',()=>{hideBoundaryXMenu();void editBoundFocusedText(button.dataset.textAction);});}
+$('boundary-y-retry').addEventListener('click',retryBoundaryY);for(const button of $('boundary-y-menu').querySelectorAll('[data-text-action]')){button.addEventListener('mousedown',event=>event.preventDefault());button.addEventListener('click',()=>{hideBoundaryYMenu();void editBoundFocusedText(button.dataset.textAction);});}
 $('structural-boundary-add-point').addEventListener('click',structuralBoundaryAddExact);
-for(const id of ['structural-boundary-x','structural-boundary-y'])$(id).addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();structuralBoundaryAddExact();}});
+for(const id of desktop?.adoptDocument?[]:['structural-boundary-x','structural-boundary-y'])$(id).addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();structuralBoundaryAddExact();}});
 function undoStructuralBoundaryVertex(){if(!structuralBoundaryDraft)return;structuralBoundaryDraft.vertices.pop();structuralBoundaryDraft.message='';renderStructuralBoundary();}
 $('structural-boundary-undo').addEventListener('click',undoStructuralBoundaryVertex);
 $('structural-boundary-clear').addEventListener('click',()=>{if(!structuralBoundaryDraft)return;structuralBoundaryDraft.vertices=[];structuralBoundaryDraft.message='';renderStructuralBoundary();});
@@ -3109,11 +6749,17 @@ $('arch-wall-convert').addEventListener('click',()=>architectureAction(()=>{cons
 $('arch-wall-add').addEventListener('click',()=>architectureAction(()=>applyArchitecture({type:'addWalls',points:[architecturePoint('arch-wall-x1','arch-wall-y1'),architecturePoint('arch-wall-x2','arch-wall-y2')],closed:false,...architectureReadWall()})));
 $('arch-wall-apply').addEventListener('click',()=>architectureAction(()=>{const wallId=$('arch-wall-id').value;if(!wallId)throw Error('Choose an existing architectural wall.');return applyArchitecture({type:'setWall',wallId,values:architectureReadWall()});}));
 $('arch-node-apply').addEventListener('click',()=>architectureAction(()=>{const nodeId=$('arch-node-id').value;if(!nodeId)throw Error('Choose a shared wall junction.');return applyArchitecture({type:'moveNode',nodeId,point:architecturePoint('arch-node-x','arch-node-y')});}));
+$('arch-span-start').addEventListener('change',loadArchitectureSpan);
+$('arch-span-end').addEventListener('change',loadArchitectureSpan);
+$('arch-span-axis').addEventListener('change',loadArchitectureSpan);
+$('arch-span-axis').addEventListener('keydown',event=>{if(event.key==='Tab'&&!event.shiftKey){event.preventDefault();archSpanValueTabTarget().focus();}});
 $('arch-span-apply').addEventListener('click',()=>architectureAction(()=>{const startNodeId=$('arch-span-start').value,endNodeId=$('arch-span-end').value;if(!startNodeId||!endNodeId||startNodeId===endNodeId)throw Error('Choose distinct start and end wall junctions.');return applyArchitecture({type:'driveSpan',startNodeId,endNodeId,axis:$('arch-span-axis').value,value:architectureLength('arch-span-value')});}));
 $('arch-opening-add').addEventListener('click',()=>architectureAction(()=>{const wallId=$('arch-wall-id').value;if(!wallId)throw Error('Choose the host wall.');return applyArchitecture({type:'addOpening',wallId,openingType:$('arch-opening-type').value,station:architectureLength('arch-opening-station'),width:architectureLength('arch-opening-width'),sillElevation:architectureLength('arch-opening-sill'),headElevation:architectureLength('arch-opening-head')});}));
 $('arch-footprint-add').addEventListener('click',()=>architectureAction(addArchitectureFootprint));
 $('arch-rooms-recognize').addEventListener('click',()=>applyArchitecture({type:'recognizeRooms'}));
-$('arch-room-apply').addEventListener('click',()=>architectureAction(()=>{const roomId=$('arch-room-id').value;if(!roomId)throw Error('Choose an architectural room.');return applyArchitecture({type:'setRoom',roomId,values:{label:$('arch-room-label').value.trim(),...(architectureSource().rooms.find(item=>item.id===roomId)?.ceilingType==='tray'?{}:{ceilingElevation:architectureLength('arch-room-ceiling')}),targetCeilingElevation:architectureLength('arch-room-target'),allowCeilingChange:$('arch-room-allow').checked}});}));
+$('arch-room-id').addEventListener('keydown',event=>{if(event.key==='Tab'&&!event.shiftKey){event.preventDefault();archRoomLabelTabTarget().focus();}});
+$('arch-room-load').addEventListener('click',()=>loadArchitectureRoom());
+$('arch-room-apply').addEventListener('click',()=>architectureAction(()=>{const roomId=$('arch-room-id').value;if(!roomId)throw Error('Choose an architectural room.');return applyArchitecture({type:'setRoom',roomId,values:{label:archRoomLabelValue().trim(),...(architectureSource().rooms.find(item=>item.id===roomId)?.ceilingType==='tray'?{}:{ceilingElevation:architectureLength('arch-room-ceiling')}),targetCeilingElevation:architectureLength('arch-room-target'),allowCeilingChange:$('arch-room-allow').checked}});}));
 for(const [id,action]of [['arch-bearing-refresh',()=>inspectArchitectureBearingEdges()],['arch-bearing-confirm',confirmArchitectureBearingEdges],['arch-bearing-reset',resetArchitectureBearingOverrides]])$(id).addEventListener('click',()=>architectureAction(action));
 for(const [id,action]of [['arch-pitch-refresh',()=>inspectArchitecturePitchEdges()],['arch-pitch-confirm',confirmArchitecturePitchEdges],['arch-pitch-reset',resetArchitecturePitchOverrides]])$(id).addEventListener('click',()=>architectureAction(action));
 for(const id of ['arch-roof-pitch','arch-roof-overhang','arch-roof-rake','arch-roof-bearing','arch-roof-heel'])$(id).addEventListener('input',()=>{architectureBearingConfirmed='';architectureGableDirty();});
@@ -3143,38 +6789,105 @@ $('arch-space-section-axis').addEventListener('change',()=>{const{room}=architec
 $('arch-space-section').addEventListener('click',()=>architectureAction(()=>{const{room,analysis,roof}=architectureRequireSpace();if(architectureSpaceContext!==architectureSpaceStamp()||analysis?.roofId!==roof.id)throw Error('Save or reload the accepted study before exporting a section.');return applyArchitecture({type:'exportSection',roomId:room.id,axis:$('arch-space-section-axis').value,coordinate:architectureLength('arch-space-section-coordinate'),origin:architecturePoint('arch-space-section-x','arch-space-section-y')});}));
 for(const id of ['arch-space-target','arch-space-minimum','arch-space-headroom','arch-space-finish','arch-space-allow','arch-space-assembly-name','arch-space-thickness','arch-space-reservation-kind','arch-space-reservation-description',...['min','max'].flatMap(bound=>['x','y','z'].map(axis=>`arch-space-reservation-${bound}-${axis}`))])$(id).addEventListener('input',architectureSpaceDirty);
 $('arch-view-plan').addEventListener('click',()=>{closeArchitecture();setWorkspace('2d');fit();});$('arch-view-3d').addEventListener('click',()=>{closeArchitecture();setWorkspace('3d');fit();});
-$('add-layout-button').addEventListener('click',()=>showPageSetup(true));$('page-setup-button').addEventListener('click',()=>showPageSetup(!currentLayout()));$('page-setup-close').addEventListener('click',closePageSetup);$('page-setup-cancel').addEventListener('click',closePageSetup);$('page-setup-dialog').addEventListener('cancel',event=>{event.preventDefault();closePageSetup();});for(const id of ['layout-paper-size','layout-orientation'])$(id).addEventListener('change',refreshPageSetup);for(const id of ['layout-paper-width','layout-paper-height'])$(id).addEventListener('input',refreshPageSetup);
-$('page-setup-form').addEventListener('submit',event=>{event.preventDefault();const patch={name:$('layout-name-input').value,paper:pageSetupPaper()},result=pageSetupLayoutId?editor.updateLayout(pageSetupLayoutId,patch):editor.addLayout(patch.name,patch.paper);if(result?.ok===false){$('page-setup-error').textContent=result.message;return;}const created=!pageSetupLayoutId,id=pageSetupLayoutId||result.layoutId;closePageSetup();selectedViewportId=null;enterSpace('paper',id);if(created)fitPaper();resultLog(result);});
+$('add-layout-button').addEventListener('click',()=>showPageSetup(true));$('page-setup-button').addEventListener('click',()=>showPageSetup(!currentLayout()));$('page-setup-close').addEventListener('click',closePageSetup);$('page-setup-cancel').addEventListener('click',closePageSetup);$('page-setup-dialog').addEventListener('cancel',event=>{event.preventDefault();closePageSetup();});for(const id of ['layout-paper-size','layout-orientation'])$(id).addEventListener('change',()=>{layoutPaperRevision++;hideLayoutTextMenu();refreshPageSetup();});for(const id of ['layout-paper-width','layout-paper-height'])$(id).addEventListener('input',()=>{layoutPaperRevision++;hideLayoutTextMenu();refreshPageSetup();});
+$('page-setup-form').addEventListener('submit',event=>{event.preventDefault();applyPageSetup();});
+$('page-setup-dialog').addEventListener('close',()=>{if(!$('page-setup-dialog').open)closeLayoutNameField();});
+$('layout-name-label').addEventListener('click',()=>isolatedLayoutField?.focus());
+for(const [id,backward] of [['page-setup-close',false],['layout-paper-size',true]])$(id).addEventListener('keydown',event=>{if(event.key==='Tab'&&event.shiftKey===backward&&isolatedLayoutField){event.preventDefault();isolatedLayoutField.focus();}});
+for(const button of $('layout-text-menu').querySelectorAll('button')){button.tabIndex=-1;button.addEventListener('pointerdown',event=>event.preventDefault());button.addEventListener('click',()=>{hideLayoutTextMenu();void editBoundFocusedText(button.dataset.textAction);});}
 $('new-viewport-button').addEventListener('click',()=>{const layout=currentLayout();if(!layout)return;if(!paperSpace())enterSpace('paper',layout.id);runCommand('MVIEW');const shape=$('viewport-shape').value;if(shape==='polygon')runCommand('P');else if(shape==='object')runCommand('O');});
 $('space-mode-button').addEventListener('click',()=>{const layout=currentLayout();if(!layout)return;if(currentViewport())enterSpace('paper',layout.id);else{const viewport=selectedViewport()||layout.viewports[0];if(viewport)enterSpace('model',layout.id,viewport.id);else toast('Create a viewport before entering model space on this sheet.');}});
 $('viewport-lock-button').addEventListener('click',()=>{const viewport=selectedViewport();if(viewport)resultLog(updateSelectedViewport({locked:!viewport.locked}));});$('viewport-view').addEventListener('change',()=>resultLog(setViewportView($('viewport-view').value)));
-$('viewport-scale').addEventListener('change',()=>viewportScaleChoice($('viewport-scale')));$('viewport-custom-scale').addEventListener('input',refreshViewportScalePreview);$('viewport-scale-cancel').addEventListener('click',closeViewportScaleDialog);$('viewport-scale-dialog').addEventListener('cancel',event=>{event.preventDefault();closeViewportScaleDialog();});$('viewport-scale-form').addEventListener('submit',event=>{event.preventDefault();const result=setViewportScale($('viewport-custom-scale').value,{target:viewportScaleTarget});if(result?.ok!==false)closeViewportScaleDialog();});
+$('viewport-scale').addEventListener('change',()=>viewportScaleChoice($('viewport-scale')));$('viewport-custom-scale').addEventListener('input',refreshViewportScalePreview);$('viewport-scale-cancel').addEventListener('click',closeViewportScaleDialog);$('viewport-scale-dialog').addEventListener('cancel',event=>{event.preventDefault();closeViewportScaleDialog();});$('viewport-scale-form').addEventListener('submit',event=>{event.preventDefault();applyViewportScale();});
+$('viewport-scale-dialog').addEventListener('close',()=>{if(!$('viewport-scale-dialog').open){closeViewportScaleField();viewportScaleTarget=null;}});
+$('viewport-scale-label').addEventListener('click',()=>isolatedViewportScaleField?.focus());
+for(const [id,backward] of [['viewport-scale-apply',false],['viewport-scale-cancel',true]])$(id).addEventListener('keydown',event=>{if(event.key==='Tab'&&event.shiftKey===backward&&isolatedViewportScaleField){event.preventDefault();isolatedViewportScaleField.focus();}});
+for(const button of $('viewport-scale-text-menu').querySelectorAll('button')){button.tabIndex=-1;button.addEventListener('pointerdown',event=>event.preventDefault());button.addEventListener('click',()=>{hideViewportScaleTextMenu();void editBoundFocusedText(button.dataset.textAction);});}
 $('layer-manager-button').addEventListener('click',showLayerManager);$('layer-manager-close').addEventListener('click',closeLayerManager);$('layer-manager-dialog').addEventListener('cancel',event=>{event.preventDefault();closeLayerManager();});$('manager-add-layer').addEventListener('click',()=>$('add-layer').click());
 $('units-button').addEventListener('click',()=>{discardRoofGripDraft();runCommand('UNITS');});
-$('setting-unit-preset').addEventListener('change',changeUnitPreset);
+$('setting-unit-preset').addEventListener('change',changeSettingsUnitPreset);
 for(const id of ['setting-units','setting-precision','setting-linear-format','setting-fraction-precision','setting-angular-input','setting-angular-format','setting-angular-precision'])$(id).addEventListener('input',()=>{$('setting-unit-preset').value='custom';refreshUnitPreview();});
-$('setting-grid-adaptive').addEventListener('change',()=>$('setting-grid-spacing').disabled=$('setting-grid-adaptive').checked);
-$('setting-text-style').addEventListener('change',()=>{if(!captureStyleFields()){$('setting-text-style').value=settingsDraft.textName;return;}settingsDraft.textName=$('setting-text-style').value;displayTextStyleFields();});
-$('setting-dim-style').addEventListener('change',()=>{if(!captureStyleFields()){$('setting-dim-style').value=settingsDraft.dimName;return;}settingsDraft.dimName=$('setting-dim-style').value;displayDimStyleFields();});
+for(const [id,backward] of [['setting-angular-format',false],['setting-grid-adaptive',true]])$(id).addEventListener('keydown',event=>{if(event.key==='Tab'&&event.shiftKey===backward&&desktop?.adoptDocument&&(!backward||$('units-tree').open&&$('units-angular').open)){event.preventDefault();focusAngularPrecision(backward);}});
+
+for(const [id,backward] of [['setting-linear-format',false],['setting-fraction-precision',true]])$(id).addEventListener('keydown',event=>{if(event.key==='Tab'&&event.shiftKey===backward&&desktop?.adoptDocument){event.preventDefault();focusLinearPrecision(backward);}});
+$('units-angular').querySelector('summary').addEventListener('keydown',event=>{if(event.key==='Tab'&&event.shiftKey&&desktop?.adoptDocument&&$('units-linear').open){event.preventDefault();if(!$('setting-fraction-precision').disabled)$('setting-fraction-precision').focus();else focusLinearPrecision(true);}});
+
+$('setting-grid-adaptive').addEventListener('change',()=>{if(desktop?.adoptDocument)syncGridSpacingDisabled();else $('setting-grid-spacing').disabled=$('setting-grid-adaptive').checked;});
+for(const [id,backward] of [['setting-grid-adaptive',false],['setting-grid',true]])$(id).addEventListener('keydown',event=>{if(event.key==='Tab'&&event.shiftKey===backward&&desktop?.adoptDocument){event.preventDefault();focusGridSpacing(backward);}});
+$('setting-text-style').addEventListener('change',()=>changeSettingsStyle('text'));
+$('setting-dim-style').addEventListener('change',()=>changeSettingsStyle('dim'));
 $('setting-text-font').addEventListener('change',()=>displayAnnotationFontStatus());$('setting-font-refresh').addEventListener('click',()=>void refreshAnnotationFonts());
 $('add-text-style').addEventListener('click',()=>createDraftStyle('text'));$('add-dim-style').addEventListener('click',()=>createDraftStyle('dim'));
-$('settings-form').addEventListener('submit',event=>{
-  event.preventDefault();if(!captureStyleFields())return;
-  const patch={...unitFields(),gridEnabled:$('setting-grid').checked,snapEnabled:$('setting-snap').checked,orthoEnabled:$('setting-ortho').checked,gridAdaptive:$('setting-grid-adaptive').checked,gridSpacing:$('setting-grid-spacing').valueAsNumber,snapModes:[...document.querySelectorAll('[data-setting-snap]:checked')].map(box=>box.dataset.settingSnap),textStyles:settingsDraft.textStyles,dimStyles:settingsDraft.dimStyles,currentTextStyle:settingsDraft.textName,currentDimStyle:settingsDraft.dimName};
-  const result=resultLog(editor.updateDrawingSettings(patch));if(result?.ok===false){$('settings-error').textContent=result.message;return;}closeSettings();canvas.focus();
-});
+$('settings-form').addEventListener('submit',event=>{event.preventDefault();applySettings();});
+$('text-style-name-retry').addEventListener('click',retryTextStyleNameField);
+$('dim-style-name-retry').addEventListener('click',retryDimStyleNameField);
+$('dim-prefix-retry').addEventListener('click',retryDimPrefixField);
+$('dim-suffix-retry').addEventListener('click',retryDimSuffixField);
+$('dim-tick-width-retry').addEventListener('click',retryDimTickWidthField);
+$('dim-arrow-size-retry').addEventListener('click',retryDimArrowSizeField);
+$('dim-gap-retry').addEventListener('click',retryDimGapField);
+$('dim-extension-offset-retry').addEventListener('click',retryDimExtensionOffsetField);
+$('dim-extension-overshoot-retry').addEventListener('click',retryDimExtensionOvershootField);
+$('dim-text-height-retry').addEventListener('click',retryDimTextHeightField);
+$('text-style-height-retry').addEventListener('click',retryTextStyleHeightField);
+$('text-style-rotation-retry').addEventListener('click',retryTextStyleRotationField);
+$('dim-scale-retry').addEventListener('click',retryDimScaleField);
+$('text-style-width-retry').addEventListener('click',retryTextStyleWidthField);
+$('grid-spacing-retry').addEventListener('click',retryGridSpacingField);
+$('linear-precision-retry').addEventListener('click',retryLinearPrecisionField);
+$('angular-precision-retry').addEventListener('click',retryAngularPrecisionField);
+$('dim-precision-retry').addEventListener('click',retryDimPrecisionField);
+for(const type of ['beforeinput','input','change'])$('settings-form').addEventListener(type,()=>{settingsParentRevision++;},true);
+$('settings-dialog').addEventListener('close',()=>{if(!$('settings-dialog').open){closeSettingsFields();settingsDraft=null;}});
+for(const [id,backward] of [['setting-text-style',false],['add-text-style',true]])$(id).addEventListener('keydown',event=>{if(event.key==='Tab'&&event.shiftKey===backward&&isolatedTextStyleNameField){event.preventDefault();isolatedTextStyleNameField.focus();}});
+for(const [id,backward] of [['setting-dim-style',false],['add-dim-style',true]])$(id).addEventListener('keydown',event=>{if(event.key==='Tab'&&event.shiftKey===backward&&isolatedDimStyleNameField){event.preventDefault();isolatedDimStyleNameField.focus();}});
+for(const [id,backward,kind] of [['settings-cancel',true,'suffix']])$(id).addEventListener('keydown',event=>{if(event.key==='Tab'&&event.shiftKey===backward&&desktop?.adoptDocument){event.preventDefault();focusDimStyleProperty(kind,backward);}});
+for(const [id,backward] of [['setting-dim-arrow-type',false]])$(id).addEventListener('keydown',event=>{if(event.key==='Tab'&&event.shiftKey===backward&&desktop?.adoptDocument){event.preventDefault();if(backward)focusDimScale(true);else focusDimArrowSize(false);}});
+for(const [id,backward] of [['setting-dim-text-style',false],['setting-dim-arrow-type',true]])$(id).addEventListener('keydown',event=>{if(event.key==='Tab'&&event.shiftKey===backward&&desktop?.adoptDocument){event.preventDefault();focusDimTextHeight(backward);}});
+$('setting-font-refresh').addEventListener('keydown',event=>{if(event.key==='Tab'&&!event.shiftKey&&desktop?.adoptDocument){event.preventDefault();focusTextStyleHeight();}});
+$('setting-dim-style').addEventListener('keydown',event=>{if(event.key==='Tab'&&event.shiftKey&&desktop?.adoptDocument){event.preventDefault();focusTextStyleWidth(true);}});
+for(const button of $('text-style-name-menu').querySelectorAll('button')){button.tabIndex=-1;button.addEventListener('pointerdown',event=>event.preventDefault());button.addEventListener('click',()=>{hideTextStyleNameMenu();void editBoundFocusedText(button.dataset.textAction);});}
+for(const button of $('dim-style-name-menu').querySelectorAll('button')){button.tabIndex=-1;button.addEventListener('pointerdown',event=>event.preventDefault());button.addEventListener('click',()=>{hideDimStyleNameMenu();void editBoundFocusedText(button.dataset.textAction);});}
+for(const button of $('dim-prefix-menu').querySelectorAll('button')){button.tabIndex=-1;button.addEventListener('pointerdown',event=>event.preventDefault());button.addEventListener('click',()=>{hideDimPrefixMenu();void editBoundFocusedText(button.dataset.textAction);});}
+for(const button of $('dim-suffix-menu').querySelectorAll('button')){button.tabIndex=-1;button.addEventListener('pointerdown',event=>event.preventDefault());button.addEventListener('click',()=>{hideDimSuffixMenu();void editBoundFocusedText(button.dataset.textAction);});}
+for(const button of $('dim-tick-width-menu').querySelectorAll('button')){button.tabIndex=-1;button.addEventListener('pointerdown',event=>event.preventDefault());button.addEventListener('click',()=>{hideDimTickWidthMenu();void editBoundFocusedText(button.dataset.textAction);});}
+for(const button of $('dim-arrow-size-menu').querySelectorAll('button')){button.tabIndex=-1;button.addEventListener('pointerdown',event=>event.preventDefault());button.addEventListener('click',()=>{hideDimArrowSizeMenu();void editBoundFocusedText(button.dataset.textAction);});}
+for(const button of $('dim-gap-menu').querySelectorAll('button')){button.tabIndex=-1;button.addEventListener('pointerdown',event=>event.preventDefault());button.addEventListener('click',()=>{hideDimGapMenu();void editBoundFocusedText(button.dataset.textAction);});}
+for(const button of $('dim-extension-offset-menu').querySelectorAll('button')){button.tabIndex=-1;button.addEventListener('pointerdown',event=>event.preventDefault());button.addEventListener('click',()=>{hideDimExtensionOffsetMenu();void editBoundFocusedText(button.dataset.textAction);});}
+for(const button of $('dim-extension-overshoot-menu').querySelectorAll('button')){button.tabIndex=-1;button.addEventListener('pointerdown',event=>event.preventDefault());button.addEventListener('click',()=>{hideDimExtensionOvershootMenu();void editBoundFocusedText(button.dataset.textAction);});}
+for(const button of $('dim-text-height-menu').querySelectorAll('button')){button.tabIndex=-1;button.addEventListener('pointerdown',event=>event.preventDefault());button.addEventListener('click',()=>{hideDimTextHeightMenu();void editBoundFocusedText(button.dataset.textAction);});}
+for(const button of $('text-style-height-menu').querySelectorAll('button')){button.tabIndex=-1;button.addEventListener('pointerdown',event=>event.preventDefault());button.addEventListener('click',()=>{hideTextStyleHeightMenu();void editBoundFocusedText(button.dataset.textAction);});}
+for(const button of $('text-style-rotation-menu').querySelectorAll('button')){button.tabIndex=-1;button.addEventListener('pointerdown',event=>event.preventDefault());button.addEventListener('click',()=>{hideTextStyleRotationMenu();void editBoundFocusedText(button.dataset.textAction);});}
+for(const button of $('dim-scale-menu').querySelectorAll('button')){button.tabIndex=-1;button.addEventListener('pointerdown',event=>event.preventDefault());button.addEventListener('click',()=>{hideDimScaleMenu();void editBoundFocusedText(button.dataset.textAction);});}
+for(const button of $('text-style-width-menu').querySelectorAll('button')){button.tabIndex=-1;button.addEventListener('pointerdown',event=>event.preventDefault());button.addEventListener('click',()=>{hideTextStyleWidthMenu();void editBoundFocusedText(button.dataset.textAction);});}
+for(const button of $('grid-spacing-menu').querySelectorAll('button')){button.tabIndex=-1;button.addEventListener('pointerdown',event=>event.preventDefault());button.addEventListener('click',()=>{hideGridSpacingMenu();void editBoundFocusedText(button.dataset.textAction);});}
+for(const button of $('linear-precision-menu').querySelectorAll('button')){button.tabIndex=-1;button.addEventListener('pointerdown',event=>event.preventDefault());button.addEventListener('click',()=>{hideLinearPrecisionMenu();void editBoundFocusedText(button.dataset.textAction);});}
+for(const button of $('angular-precision-menu').querySelectorAll('button')){button.tabIndex=-1;button.addEventListener('pointerdown',event=>event.preventDefault());button.addEventListener('click',()=>{hideAngularPrecisionMenu();void editBoundFocusedText(button.dataset.textAction);});}
+for(const button of $('dim-precision-menu').querySelectorAll('button')){button.tabIndex=-1;button.addEventListener('pointerdown',event=>event.preventDefault());button.addEventListener('click',()=>{hideDimPrecisionMenu();void editBoundFocusedText(button.dataset.textAction);});}
 $('annotation-form').addEventListener('submit',event=>{
-  event.preventDefault();const raw=$('annotation-content').value;
+  event.preventDefault();if(documentActionBusy||annotationFieldOpening)return;if(desktop?.adoptDocument&&(!isolatedAnnotationField||annotationFieldSession!==annotationEditor))return;const field=isolatedAnnotationField?.element||$('annotation-content');if(!field||isolatedAnnotationField&&!isolatedAnnotationField.live()||!annotationEditor)return;const raw=field.value;
   const result=resultLog(annotationEditor?.command&&state().command===annotationEditor.command?editor.submitText(raw):annotationEditor?.type==='LEADER'?editor.setLeaderProperties(annotationEditor.entityId,{text:raw}):editor.setTextProperties(annotationEditor.entityId,annotationEditor?.richText?{richText:{...annotationEditor.richText,source:raw}}:{text:raw}));
   if(result?.ok===false){$('annotation-error').textContent=result.message;return;}closeAnnotationEditor();canvas.focus();
 });
 $('annotation-close').addEventListener('click',()=>closeAnnotationEditor(true));$('annotation-cancel').addEventListener('click',()=>closeAnnotationEditor(true));$('annotation-dialog').addEventListener('cancel',event=>{event.preventDefault();closeAnnotationEditor(true);});
+$('annotation-dialog').addEventListener('close',()=>{if(!$('annotation-dialog').open)closeAnnotationField();});
+$('annotation-form').querySelector('label').addEventListener('click',()=>isolatedAnnotationField?.focus());
+for(const [id,backward] of [['annotation-close',false],['annotation-cancel',true]])$(id).addEventListener('keydown',event=>{
+  if(event.key==='Tab'&&event.shiftKey===backward&&isolatedAnnotationField){event.preventDefault();isolatedAnnotationField.focus();}
+});
+for(const [id,backward,target] of [['annotation-apply',false,'annotation-close'],['annotation-close',true,'annotation-apply']])$(id).addEventListener('keydown',event=>{
+  if(event.key==='Tab'&&event.shiftKey===backward&&isolatedAnnotationField){event.preventDefault();$(target).focus();}
+});
+for(const button of $('annotation-text-menu').querySelectorAll('button')){
+  button.tabIndex=-1;button.addEventListener('pointerdown',event=>event.preventDefault());
+  button.addEventListener('click',()=>{hideAnnotationTextMenu();void editBoundFocusedText(button.dataset.textAction);});
+}
 const referenceLink=document.createElement('button');referenceLink.className='guide-reference';referenceLink.textContent='Search commands, options and examples ↗';referenceLink.addEventListener('click',()=>{$('help-dialog').close();showReference();});$('help-dialog').querySelector('.dialog-heading').after(referenceLink);
 $('help-dialog').querySelector('.help-footer').textContent='Clipboard shortcuts copy geometry when the canvas has focus. In text fields they copy or paste text. Use COPYCLIP, CUTCLIP, COPYBASE and PASTECLIP for drawing geometry from the command line. Save a Linecraft drawing to preserve layers, or export DXF for exchange.';
 function showHelp(){discardRoofGripDraft();$('help-dialog').showModal();}
 $('help-button').addEventListener('click',showHelp);$('show-guide').addEventListener('click',showHelp);$('close-help').addEventListener('click',()=>$('help-dialog').close());
-document.addEventListener('keydown',event=>{
-  if(event.defaultPrevented||documentActionBusy)return;
+function globalKeyDown(event){
+  if(event.defaultPrevented||event.isComposing||event.keyCode===229||documentActionBusy)return;
   if($('structural-bridge-dialog').open||$('architecture-dialog').open||$('help-dialog').open||$('layer-dialog').open||$('reference-dialog').open||$('annotation-dialog').open||$('settings-dialog').open||$('import-dialog').open||$('plot-dialog').open||$('page-setup-dialog').open||$('viewport-scale-dialog').open||$('layer-manager-dialog').open)return;
   const editing=textEditing(event.target);
   if(event.key==='Escape'){event.preventDefault();cancel();input.focus();return;}
@@ -3187,6 +6900,7 @@ document.addEventListener('keydown',event=>{
   if(event.ctrlKey||event.metaKey){
     const clipboardAction={c:event.shiftKey?'copy-base':'copy',x:'cut',v:'paste'}[event.key.toLowerCase()];
     if(clipboardAction){if(!editing){event.preventDefault();runAction(clipboardAction);}return;}
+    if(event.key==='1'&&!event.shiftKey&&!event.altKey){event.preventDefault();focusProperties();return;}
     if(desktop){
       // Main consumes physical accelerators; handle keys that are delivered directly to the DOM.
       const key=event.key.toLowerCase();
@@ -3211,14 +6925,17 @@ document.addEventListener('keydown',event=>{
   const commandSurface=event.target===canvas||event.target===document.body||event.target===document.documentElement;
   if(!editing&&commandSurface&&!event.altKey&&['Enter',' '].includes(event.key)){
     event.preventDefault();input.focus({preventScroll:true});
-    if(event.key===' '&&state().commandPhase==='text'){input.value+=' ';commandInputChanged();return;}
+    if(event.key===' '&&state().commandPhase==='text'){setCommandDraft(input.value+' ');commandInputChanged();return;}
     submitCommandInput({key:event.key===' '?'Space':'Enter'});return;
   }
-  if(!editing&&!event.altKey&&event.key.length===1&&event.key!==' '){event.preventDefault();input.focus();input.value+=event.key;commandInputChanged();}
-});
+  if(!editing&&!event.altKey&&event.key.length===1&&event.key!==' '){event.preventDefault();input.focus();setCommandDraft(input.value+event.key);commandInputChanged();}
+}
+parentTextDispatch=installParentTextDispatch({document,isBound:()=>Boolean(desktop?.adoptDocument),isEditing:textEditing,isIsolated:registeredIsolatedField,runAction:action=>runAction(action)});
+document.addEventListener('keydown',globalKeyDown);
 window.addEventListener('beforeunload',event=>{if(!desktop&&isDirty()){event.preventDefault();event.returnValue='';}});
 new ResizeObserver(resized).observe(canvas);
-const scripting=createScriptingAPI({getEditor:()=>editor,getName:()=>documentName,canEdit:()=>!documentActionBusy&&!ordinaryGripStage&&!drag&&!orbitMode&&!panTool&&!editorDialogOpen()&&!viewportNavigationDraft,onChange:response=>{addLog(response.message,'notice');update();}});
+const scriptingEngine=createScriptingAPI({getEditor:()=>editor,getName:()=>documentName,canEdit:()=>!documentActionBusy&&!ordinaryGripStage&&!drag&&!orbitMode&&!panTool&&!editorDialogOpen()&&!viewportNavigationDraft,onChange:response=>{addLog(response.message,'notice');update();}});
+const scripting=Object.freeze({request(value){scriptingPending++;try{return Promise.resolve(scriptingEngine.request(value)).finally(()=>{scriptingPending--;});}catch(error){scriptingPending--;throw error;}}});
 window.linecraft={scripting,getOrdinaryGripState:ordinaryGripState,getObjectSnapState:objectSnapState,getPointAcquisitionState:()=>{const value=objectSnapState();return{eligible:value.available,override:value.override,snap:snap?structuredClone(snap):null};},getStructuralBridgeState:structuralBridgeState,getContextMenuState:contextMenuState,getRoofInteractionState:roofInteractionState,getAlternativeStudy:()=>structuredClone(architectureAlternativeReport()),getRoofReviewState:()=>({highlight:structuredClone(architectureDrainageHighlight())}),get editor(){return editor;},execute:runCommand,fit,getSnapshot:()=>JSON.parse(JSON.stringify(state())),getDocumentState:documentInfo,getDevelopmentState:()=>({...developmentState}),getCommandReference:()=>JSON.parse(JSON.stringify([...commandCatalog,...unavailableCatalog])),getSpaceState:()=>({activeSpace:state().activeSpace,activeLayoutId:state().activeLayoutId,activeViewportId:state().activeViewportId,selectedViewportId:selectedViewport()?.id||null,paperViewport:structuredClone(paperView()),subobjectMode,selectedSubobject:selectedSubobject?structuredClone(selectedSubobject):null,plane:structuredClone(activePlane())}),getViewportNavigationState:()=>({pending:Boolean(viewportNavigationDraft),draft:viewportNavigationDraft?structuredClone(viewportNavigationDraft):null}),getModelEntities:()=>structuredClone(modelEntities()),getPaperEntities:id=>structuredClone(editor.getPaperEntities(id)),projectPaper:point=>paperToScreen(point),get3DState:()=>({camera:structuredClone(camera3D()),workspace:state().workspace,orbitMode,pivot:orbitPivot?{...orbitPivot}:null,constructionElevation:state().settings?.constructionElevation,documentActionBusy,importedAwaitingSave}),project:point=>toScreen(point),acquire:screen=>toWorld(screen),runAction,canvas};
 window.linecraft.getAnnotationFontState=()=>structuredClone(annotationFontState);
 window.linecraft.getCommandCompletionState=commandCompletionState;
@@ -3230,4 +6947,19 @@ window.linecraft.getPlotState=()=>({open:$('plot-dialog').open,mode:plotMode,sou
 if(desktop){desktop.onAction(action=>runAction(action));if(desktop.onOpenRequest&&desktop.openRequest)desktop.onOpenRequest(()=>scheduleFileOpen());document.querySelector('.local-badge').lastChild.textContent=' Desktop workspace';}
 addLog('Linecraft CAD · New drawing ready.');
 addLog('Draw, modify and place geometry. Open Commands to search supported tools, options and examples.');
+if(desktop?.adoptDocument)void bootstrapBoundDesktopDocument();
+isolatedCommandField?.enable();
+$('command-prompt').addEventListener('click',()=>input.focus({preventScroll:true}));
 update();resized();input.focus();void refreshAnnotationFonts().finally(()=>scheduleFileOpen());
+
+$('structural-label-retry').addEventListener('click',retryStructuralLabel);
+if(desktop?.adoptDocument){$('structural-member-label').disabled=true;$('structural-member-area').disabled=true;$('structural-face').addEventListener('keydown',event=>{if(event.key==='Tab'&&!event.shiftKey&&structuralAreaEditable()){event.preventDefault();isolatedStructuralAreaField.focus();}});$('structural-room-summary').addEventListener('keydown',event=>{if(event.key==='Tab'&&event.shiftKey&&structuralLabelEditable()){event.preventDefault();isolatedStructuralLabelField.focus();}});}
+$('structural-bridge-dialog').addEventListener('close',()=>{if(!$('structural-bridge-dialog').open){closeStructuralLabelField();closeStructuralAreaField();}});
+for(const button of $('structural-label-menu').querySelectorAll('button')){button.addEventListener('mousedown',event=>event.preventDefault());button.addEventListener('click',()=>{hideStructuralLabelMenu();void editBoundFocusedText(button.dataset.textAction);});}
+
+$('structural-area-retry').addEventListener('click',retryStructuralArea);
+for(const button of $('structural-area-menu').querySelectorAll('button')){button.addEventListener('mousedown',event=>event.preventDefault());button.addEventListener('click',()=>{hideStructuralAreaMenu();void editBoundFocusedText(button.dataset.textAction);});}
+
+$('arch-roof-component-id').addEventListener('keydown',event=>{if(desktop?.adoptDocument&&event.key==='Tab'&&!event.shiftKey&&!$('arch-roof-footprint-controls').hidden){event.preventDefault();archRoofMinXTabTarget()?.focus();}});
+$('arch-roof-max-x').addEventListener('keydown',event=>{if(desktop?.adoptDocument&&event.key==='Tab'&&event.shiftKey){event.preventDefault();const retry=$('arch-roof-min-x-retry');(archRoofMinXEditable()?archRoofMinXInput():!retry.hidden&&!retry.disabled?retry:archRoofMinXBackwardTarget())?.focus();}});
+$('arch-roof-load').addEventListener('click',()=>architectureAction(()=>loadArchitectureRoof()));

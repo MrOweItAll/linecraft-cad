@@ -3,12 +3,35 @@
 // A narrow, original bridge. The renderer never receives filesystem or Electron access.
 const { contextBridge, ipcRenderer } = require('electron');
 const actions = new Set(['new', 'open', 'save', 'save-as', 'export-dxf', 'plot', 'publish', 'undo', 'redo', 'fit', 'about', 'close', 'copy', 'cut', 'paste', 'copy-base']);
+const boundDocuments = process.argv.includes('--linecraft-development') && process.argv.includes('--linecraft-bound-documents');
+if (boundDocuments) actions.add('recover-dxf-original');
 if (process.argv.includes('--linecraft-development')) {
   actions.add('dev-reload');
   contextBridge.exposeInMainWorld('linecraftDevelopment', true);
 }
 
 contextBridge.exposeInMainWorld('linecraftDesktop', Object.freeze({
+  // A complete, fixed-channel adapter: main retains validation and write authority.
+  ...(boundDocuments ? {
+    acquireDocument: payload => ipcRenderer.invoke('linecraft:document-acquire', payload),
+    adoptDocument: payload => ipcRenderer.invoke('linecraft:document-adopt', payload),
+    resumeDocument: payload => ipcRenderer.invoke('linecraft:document-resume', payload),
+    saveBoundDocument: payload => ipcRenderer.invoke('linecraft:document-save', payload),
+    confirmBoundDiscard: payload => ipcRenderer.invoke('linecraft:document-confirm-discard', payload),
+    closeBoundDocument: payload => ipcRenderer.invoke('linecraft:document-close', payload),
+    recoverDXFOriginal: binding => ipcRenderer.invoke('linecraft:recover-dxf-original', binding),
+    plotBoundPDF: payload => ipcRenderer.invoke('linecraft:document-plot-pdf', payload),
+    publishBoundPDF: payload => ipcRenderer.invoke('linecraft:document-publish-pdf', payload),
+    writeBoundGeometryClipboard: payload => ipcRenderer.invoke('linecraft:document-clipboard-write', payload),
+    readBoundGeometryClipboard: payload => ipcRenderer.invoke('linecraft:document-clipboard-read', payload),
+    chooseBoundImageResource: payload => ipcRenderer.invoke('linecraft:document-image-resource-choose', payload),
+    authorizeTextHistory: payload => ipcRenderer.invoke('linecraft:document-text-history', payload),
+    textClipboard: payload => ipcRenderer.invoke('linecraft:document-text-clipboard', payload),
+    exportBoundStructuralRequest: payload => ipcRenderer.invoke('linecraft:document-structural-request-export', payload),
+    importBoundStructuralResult: payload => ipcRenderer.invoke('linecraft:document-structural-result-import', payload),
+    loadBoundStructuralRequest: payload => ipcRenderer.invoke('linecraft:document-structural-request-load', payload),
+  } : {}),
+  ...(process.argv.includes('--linecraft-development')?{developmentRecovery:payload=>ipcRenderer.invoke('linecraft:development-recovery',payload)}:{}),
   openRequest: payload => ipcRenderer.invoke('linecraft:open-request',payload),
   onOpenRequest(callback) {
     if(typeof callback!=='function')throw new TypeError('An open request callback is required.');

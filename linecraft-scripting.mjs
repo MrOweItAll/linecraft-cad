@@ -1,5 +1,5 @@
 // Structured editing of the current document; no evaluation of supplied JavaScript.
-import {validateScriptLayoutStep,validateScriptViewportStep,validateScriptSheetSetStep,validateScriptAnnotationStyleStep,validateScriptStepList} from './core.mjs';
+import {validateScriptAdvancedPropertiesStep,validateScriptAdvancedPropertiesBatch,validateScriptLayoutStep,validateScriptViewportStep,validateScriptSheetSetStep,validateScriptAnnotationStyleStep,validateScriptStepList} from './core.mjs';
 const ownData=(value,key)=>{
   if(!value||typeof value!=='object')return undefined;
   const descriptor=Object.getOwnPropertyDescriptor(value,key);
@@ -20,12 +20,20 @@ function validateResourcesBeforeClone(request){
   if(!method&&request&&typeof request==='object')for(let owner=Object.getPrototypeOf(request);owner&&!method;owner=Object.getPrototypeOf(owner))method=Object.getOwnPropertyDescriptor(owner,'method');
   if(method&&!Object.hasOwn(method,'value'))throw Error('Scripting method must be plain data, without accessors.');
   if(method?.value==='resolveSheetSet')validateResolveSheetSetRequest(request);
-  const steps=ownData(ownData(request,'params'),'steps');if(!Array.isArray(steps))return;let hasSheetSetStep=false;
+  const params=ownData(request,'params'),steps=ownData(params,'steps');if(!Array.isArray(steps))return;
+  const advanced=validateScriptAdvancedPropertiesBatch(steps,request);
+  if(advanced){
+    plainFields(request,['version','method','requestId','params'],['version','method','params'],'Advanced geometry request');
+    if(request.version!==1||!['preview','apply'].includes(request.method))throw Error('Advanced geometry steps require preview or apply protocol version 1.');
+    plainFields(params,['baseToken','label','steps'],['baseToken','label','steps'],'Advanced geometry params');
+  }
+  let hasSheetSetStep=false;
   for(let index=0;index<steps.length;index++){
     const step=ownData(steps,String(index));
     if(!step||typeof step!=='object')continue;
     let descriptor=Object.getOwnPropertyDescriptor(step,'op');if(!descriptor)for(let owner=Object.getPrototypeOf(step);owner&&!descriptor;owner=Object.getPrototypeOf(owner))descriptor=Object.getOwnPropertyDescriptor(owner,'op');
     if(descriptor&&!Object.hasOwn(descriptor,'value'))throw Error(`Step ${index+1}: operation must be plain data.`);
+    if(descriptor?.value==='advancedProperties')try{validateScriptAdvancedPropertiesStep(step);}catch(error){throw Error(`Step ${index+1}: ${error.message}`);}
     if(descriptor?.value==='layout')try{validateScriptLayoutStep(step);}catch(error){throw Error(`Step ${index+1}: ${error.message}`);}
     if(descriptor?.value==='viewport')try{validateScriptViewportStep(step);}catch(error){throw Error(`Step ${index+1}: ${error.message}`);}
     if(descriptor?.value==='sheetSet')try{validateScriptSheetSetStep(step);hasSheetSetStep=true;}catch(error){throw Error(`Step ${index+1}: ${error.message}`);}
@@ -52,7 +60,7 @@ export function createScriptingAPI({getEditor,canEdit=()=>true,onChange=()=>{},g
     const baseline=await token(editor);
     if(editor!==getEditor()||editor.serialize()!==baseline.text)return {ok:false,error:'Drawing changed while reading it. Retry the read.'};
     let answer;
-    if(request.method==='describe')answer={ok:true,version:1,name:getName(),baseToken:baseline.value,busy:!canEdit()||Boolean(editor.state.command),capabilities:{methods:['describe','snapshot','preview','apply','undo','redo','resolveSheetSet'],operations:['text','dimension','grip','radius','properties','select','commands','architecture','space','layer','layout','viewport','sheetSet','textStyle','dimStyle'],annotationStyleOperations:editor.getScriptingAnnotationStyleCapabilities(),layerOperations:editor.getScriptingLayerCapabilities(),layoutOperations:editor.getScriptingLayoutCapabilities(),viewportOperations:editor.getScriptingViewportCapabilities(),sheetSetOperations:editor.getScriptingSheetSetCapabilities(),groupedUndo:true,externalCodeEvaluation:false,maxSteps:500}};
+    if(request.method==='describe')answer={ok:true,version:1,name:getName(),baseToken:baseline.value,busy:!canEdit()||Boolean(editor.state.command),capabilities:{methods:['describe','snapshot','preview','apply','undo','redo','resolveSheetSet'],operations:['advancedProperties','text','dimension','grip','radius','properties','select','commands','architecture','space','layer','layout','viewport','sheetSet','textStyle','dimStyle'],advancedPropertiesOperations:{entityTypes:['ELLIPSE'],fields:['op','id','patch'],patchFields:['center','major','ratio','startParam','sweepParam'],parameterUnits:'radians',parametersRequireExistingArc:true},annotationStyleOperations:editor.getScriptingAnnotationStyleCapabilities(),layerOperations:editor.getScriptingLayerCapabilities(),layoutOperations:editor.getScriptingLayoutCapabilities(),viewportOperations:editor.getScriptingViewportCapabilities(),sheetSetOperations:editor.getScriptingSheetSetCapabilities(),groupedUndo:true,externalCodeEvaluation:false,maxSteps:500}};
     else if(request.method==='resolveSheetSet'){
       const inspected=editor.inspectSheetSet(params.sheetSetId),resolved=editor.resolveSheetSet(params.sheetSetId);
       answer={...resolved,sheetSetId:params.sheetSetId,sheetSet:inspected.ok?inspected:null,status:!inspected.ok?'not-found':inspected.valid?'resolved':'missing-layouts',baseToken:baseline.value};

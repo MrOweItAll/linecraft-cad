@@ -4,7 +4,12 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const root=path.resolve(__dirname,'..'),manifest=JSON.parse(fs.readFileSync(path.join(root,'PUBLIC-SOURCE.json'),'utf8'));
 const sha=b=>createHash('sha256').update(b).digest('hex');
 assert.equal(manifest.version,require('../package.json').version);
-assert.equal(manifest.runtimeFiles.length,59);assert.equal(manifest.extraResources.length,12);
+assert.equal(manifest.runtimeFiles.length,113);assert.equal(manifest.extraResources.length,12);
+const names=[...manifest.runtimeFiles,...manifest.extraResources].map(item=>item.file);
+assert.equal(new Set(names).size,names.length,'Duplicate manifest path');
+const architecture=fs.readdirSync(path.join(root,'architecture')).filter(name=>name.endsWith('.mjs')).map(name=>'architecture/'+name);
+const included=require('../package.json').build.files.flatMap(name=>name==='architecture/*.mjs'?architecture:[name]);
+assert.deepEqual(manifest.runtimeFiles.map(item=>item.file).sort(),included.sort(),'Package inputs must match the runtime manifest');
 for(const item of [...manifest.runtimeFiles,...manifest.extraResources]){
  assert.ok(!path.isAbsolute(item.file)&&!item.file.split(/[\\/]/).includes('..'));
  const bytes=fs.readFileSync(path.join(root,item.file));assert.equal(bytes.length,item.bytes,item.file);assert.equal(sha(bytes),item.sha256,item.file);
@@ -17,8 +22,8 @@ if(process.argv.includes('--packaged')){
   assert.equal(sha(fs.readFileSync(path.join(base,target))),item.sha256,target);
  }
  const files=asar.listPackage(archive).filter(n=>!asar.statFile(archive,n.replace(/^[/\\]/,'')).files);
- assert.equal(files.length,60,'59 code/assets plus controlled package metadata');
+ assert.equal(files.length,114,'113 code/assets plus controlled package metadata');
  const packaged=JSON.parse(asar.extractFile(archive,'package.json'));
  assert.equal(packaged.version,manifest.version);assert.equal(packaged.main,'desktop/main.cjs');
 }
-console.log('Verified 59 original runtime files and 12 bundled resources'+(process.argv.includes('--packaged')?' in source and actual ASAR/resources.':' in source.'));
+console.log('Verified 113 runtime files and 12 bundled resources'+(process.argv.includes('--packaged')?' in source and actual ASAR/resources.':' in source.'));

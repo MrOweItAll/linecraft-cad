@@ -597,10 +597,10 @@ test('LT script geometry reference: circle radius recovery, diameter, Last MOVE 
 
 test('unimplemented transform options reject explicitly without losing active geometry or phase', () => {
   const e = core.createEditor(); line(e); const original = geometry(e); e.select([original[0].id]); e.execute('COPY');
-  assert.match(e.execute('Displacement').message, /not implemented/); assert.equal(e.state.commandPhase, 'base');
-  e.execute('0,0'); assert.match(e.execute('Array').message, /not implemented/); assert.equal(e.state.commandPhase, 'target'); e.cancel();
+  assert.equal(e.execute('Displacement').ok, true); assert.equal(e.state.commandPhase, 'displacement'); e.cancel();
+  e.select([original[0].id]); e.execute('COPY'); e.execute('0,0'); assert.match(e.execute('Array').message, /not implemented/); assert.equal(e.state.commandPhase, 'target'); e.cancel();
   e.select([original[0].id]); submit(e, ['ROTATE', '0,0']);
-  for (const input of ['Reference', 'Copy']) { assert.match(e.execute(input).message, /not implemented/); assert.equal(e.state.commandPhase, 'angle'); }
+  assert.equal(e.execute('Copy').ok, true); assert.equal(e.state.commandPhase, 'angle'); assert.equal(e.execute('Reference').ok, true); assert.equal(e.state.commandPhase, 'reference');
   assert.deepEqual(e.state.entities, original); e.cancel();
 });
 
@@ -877,7 +877,7 @@ test('PLINE open completion, grip editing, snaps, hit selection and JSON/DXF ret
 
 test('PLINE local Undo down to one point and cancel creates no empty transaction', () => {
   const e=core.createEditor(); accepted(e,['PL','0,0','10,0','U','ESC']); assert.equal(e.state.entities.length,0); assert.equal(e.canUndo,false);
-  accepted(e,['PL','0,0']); const before=e.serialize(); assert.equal(e.execute('ARC').ok,false); assert.equal(e.serialize(),before); accepted(e,['ESC']);
+  accepted(e,['PL','0,0']); const before=e.serialize(); assert.equal(e.execute('ARC').ok,true); assert.match(e.state.prompt,/^PLINE Specify endpoint of arc/); assert.equal(e.serialize(),before); accepted(e,['ESC']); assert.equal(e.serialize(),before);
 });
 
 test('SCALE applies exact positive scalar to mixed geometry and rejects invalid factors atomically', () => {
@@ -971,9 +971,9 @@ test('OFFSET circles and oriented rectangles preserve exact distances; collapsed
   assert.throws(()=>core.offsetEntity(rectangle,10,center),/collapse/);
 });
 
-test('OFFSET invalid distance, unsupported PLINE source and on-line side rejection are atomic', () => {
+test('OFFSET invalid distance and on-line side rejection are atomic for PLINE and LINE sources', () => {
   const e=core.createEditor(); accepted(e,['PL','0,0','10,0','']); accepted(e,['O']); const before=e.serialize();
-  assert.equal(e.execute('-1').ok,false); assert.equal(e.serialize(),before); accepted(e,['1']); assert.equal(e.execute('5,0').ok,false); accepted(e,['ESC']);
+  assert.equal(e.execute('-1').ok,false); assert.equal(e.serialize(),before); accepted(e,['1','5,0']); const picked=e.serialize(); assert.equal(e.execute('7,0').ok,false); assert.equal(e.serialize(),picked); accepted(e,['ESC']);
   line(e,'0,20','10,20'); accepted(e,['O','1','5,20']); const after=e.serialize(); assert.equal(e.execute('6,20').ok,false); assert.equal(e.serialize(),after);
 });
 
@@ -1260,7 +1260,7 @@ test('drawing preference changes validate all styles/settings atomically and gro
 });
 test('styles upsert named definitions, reject invalid resources/references and change future text defaults',()=>{
   const e=core.createEditor();assert.equal(e.updateTextStyle('Notes',{fontFamily:'Segoe UI',defaultHeight:7,defaultRotation:45,widthFactor:.8}).ok,true);assert.equal(e.updateDrawingSettings({currentTextStyle:'Notes'}).ok,true);accepted(e,['TEXT','0,0','','','Note']);assert.equal(e.state.entities[0].height,7);assert.equal(e.state.entities[0].rotation,45);assert.equal(e.state.entities[0].style,'Notes');
-  const before=e.serialize();assert.equal(e.updateDimensionStyle('Bad',{textStyle:'missing'}).ok,false);assert.equal(e.updateTextStyle('Bad',{fontFamily:'../remote.ttf'}).ok,false);assert.equal(e.updateTextStyle('Bad',{widthFactor:0}).ok,false);assert.equal(e.updateDrawingSettings({snapModes:['intersection']}).ok,false);assert.equal(e.serialize(),before);
+  const before=e.serialize();assert.equal(e.updateDimensionStyle('Bad',{textStyle:'missing'}).ok,false);assert.equal(e.updateTextStyle('Bad',{fontFamily:'../remote.ttf'}).ok,false);assert.equal(e.updateTextStyle('Bad',{widthFactor:0}).ok,false);assert.equal(e.updateDrawingSettings({snapModes:['tangent']}).ok,false);assert.equal(e.serialize(),before);
 });
 test('DIMLINEAR explicit horizontal/vertical axes measure definition projections and DIMALIGNED measures true length',()=>{
   const e=core.createEditor();accepted(e,['DIMLINEAR','0,0','100,50','H','50,80']);const horizontal=e.state.entities[0];assert.equal(horizontal.kind,'linear');assert.equal(horizontal.axisAngle,0);assert.equal(core.formatDimension(horizontal,e.state).measurement,100);assert.equal(core.formatDimension(horizontal,e.state).label,'100.00');
@@ -1472,7 +1472,7 @@ test('EXTRUDE rejects self-intersection, touching edges, open profiles and mixed
 });
 
 test('3DPOLY accepts XYZ segments, local Undo/Close, Escape retention and grouped global history',()=>{
-  const e=core.createEditor();accepted(e,['3DPOLY','0,0,0','10,0,5','@0,10,5','U','@0,20,10','C']);const path=e.state.entities[0];assert.equal(path.type,'POLY3D');assert.equal(path.closed,true);assert.deepEqual(path.points,[{x:0,y:0,z:0},{x:10,y:0,z:5},{x:10,y:20,z:15}]);accepted(e,['U']);assert.equal(e.state.entities.length,0);accepted(e,['REDO','3DPOLY','50,0,2','60,0,4','ESC']);assert.equal(e.state.entities.length,2);accepted(e,['U']);assert.equal(e.state.entities.length,1);
+  const e=core.createEditor();accepted(e,['3DPOLY','0,0,0','10,0,5','@0,10,5','U','@0,20,10','C']);const path=e.state.entities[0];assert.equal(path.type,'MESH');assert.deepEqual(path.faces,[[0,1,2]]);assert.deepEqual(path.vertices,[{x:0,y:0,z:0},{x:10,y:0,z:5},{x:10,y:20,z:15}]);accepted(e,['U']);assert.equal(e.state.entities.length,0);accepted(e,['REDO','3DPOLY','50,0,2','60,0,4','ESC']);assert.equal(e.state.entities.length,2);accepted(e,['U']);assert.equal(e.state.entities.length,1);
 });
 
 test('3D MOVE and repeated COPY use full XYZ and original base for every relative destination',()=>{
@@ -1531,7 +1531,7 @@ test('3D camera and construction preferences reject malformed values atomically;
 });
 
 test('3D DXF emits genuine XYZ 3DFACE triangles/quads and owned 3D POLYLINE vertices without ACIS proxies',()=>{
-  const e=core.createEditor();accepted(e,['BOX','0,0,3','10,20,3','30','3DPOLY','0,0,2','10,0,5','10,10,8','C']);const dxf=e.exportDXF(),rows=dxf.trimEnd().split(/\r?\n/),records=[];let record;
+  const e=core.createEditor();accepted(e,['BOX','0,0,3','10,20,3','30','3DPOLY','0,0,2','10,0,5','10,10,8']);assert.equal(e.execute('C',{createSurface:false}).ok,true);const dxf=e.exportDXF(),rows=dxf.trimEnd().split(/\r?\n/),records=[];let record;
   for(let i=0;i<rows.length;i+=2){const code=Number(rows[i]),value=rows[i+1];if(code===0){record={type:value,pairs:[]};records.push(record);}else record?.pairs.push([code,value]);}const field=(r,code)=>r.pairs.find(p=>p[0]===code)?.[1];
   const faces=records.filter(r=>r.type==='3DFACE'),poly=records.find(r=>r.type==='POLYLINE'),vertices=records.filter(r=>r.type==='VERTEX'),end=records.find(r=>r.type==='SEQEND');assert.equal(faces.length,6);assert.equal(vertices.length,3);assert.equal(field(poly,70),'9');assert.equal(field(vertices[2],30),'8');assert.equal(field(vertices[2],70),'32');assert.ok(vertices.every(r=>field(r,330)===field(poly,5)));assert.equal(field(end,330),field(poly,5));assert.ok(faces.every(r=>r.pairs.some(([c,v])=>c===100&&v==='AcDbFace')));assert.ok(faces.some(r=>field(r,30)==='33'));assert.ok(!dxf.includes('3DSOLID'));assert.ok(!dxf.includes('AcDbModelerGeometry'));
   const handles=records.map(r=>field(r,r.type==='DIMSTYLE'?105:5)).filter(Boolean);assert.equal(new Set(handles).size,handles.length);
@@ -1965,7 +1965,9 @@ test('spatial curve import rejects malformed orthonormal bases, null numeric fie
   const e=core.createEditor();accepted(e,['UCS','XZ','CIRCLE','0,0','5']);const saved=e.serialize();for(const mutate of [d=>d.entities[0].radius=null,d=>d.entities[0].yAxis={x:1,y:0,z:0},d=>d.entities[0].center.z=null,d=>d.entities[0].xAxis.x=2]){const d=JSON.parse(saved);mutate(d);assert.equal(e.importJSON(d).ok,false);assert.equal(e.serialize(),saved);}const fixture=paperFixture();fixture.e.setSpace('paper',fixture.layoutId);assert.equal(fixture.e.setClipboard({format:'LinecraftClipboard/1',base:{x:0,y:0,z:0},entities:[{...e.state.entities[0],id:undefined}]}).ok,true);const before=fixture.e.serialize();assert.equal(fixture.e.execute('PASTECLIP').ok,true);assert.equal(fixture.e.execute('0,0,0').ok,false);assert.equal(fixture.e.serialize(),before);
 });
 test('paper DXF stores inactive-sheet geometry inside its owned block and retains all dimensions/scales/frozen pointers',()=>{
-  const e=core.createEditor({settings:{units:'mm'}});line(e,'0,0','1000,0');const a=e.addLayout('A4',{size:'A4',orientation:'portrait'}),b=e.addLayout('A3',{size:'A3',orientation:'landscape'});e.addLayer('Hidden',{linetype:'hidden',plot:false});e.addViewport(a.layoutId,{x:10,y:10,width:190,height:250},{scaleDenominator:50,locked:true,frozenLayers:['Hidden']});e.addViewport(b.layoutId,{x:10,y:10,width:400,height:270},{scaleDenominator:100});e.setSpace('paper',b.layoutId);accepted(e,['TEXT','20,20','4','0','Paper text']);const dxf=e.exportDXF(),blockSection=dxf.slice(dxf.indexOf('2\r\nBLOCKS\r\n'),dxf.indexOf('2\r\nENTITIES\r\n')),entitiesSection=dxf.slice(dxf.indexOf('2\r\nENTITIES\r\n'),dxf.indexOf('2\r\nOBJECTS\r\n'));assert.ok(blockSection.includes('Paper text'));assert.equal(entitiesSection.includes('Paper text'),false);assert.ok(dxf.includes('44\r\n210\r\n45\r\n297\r\n'));assert.ok(dxf.includes('44\r\n420\r\n45\r\n297\r\n'));assert.ok(dxf.includes('45\r\n12500\r\n'));assert.ok(dxf.includes('90\r\n49152\r\n'));assert.ok(dxf.includes('331\r\n'));assert.ok(dxf.includes('6\r\nHIDDEN\r\n'));assert.ok(dxf.includes('290\r\n0\r\n'));assert.ok(blockSection.includes('410\r\nA3\r\n'));assert.ok(entitiesSection.includes('410\r\nA4\r\n'));
+  const e=core.createEditor({settings:{units:'mm'}});line(e,'0,0','1000,0');const a=e.addLayout('A4',{size:'A4',orientation:'portrait'}),b=e.addLayout('A3',{size:'A3',orientation:'landscape'});e.addLayer('Hidden',{linetype:'hidden',plot:false});e.addViewport(a.layoutId,{x:10,y:10,width:190,height:250},{scaleDenominator:50,locked:true,frozenLayers:['Hidden']});e.addViewport(b.layoutId,{x:10,y:10,width:400,height:270},{scaleDenominator:100});e.setSpace('paper',b.layoutId);accepted(e,['TEXT','20,20','4','0','Paper text']);
+  assert.equal(e.setSpace('paper',a.layoutId).ok,true);
+  const dxf=e.exportDXF(),blockSection=dxf.slice(dxf.indexOf('2\r\nBLOCKS\r\n'),dxf.indexOf('2\r\nENTITIES\r\n')),entitiesSection=dxf.slice(dxf.indexOf('2\r\nENTITIES\r\n'),dxf.indexOf('2\r\nOBJECTS\r\n'));assert.ok(blockSection.includes('Paper text'));assert.equal(entitiesSection.includes('Paper text'),false);assert.ok(dxf.includes('44\r\n210\r\n45\r\n297\r\n'));assert.ok(dxf.includes('44\r\n420\r\n45\r\n297\r\n'));assert.ok(dxf.includes('45\r\n12500\r\n'));assert.ok(dxf.includes('90\r\n49152\r\n'));assert.ok(dxf.includes('331\r\n'));assert.ok(dxf.includes('6\r\nHIDDEN\r\n'));assert.ok(dxf.includes('290\r\n0\r\n'));assert.ok(blockSection.includes('410\r\nA3\r\n'));assert.ok(entitiesSection.includes('410\r\nA4\r\n'));
 });
 test('spatial curve DXF emits original analytic CIRCLE/ARC extrusion normals rather than fake3Dfaces',()=>{
   const e=core.createEditor();accepted(e,['UCS','XZ','CIRCLE','10,20','5','ARC','0,0','5,5','10,0']);const dxf=e.exportDXF(),entities=dxf.slice(dxf.indexOf('2\r\nENTITIES\r\n'),dxf.indexOf('2\r\nOBJECTS\r\n'));assert.ok(entities.includes('0\r\nCIRCLE\r\n'));assert.ok(entities.includes('0\r\nARC\r\n'));assert.ok(entities.includes('210\r\n0\r\n220\r\n-1\r\n230\r\n0\r\n'));assert.equal(entities.includes('3DFACE'),false);assert.equal(entities.includes('POLYLINE'),false);assert.ok(entities.includes('40\r\n5\r\n'));

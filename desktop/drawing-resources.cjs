@@ -36,6 +36,31 @@ function imageMetadata(bytes){
  else if(bytes.length>=4&&bytes[0]===255&&bytes[1]===216){let p=2,segments=0;while(p+4<=bytes.length&&segments++<65536){if(bytes[p++]!==255)throw Error('Invalid JPEG marker.');while(bytes[p]===255)p++;const marker=bytes[p++];if(marker===217||marker===218)break;if(marker===1||marker>=208&&marker<=215)continue;const size=bytes.readUInt16BE(p);if(size<2||p+size>bytes.length)throw Error('Invalid JPEG segment.');if([192,193,194,195,197,198,199,201,202,203,205,206,207].includes(marker)){if(size<8)throw Error('Invalid JPEG frame.');height=bytes.readUInt16BE(p+3);width=bytes.readUInt16BE(p+5);mimeType='image/jpeg';break;}p+=size;}}
  if(!mimeType||!width||!height||width>LIMITS.dimension||height>LIMITS.dimension||width*height>LIMITS.pixels)throw Error('Use a bounded PNG or JPEG raster resource.');return{width,height,mimeType};
 }
+async function readBoundImageResource(filename,existing,{fs=nativeFS,checkCurrent}={}){
+ if(typeof checkCurrent!=='function'||typeof filename!=='string'||!path.isAbsolute(filename)||/[\x00-\x1f\x7f]/.test(filename))throw Error('Choose a local raster file.');
+ const check=()=>{if(checkCurrent()===false)throw Error('Drawing image ownership changed.');};
+ const same=(a,b)=>b.isFile()&&['dev','ino','size','mtimeNs','ctimeNs'].every(key=>a[key]===b[key]);
+ let handle;
+ try{
+  check();handle=await fs.open(filename,'r');check();
+  const before=await handle.stat({bigint:true});check();
+  if(!before.isFile()||before.size<1n||before.size>BigInt(LIMITS.imageBytes))throw Error('Choose a PNG/JPEG within the 8 MiB limit.');
+  // One extra byte detects growth; neither allocation nor any read follows a growing file.
+  const buffer=Buffer.alloc(Number(before.size)+1);let length=0;
+  while(length<buffer.length){
+   check();const part=await handle.read(buffer,length,Math.min(65536,buffer.length-length),length);check();
+   if(!Number.isSafeInteger(part.bytesRead)||part.bytesRead<0||part.bytesRead>Math.min(65536,buffer.length-length))throw Error('Invalid raster read.');
+   if(part.bytesRead===0)break;length+=part.bytesRead;
+   if(length>Number(before.size))throw Error('The selected raster grew during reading.');
+  }
+  const after=await handle.stat({bigint:true});check();
+  const named=await fs.stat(filename,{bigint:true});check();
+  if(length!==Number(before.size)||!same(before,after)||!same(before,named))throw Error('The selected raster changed during reading.');
+  const bytes=buffer.subarray(0,length),info=imageMetadata(bytes);
+  const resource={...existing,...info,sourceName:path.basename(filename),sha256:crypto.createHash('sha256').update(bytes).digest('hex'),dataURL:`data:${info.mimeType};base64,${bytes.toString('base64')}`};
+  check();await handle.close();handle=null;check();return resource;
+ }finally{if(handle)await handle.close();}
+}
 function safeSidecarName(value){if(typeof value!=='string'||!value||value.length>1024||/[\x00-\x1f\x7f:]/.test(value)||path.win32.isAbsolute(value)||path.posix.isAbsolute(value))throw Error('Raster source must be a relative local filename.');const clean=value.replace(/\\/g,'/').replace(/^\.\//,'');if(clean.split('/').some(x=>!x||x==='.'||x==='..')||!['.png','.jpg','.jpeg'].includes(path.posix.extname(clean).toLowerCase()))throw Error('Unsupported raster source filename.');return clean;}
 function validateChooseImagePayload(payload){record(payload,['resourceId']);if(typeof payload.resourceId!=='string'||!payload.resourceId||payload.resourceId.length>255||/[\x00-\x1f\x7f]/.test(payload.resourceId))throw Error('Choose an existing image resource.');return payload.resourceId;}
 async function resolveDrawingImages(document,{drawingPath,fs=nativeFS}={}){
@@ -101,4 +126,4 @@ function decodeFixedReaderMetadata(bytes){
  }
  return{text,encoding,fallbackUsed,...(normalization?{normalization}:{})};
 }
-module.exports={LIMITS,FONT_SPECS,validateFontMetricsPayload,parseRegistryFonts,createFontMetricsService,imageMetadata,safeSidecarName,validateChooseImagePayload,resolveDrawingImages,validateEmbeddedImages,validateDXFImageAssets,writeDXFImageAssets,rollbackDXFImageAssets,decodeFixedReaderMetadata};
+module.exports={LIMITS,FONT_SPECS,validateFontMetricsPayload,parseRegistryFonts,createFontMetricsService,imageMetadata,readBoundImageResource,safeSidecarName,validateChooseImagePayload,resolveDrawingImages,validateEmbeddedImages,validateDXFImageAssets,writeDXFImageAssets,rollbackDXFImageAssets,decodeFixedReaderMetadata};

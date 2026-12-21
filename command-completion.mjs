@@ -33,6 +33,8 @@ export function commandCompletions(catalog,{input='',command=null,prompt='',phas
     ['Center','CEN',['CENTER'],'Acquire a circular center for the next point.'],
     ['Quadrant','QUA',['QUADRANT'],'Acquire a circular quadrant for the next point.'],
     ['Perpendicular','PER',['PERP','PERPENDICULAR'],'Acquire a perpendicular foot from the accepted base point.'],
+    ['Intersection','INT',['INTERSECTION'],'Acquire the crossing of two lines, arcs, circles or polyline segments.'],
+    ['Nearest','NEA',['NEAREST'],'Acquire the closest point on an object to the cursor.'],
     ['None','NON',['NONE'],'Ignore object snaps for the next point.']
   ]){if(name==='Perpendicular'&&!perpendicularAvailable)continue;choices.push({name,token,aliases,summary,kind:'snap',group:'Next-point snap'});}
   return choices.map((choice,index)=>({choice,index,rank:term?rank(choice,term):4}))
@@ -40,7 +42,7 @@ export function commandCompletions(catalog,{input='',command=null,prompt='',phas
     .sort((a,b)=>a.rank-b.rank||a.choice.name.localeCompare(b.choice.name)||a.index-b.index)
     .slice(0,limit).map(({choice})=>choice);
 }
-const pointSnapTokens=Object.freeze({END:'endpoint',ENDP:'endpoint',ENDPOINT:'endpoint',MID:'midpoint',MIDPOINT:'midpoint',CEN:'center',CENTER:'center',QUA:'quadrant',QUADRANT:'quadrant',PER:'perpendicular',PERP:'perpendicular',PERPENDICULAR:'perpendicular',NON:'none',NONE:'none'});
+const pointSnapTokens=Object.freeze({END:'endpoint',ENDP:'endpoint',ENDPOINT:'endpoint',MID:'midpoint',MIDPOINT:'midpoint',CEN:'center',CENTER:'center',QUA:'quadrant',QUADRANT:'quadrant',PER:'perpendicular',PERP:'perpendicular',PERPENDICULAR:'perpendicular',INT:'intersection',INTERSECTION:'intersection',NEA:'nearest',NEAREST:'nearest',NON:'none',NONE:'none'});
 /** Actual current options own their exact labels/shortcuts before snap names. */
 export function commandPointSnapToken(raw,{command=null,prompt='',pointPrompt=false}={}){
   if(!command||!pointPrompt)return null;

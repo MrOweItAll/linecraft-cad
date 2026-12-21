@@ -14,6 +14,8 @@ const snapChoices=[
   ['center','Center','Acquire the center of a supported circle or arc for the next point.'],
   ['quadrant','Quadrant','Acquire a supported circular quadrant for the next point.'],
   ['perpendicular','Perpendicular','Acquire the exact perpendicular foot from the accepted base point to a supported edge or curve.'],
+  ['intersection','Intersection','Acquire the exact crossing of two lines, arcs, circles or polyline segments for the next point.'],
+  ['nearest','Nearest','Acquire the point on an object closest to the cursor for the next point.'],
   ['none','None','Ignore object snaps for the next point; retain the drawing running-snap settings.'],
   ['running','Use running object snaps','Clear the temporary override and use the drawing running-snap settings.']
 ];
@@ -75,7 +77,8 @@ const providers=[
     return{context:s.component?'roof-component':s.generated?'architectural-source':s.viewport?'viewport':'selection',title:s.component?'Roof component':s.generated?'Architectural source':s.viewport?'Paper viewport':`${s.count} selected object${s.count===1?'':'s'}`,items:[
       ...(s.component?[item('edit-component','Edit selected roof component','Open the semantic component footprint and roof controls.')]:s.generated?[item('edit-source','Edit architectural source','Edit the source that owns the generated geometry.',Boolean(s.singleOwner),'Select geometry from one source owner to open its editor.')]:[]),
       ...(s.component?[item('structural-bridge','Structural roof comparison','Export this source region with an explicit member tributary area for an optional external calculation.')]:[]),
-      item('properties','Properties','Focus the inspector for the current selection.'),
+      item('properties','Properties','Focus the inspector for the current selection (PROPERTIES, Ctrl+1).'),
+      item('command:MATCHPROP','Match properties','MATCHPROP (MA): copy this object\'s layer, color, linetype and lineweight to objects you pick.',s.count===1&&!s.generated&&!s.component&&!s.viewport,'Select exactly one ordinary object as the source.'),
       modifyItems(s),
       item('copy','Copy to clipboard','COPYCLIP: copy complete ordinary objects to the drawing clipboard.',canCopy,protectedReason),
       item('command:COPYBASE','Copy with base point','COPYBASE: copy complete ordinary objects to the drawing clipboard using a specified base point.',canCopy,protectedReason),

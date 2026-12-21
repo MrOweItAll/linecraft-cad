@@ -5,6 +5,7 @@ import {roofDisplayEdges} from './architecture/view-adapter.mjs';
 
 export const PAPERS=Object.freeze({A0:[841,1189],A1:[594,841],A2:[420,594],A3:[297,420],A4:[210,297],A5:[148,210],Letter:[215.9,279.4],Tabloid:[279.4,431.8]});
 export const DEFAULT_PLOT_OPTIONS=Object.freeze({paper:'A4',orientation:'landscape',scaleMode:'fit',ratio:1,margin:10,colorMode:'monochrome',lineweights:true,space:'current',layoutId:null,layoutIds:null});
+const insertPlotInk=Symbol('insert plot ink');
 const units={mm:1,cm:10,m:1000,in:25.4,ft:304.8};
 const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const numeric=value=>{if(!Number.isFinite(value))throw Error('Plot geometry exceeds the finite numeric range.');return Number(value.toPrecision(12)).toString();};
@@ -38,7 +39,8 @@ function visibleEntities(document,context={space:'model',layoutId:null,viewportI
   for(const entity of sources){
     if(entity.type==='INSERT'){
       if(typeof core.expandedInsertEntities!=='function')throw Error('Plotting block references is not ready.');
-      flat.push(...core.expandedInsertEntities(entity,document).map(child=>({...child,...(entity.layoutId?{layoutId:entity.layoutId}:{})})).filter(visible));
+      const ink=plotInk(entity,document.layers.find(layer=>layer.name===entity.layer));
+      flat.push(...core.expandedInsertEntities(entity,document).map(child=>({...child,...(entity.layoutId?{layoutId:entity.layoutId}:{}),[insertPlotInk]:ink})).filter(visible));
     }else flat.push(entity);
   }
   return flat;
@@ -72,9 +74,8 @@ function projectedBoundsPoints(entity,document,camera){
   if(entity.type==='ELLIPSE'){
     const sampled=core.sampleCurve(entity,128);
     if(camera.projection==='perspective')return sampled;
-    const {right,up}=cameraBasis(camera),a=entity.major,b={x:-a.y*entity.ratio,y:a.x*entity.ratio},extrema=[];
-    for(const axis of [right,up]){const parameter=Math.atan2(b.x*axis.x+b.y*axis.y,a.x*axis.x+a.y*axis.y)/(2*Math.PI);extrema.push(core.ellipsePoint(entity,parameter),core.ellipsePoint(entity,parameter+.5));}
-    return [...sampled,...extrema];
+    const {right,up}=cameraBasis(camera);
+    return [...sampled,...core.ellipseBoundsPoints(entity,[right,up])];
   }
   if(entity.type==='SPLINE'){
     // The exact span control hull is conservative under orthographic projection.
@@ -121,7 +122,7 @@ function drawingPage(source,document,options,width,height,pageIndex){
   };
   const clipped=nearClipped>0||spanX*scale>availableW+1e-8||spanY*scale>availableH+1e-8;
   if(clipped)warnings.push('Some geometry is clipped by the printable area or the perspective near plane.');
-  const parts=renderEntities(entities,document,options,map,scale,is3D,perspective,warnings);
+  const parts=renderEntities(entities,document,options,map,scale,is3D,perspective,warnings,!is3D,document.settings.dxfGlobalLinetypeScale,is3D?undefined:scale);
   const clipId=`plot-area-${pageIndex}`;
   const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${numeric(width)}mm" height="${numeric(height)}mm" viewBox="0 0 ${numeric(width)} ${numeric(height)}" role="img" aria-label="${escape(source.title)}"><rect width="100%" height="100%" fill="white"/><defs><clipPath id="${clipId}"><rect x="${numeric(options.margin)}" y="${numeric(options.margin)}" width="${numeric(availableW)}" height="${numeric(availableH)}"/></clipPath></defs><g clip-path="url(#${clipId})">${parts.join('')}</g></svg>`;
   return{svg,width,height,paper:options.paper,orientation:options.orientation,space:'model',layoutId:null,plotScaleMmPerUnit:perspective?null:scale,worldBounds:core.bounds3D(entities,document),clipped,warnings};
@@ -137,6 +138,8 @@ function layoutPage(source,document,layout,options,pageIndex){
   const visiblePaper=visibleEntities(document,{space:'paper',layoutId:layout.id,viewportId:null},paperEntities);
   let clipped=false;
   const plottedViewports=[];
+  const viewportDrawingScale=document.settings.dxfGlobalLinetypeScale??1;
+  const modelUnitDashes=document.settings.dxfPaperLinetypeScale===0;
   for(const viewport of layout.viewports){
     const frame=viewport.frame,layer=document.layers.find(item=>item.name===viewport.layer);
     const clipId=`viewport-${pageIndex}-${plottedViewports.length}`;
@@ -154,18 +157,21 @@ function layoutPage(source,document,layout,options,pageIndex){
       if(points.some(point=>!core.pointInViewport(point,viewport)))viewportCropped=true;
       if(viewport.boundary&&!viewportCropped)for(let i=1;i<points.length;i++)if(segmentLeavesViewport(points[i-1],points[i],viewport,boundary)){viewportCropped=true;break;}
     }
-    const body=renderEntities(entities,document,options,map,factor,viewport.workspace==='3d',false,warnings);
+    const is3D=viewport.workspace==='3d';
+    const dashScale=modelUnitDashes?factor*viewportDrawingScale:viewportDrawingScale;
+    const retainedScale=is3D?undefined:modelUnitDashes?factor:1;
+    const body=renderEntities(entities,document,options,map,factor,is3D,false,warnings,!is3D,dashScale,retainedScale);
     parts.push(`<g data-viewport="${escape(viewport.id)}" clip-path="url(#${clipId})">${body.join('')}</g>`);
     if(viewport.workspace==='3d')warnings.push('3D paper viewports are plotted as vector wireframe; shaded surfaces and hidden-line removal are not plotted.');
     if(viewport.plotBorder&&layer?.plot!==false&&layer?.visible!==false&&layer?.paperVisible!==false){
-      const rgb=plotInk(viewport,layer),color=options.colorMode==='monochrome'?'#000000':options.colorMode==='grayscale'?gray(rgb):rgb;
+      const color=plotColor(plotInk(viewport,layer),options.colorMode);
       const weight=options.lineweights?(viewport.lineweight??layer?.lineweight??.25):.18;
       const lineType=viewport.linetype??layer?.linetype;
-      parts.push(`${polygonPath?`<path d="${polygonPath}"`:`<rect ${borderRect}`} fill="none" stroke="${color}" stroke-width="${numeric(Math.max(.01,weight))}"${dashAttribute(lineType)} data-viewport-border="${escape(viewport.id)}"/>`);
+      parts.push(`${polygonPath?`<path d="${polygonPath}"`:`<rect ${borderRect}`} fill="none" stroke="${color}" stroke-width="${numeric(Math.max(.01,weight))}"${dashAttribute(dashPattern(lineType))} data-viewport-border="${escape(viewport.id)}"/>`);
     }
     plottedViewports.push({id:viewport.id,scaleDenominator:viewport.scaleDenominator,plotScaleMmPerUnit:factor,frame:{...frame},...(viewport.boundary?{boundary:boundary.map(point=>({...point}))}:{}),workspace:viewport.workspace,modelCenter:{...viewport.modelCenter},visibleEntities:entities.length,viewportCropped});
   }
-  parts.push(...renderEntities(visiblePaper,document,options,paperMap,1,false,false,warnings));
+  parts.push(...renderEntities(visiblePaper,document,options,paperMap,1,false,false,warnings,true,document.settings.dxfGlobalLinetypeScale,1));
   for(const entity of visiblePaper)for(const p of core.entityPoints(entity,document))if(outside(p))clipped=true;
   if(document.settings.units==='unitless'&&layout.viewports.length)warnings.push('Unitless model space uses 1 model unit = 1 mm in paper viewports. Set drawing units for a physical model scale.');
   const sheetId=`paper-${pageIndex}`;
@@ -174,15 +180,31 @@ function layoutPage(source,document,layout,options,pageIndex){
   return{svg,width,height,paper:layout.paper.size,orientation:layout.paper.orientation,space:'layout',layoutId:layout.id,layoutName:layout.name,plotScaleMmPerUnit:1,worldBounds:core.bounds3D(visiblePaper,document),clipped,warnings,viewports:plottedViewports};
 }
 
-function dashAttribute(type){const pattern=({dashed:[4,2],hidden:[2,1],center:[8,2,1,2]})[type];return pattern?` stroke-dasharray="${pattern.map(numeric).join(' ')}"`:'';}
-function plotInk(entity,layer){const source=entity.color!==undefined?entity.colorSource:layer?.colorSource;return source==='aci-7'?'#000000':entity.color??layer?.color??'#000000';}
-function renderEntities(entities,document,options,map,scale,is3D=false,perspective=false,warnings=[]){
+function dashPattern(type,scale=1){
+  const pattern=({dashed:[4,2],hidden:[2,1],center:[8,2,1,2]})[type];
+  if(!pattern||scale===1)return pattern;
+  const scaled=pattern.map(length=>length*scale);
+  const period=scaled.reduce((total,length)=>total+length,0);
+  return Number.isFinite(period)&&period>0?scaled:pattern;
+}
+function dashAttribute(pattern){return pattern?` stroke-dasharray="${pattern.map(numeric).join(' ')}"`:'';}
+function plotRGB(rgb,source){return source==='aci-7'?'#000000':rgb;}
+function plotInk(entity,layer){const source=entity.color!==undefined?entity.colorSource:layer?.colorSource;return plotRGB(entity.color??layer?.color??'#000000',source);}
+function plotAnnotationInk(rgb,source,layer,blockInk){
+  if(source==='bylayer')return plotInk({},layer);
+  if(source==='byblock')return blockInk??'#000000';
+  return plotRGB(rgb,source);
+}
+function plotColor(rgb,mode){return mode==='monochrome'?'#000000':mode==='grayscale'?gray(rgb):rgb;}
+function renderEntities(entities,document,options,map,scale,is3D=false,perspective=false,warnings=[],applyLinetypeScale=false,drawingLinetypeScale=1,retainedLinetypeScale){
+  const pathData=(points,closed=false)=>`M${points.map(pointString).join(' L')}${closed?' Z':''}`;
+  const svgPath=(data,fill,attrs)=>`<path d="${data}" fill="${fill}" ${attrs}/>`;
   const parts=[],path=(points,closed=false,fill='none',attrs='')=>{
     const mapped=points.map(map);if(mapped.some(p=>!p))return '';
-    return `<path d="M${mapped.map(pointString).join(' L')}${closed?' Z':''}" fill="${fill}" ${attrs}/>`;
+    return svgPath(pathData(mapped,closed),fill,attrs);
   };
   const segment=(a,b,attrs)=>path([a,b],false,'none',attrs);
-  const label=text=>{
+  const label=(text,layer,blockInk)=>{
     if(!text.text)return '';
     const p=map(text.position);if(!p)return '';
     const radians=(text.rotation??0)*Math.PI/180,c=Math.cos(radians),s=Math.sin(radians);
@@ -192,15 +214,48 @@ function renderEntities(entities,document,options,map,scale,is3D=false,perspecti
     const ax=(px.x-p.x),ay=(px.y-p.y),bx=-(py.x-p.x),by=-(py.y-p.y),length=text.width/text.height;
     // One local unit is one cap-height. The fixed host calibration corrects font ascent.
     const measured=Number.isFinite(text.fontCapRatio)&&text.fontCapRatio>0;
-    return `<text transform="matrix(${[ax,ay,bx,by,p.x,p.y].map(numeric).join(' ')})" xml:space="preserve" style="white-space:pre" font-family="${escape(text.fontFamily)}"${text.fontWeight?` font-weight="${escape(text.fontWeight)}"`:''}${text.fontStyle?` font-style="${escape(text.fontStyle)}"`:''} font-size="${measured?numeric(1/text.fontCapRatio):'1.38888888889'}"${measured?` data-font-cap-ratio="${numeric(text.fontCapRatio)}" font-kerning="none"`:' data-cap-height="1"'} text-anchor="${text.align==='center'?'middle':'start'}"${length>0?` textLength="${numeric(length)}" lengthAdjust="spacingAndGlyphs"`:''} fill="currentColor" stroke="none">${escape(text.renderText??text.text)}</text>`;
+    const ink=plotAnnotationInk(text.color,text.colorSource,layer,blockInk);
+    const fill=ink?plotColor(ink,options.colorMode):'currentColor';
+    return `<text transform="matrix(${[ax,ay,bx,by,p.x,p.y].map(numeric).join(' ')})" xml:space="preserve" style="white-space:pre" font-family="${escape(text.fontFamily)}"${text.fontWeight?` font-weight="${escape(text.fontWeight)}"`:''}${text.fontStyle?` font-style="${escape(text.fontStyle)}"`:''} font-size="${measured?numeric(1/text.fontCapRatio):'1.38888888889'}"${measured?` data-font-cap-ratio="${numeric(text.fontCapRatio)}" font-kerning="none"`:' data-cap-height="1"'} text-anchor="${text.align==='center'?'middle':'start'}"${length>0?` textLength="${numeric(length)}" lengthAdjust="spacingAndGlyphs"`:''} fill="${fill}" stroke="none">${escape(text.renderText??text.text)}</text>`;
   };
   for(const entity of entities){
-    const layer=document.layers.find(l=>l.name===entity.layer),rgb=plotInk(entity,layer);
-    const color=options.colorMode==='monochrome'?'#000000':options.colorMode==='grayscale'?gray(rgb):rgb;
+    const layer=document.layers.find(l=>l.name===entity.layer);
+    const color=plotColor(plotInk(entity,layer),options.colorMode);
     const weight=options.lineweights?(entity.lineweight??layer?.lineweight??.25):.18;
-    const attrs=`stroke="${color}" stroke-width="${numeric(Math.max(.01,weight))}" stroke-linecap="round" stroke-linejoin="round"${dashAttribute(entity.linetype??layer?.linetype)}`;
+    const lineType=entity.linetype??layer?.linetype;
+    const stroke=`stroke="${color}" stroke-width="${numeric(Math.max(.01,weight))}"`;
+    const linetypeScale=applyLinetypeScale?drawingLinetypeScale*(entity.dxfLinetypeScale??1):1;
+    const retained=retainedLinetypeScale===undefined?undefined:
+      core.projectDXFLinetypePattern(entity,layer,document,retainedLinetypeScale);
+    const dash=retained??dashPattern(lineType,linetypeScale);
+    const dashMarkup=dashAttribute(dash);
+    const strokeAttrs=ink=>`stroke="${ink}" stroke-width="${numeric(Math.max(.01,weight))}" stroke-linecap="round" stroke-linejoin="round"${dashMarkup}`;
+    const attrs=strokeAttrs(color);
     let body='';
-    if(entity.type==='IMAGE'){
+    const polylinePattern=entity.type==='PLINE'&&!is3D&&typeof entity.continuousLinetype==='boolean'?dash:undefined;
+    // A wide polyline plots its width to scale with square ends and mitred corners.
+    const plineWidth=entity.type==='PLINE'&&!is3D&&entity.width>0?(()=>{const a=map(entity.points[0]),b=map({x:entity.points[0].x+entity.width,y:entity.points[0].y});return a&&b?Math.hypot(b.x-a.x,b.y-a.y):0;})():0;
+    if(plineWidth>Math.max(.01,weight)){
+      body=path(core.polylineDisplayPoints(entity),entity.closed,'none',`stroke="${color}" stroke-width="${numeric(plineWidth)}" stroke-linecap="butt" stroke-linejoin="miter"${dashMarkup}`);
+    }else if(polylinePattern){
+      if(entity.continuousLinetype||core.hasPolylineArcs(entity)){
+        body=path(core.polylineDisplayPoints(entity),entity.closed,'none',attrs);
+      }else{
+        const mapped=entity.points.map(map);
+        if(mapped.every(Boolean)){
+          const {vertexPaths,interiors,closeVertexPath}=core.vertexAlignedPolylinePaths(mapped,entity.closed,polylinePattern);
+          const joined=vertexPaths.map(vertices=>pathData(vertices,closeVertexPath)).join(' ');
+          const fittedStroke=`${stroke} stroke-linecap="butt" stroke-linejoin="round"`;
+          body=svgPath(joined,'none',fittedStroke);
+          if(interiors.length){
+            const interiorData=interiors.map(points=>pathData(points)).join(' ');
+            const pattern=`${dashMarkup} stroke-dashoffset="${numeric(polylinePattern[0])}"`;
+            const interiorStroke=polylinePattern.includes(0)?fittedStroke.replace('stroke-linecap="butt"','stroke-linecap="round"'):fittedStroke;
+            body+=svgPath(interiorData,'none',interiorStroke+pattern);
+          }
+        }
+      }
+    }else if(entity.type==='IMAGE'){
       const resource=document.imageResources?.find(row=>row.id===entity.resourceId);if(!resource?.dataURL||!/^data:image\/(?:png|jpeg);base64,/i.test(resource.dataURL))throw Error(`Unresolved raster image resource: ${resource?.name||entity.resourceId}. Resolve the source image before plotting.`);
       if(perspective)throw Error('Perspective raster-image plotting is unavailable; use an orthographic view.');
       const origin=map(entity.position),along=map({x:entity.position.x+entity.uVector.x,y:entity.position.y+entity.uVector.y}),up=map({x:entity.position.x+entity.vVector.x,y:entity.position.y+entity.vVector.y});
@@ -209,18 +264,30 @@ function renderEntities(entities,document,options,map,scale,is3D=false,perspecti
       body=`<image x="0" y="0" width="${numeric(resource.width)}" height="${numeric(resource.height)}" transform="matrix(${matrix.map(numeric).join(' ')})" href="${escape(resource.dataURL)}" preserveAspectRatio="none" data-resource="${escape(resource.id)}"/>`;
       if(document.rasterSettings?.frame===1)body+=path([entity.position,{x:entity.position.x+entity.uVector.x,y:entity.position.y+entity.uVector.y},{x:entity.position.x+entity.uVector.x+entity.vVector.x,y:entity.position.y+entity.uVector.y+entity.vVector.y},{x:entity.position.x+entity.vVector.x,y:entity.position.y+entity.vVector.y}],true,'none',`${attrs} data-image-frame="1"`);
     }else if(['TEXT','MTEXT','DIMENSION','LEADER'].includes(entity.type)){
-      const g=core.annotationPrimitives(entity,document);
+      const g=core.annotationPrimitives(entity,document),blockInk=entity[insertPlotInk];
       for(const warning of g.warnings||[]){const message=`Annotation ${entity.id}: ${warning}.`;if(!warnings.includes(message))warnings.push(message);}
       if(g.texts.some(text=>text.metricStatus==='fallback')){const message=`Annotation ${entity.id} uses approximate text metrics because a requested local font profile is unavailable.`;if(!warnings.includes(message))warnings.push(message);}
-      body=(['DIMENSION','LEADER'].includes(entity.type)?g.segments||[]:g.decorationSegments||[]).map(([a,b])=>segment(a,b,attrs)).join('')+(g.arrows||[]).map(points=>path(points,true,color,'stroke="none"')).join('');
-      body+=g.texts.map(label).join('');
+      const segments=['DIMENSION','LEADER'].includes(entity.type)?g.segments||[]:g.decorationSegments||[];
+      body=segments.map(([a,b],index)=>{
+        if(g.tickSegmentIndices?.includes(index))return '';
+        const ink=plotAnnotationInk(g.decorationColors?.[index],g.decorationColorSources?.[index],layer,blockInk);
+        return segment(a,b,ink?strokeAttrs(plotColor(ink,options.colorMode)):attrs);
+      }).join('')+(g.arrows||[]).map(points=>path(points,true,color,'stroke="none"')).join('');
+      body+=g.texts.map(text=>label(text,layer,blockInk)).join('');
     }else if(entity.type==='CIRCLE'&&!is3D){const p=map(entity.center);body=`<circle cx="${numeric(p.x)}" cy="${numeric(p.y)}" r="${numeric(entity.radius*scale)}" fill="none" ${attrs}/>`;
     }else if(entity.type==='ARC'&&!is3D){
       const a=map(core.arcPoint(entity,0)),b=map(core.arcPoint(entity,1)),r=numeric(entity.radius*scale);
       body=`<path d="M${pointString(a)} A${r},${r} 0 ${Math.abs(entity.sweepAngle)>180?1:0} ${entity.sweepAngle<0?1:0} ${pointString(b)}" fill="none" ${attrs}/>`;
     }else if(entity.type==='ELLIPSE'&&!is3D){
       const p=map(entity.center),major=Math.hypot(entity.major.x,entity.major.y)*scale,angle=-Math.atan2(entity.major.y,entity.major.x)*180/Math.PI;
-      body=`<ellipse cx="${numeric(p.x)}" cy="${numeric(p.y)}" rx="${numeric(major)}" ry="${numeric(major*entity.ratio)}" transform="rotate(${numeric(angle)} ${numeric(p.x)} ${numeric(p.y)})" fill="none" ${attrs}/>`;
+      if(entity.sweepParam===undefined){
+        body=`<ellipse cx="${numeric(p.x)}" cy="${numeric(p.y)}" rx="${numeric(major)}" ry="${numeric(major*entity.ratio)}" transform="rotate(${numeric(angle)} ${numeric(p.x)} ${numeric(p.y)})" fill="none" ${attrs}/>`;
+      }else{
+        const at=offset=>map(core.ellipsePoint(entity,(entity.startParam+offset)/(2*Math.PI)));
+        const segmentEnds=entity.sweepParam>Math.PI?[entity.sweepParam/2,entity.sweepParam]:[entity.sweepParam];
+        const arcs=segmentEnds.map(offset=>` A${numeric(major)},${numeric(major*entity.ratio)} ${numeric(angle)} 0 0 ${pointString(at(offset))}`).join('');
+        body=`<path d="M${pointString(at(0))}${arcs}" fill="none" ${attrs}/>`;
+      }
     }else if(entity.type==='SPLINE'&&!perspective){
       body=core.splineBezierSegments(entity).map(points=>{const mapped=points.map(map);if(mapped.some(p=>!p))return '';return`<path d="M${pointString(mapped[0])} C${mapped.slice(1).map(pointString).join(' ')}" fill="none" ${attrs}/>`;}).join('');
     }else if(entity.type==='HATCH'){

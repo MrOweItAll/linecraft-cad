@@ -1,5 +1,9 @@
 # Linecraft CAD
 
+**Source for review (1.36.1-beta.117)**
+
+This branch adds DXF layer matching and color preservation, editable block references, paper layout handling, arc snaps and drafting commands. See the [developer guide](DEVELOPER-GUIDE.md) to run the source checks. The installer linked below predates these changes.
+
 **Windows beta / prerelease — v1.36.0**
 
 Linecraft is an independent, open-source CAD application for residential, commercial and industrial design and drafting, tuned especially to residential workflows. It combines familiar command entry with editable native drawings, paper layouts, polygonal 3D modeling, architectural roof tools and structured scripting.

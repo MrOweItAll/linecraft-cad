@@ -28,11 +28,14 @@ export function trimProjection({project='ucs',plane,view}={}){
 }
 function parts(entity){
   if(entity.type==='LINE')return[{kind:'line',a:p3(entity.start),b:p3(entity.end),index:0}];
+  if(entity.type==='PLINE'&&entity.bulges?.some(bulge=>bulge!==0))throw Error('TRIM and EXTEND do not yet accept polylines with arc segments as objects to cut or lengthen; EXPLODE the polyline first.');
   if(['PLINE','RECTANG','POLY3D'].includes(entity.type)){const vertices=entity.points.map(p3),closed=entity.type==='RECTANG'||entity.closed;return vertices.slice(0,closed?vertices.length:vertices.length-1).map((a,index)=>({kind:'line',a,b:vertices[(index+1)%vertices.length],index}));}
   if(['CIRCLE','ARC'].includes(entity.type))return[{kind:'circle',center:p3(entity.center),radius:entity.radius,start:entity.type==='CIRCLE'?0:entity.startAngle*Math.PI/180,sweep:entity.type==='CIRCLE'?TAU:entity.sweepAngle*Math.PI/180,index:0,closed:entity.type==='CIRCLE'}];
   throw Error(`TRIM/EXTEND targets support LINE, ARC, CIRCLE and straight PLINE/RECTANG/POLY3D; ${entity.type} is not supported.`);
 }
-function boundariesOf(entities){const result=[];for(const entity of entities){if(['LINE','PLINE','RECTANG','POLY3D','ARC','CIRCLE'].includes(entity.type))result.push(...parts(entity));else if(entity.type==='HATCH')result.push(...boundariesOf([entity.boundary]));}return result;}
+// Arc segments of a bulged PLINE act as circular boundary parts.
+function bulgedBoundaryParts(entity){const v=entity.points.map(p3),n=v.length;return Array.from({length:entity.closed?n:n-1},(_,index)=>{const a=v[index],b=v[(index+1)%n],bulge=entity.bulges[index]??0;if(!bulge)return{kind:'line',a,b,index};const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy),offset=d*(1-bulge*bulge)/(4*bulge),center={x:(a.x+b.x)/2-dy/d*offset,y:(a.y+b.y)/2+dx/d*offset,z:a.z};return{kind:'circle',center,radius:d*(1+bulge*bulge)/(4*Math.abs(bulge)),start:Math.atan2(a.y-center.y,a.x-center.x),sweep:4*Math.atan(bulge),index,closed:false};});}
+function boundariesOf(entities){const result=[];for(const entity of entities){if(entity.type==='PLINE'&&entity.bulges?.some(bulge=>bulge!==0))result.push(...bulgedBoundaryParts(entity));else if(['LINE','PLINE','RECTANG','POLY3D','ARC','CIRCLE'].includes(entity.type))result.push(...parts(entity));else if(entity.type==='HATCH')result.push(...boundariesOf([entity.boundary]));}return result;}
 const rawAt=(part,t)=>part.kind==='line'?add(part.a,sub(part.b,part.a),t):{x:part.center.x+part.radius*Math.cos(part.start+part.sweep*t),y:part.center.y+part.radius*Math.sin(part.start+part.sweep*t),z:part.center.z};
 const at=(part,t)=>part.cutPoints?.get(t)??rawAt(part,t);
 function circleParameter(part,angle,{natural=false}={}){
