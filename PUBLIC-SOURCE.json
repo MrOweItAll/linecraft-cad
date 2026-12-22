@@ -30,8 +30,8 @@
     },
     {
       "file": "app.mjs",
-      "sha256": "5327a43a4e15c4d8bac3d7812808709094954c460b881dee960d2e36517d7504",
-      "bytes": 1204543
+      "sha256": "b2ce8e5548628852a1194e8fbc6b5bf49532493a0bb6b0d127834a3de13e3bd3",
+      "bytes": 1204921
     },
     {
       "file": "arch-node-x-editor.html",
@@ -305,8 +305,8 @@
     },
     {
       "file": "core.mjs",
-      "sha256": "59e146d8b3619c672537972712a4199d97eda41c1838674d221cdfde8a869839",
-      "bytes": 548626
+      "sha256": "46fe64c599815c15849525a406b0888cca575f308ece54c65c16fe54a281ea78",
+      "bytes": 553241
     },
     {
       "file": "dead-load-label-editor.html",
@@ -330,8 +330,8 @@
     },
     {
       "file": "desktop/import-files.cjs",
-      "sha256": "0ada17f9718f136ed3beb57284633acf3002f0aaeaaac453b57f3456455ed411",
-      "bytes": 11513
+      "sha256": "079cdf32b1e155e763bc9d3894d13db378b49e792a7b9d79b3fa7789aac586b7",
+      "bytes": 11493
     },
     {
       "file": "desktop/main.cjs",
@@ -425,8 +425,8 @@
     },
     {
       "file": "dwg-import.mjs",
-      "sha256": "cd64d1c6a80afc4e800ffe3fed16b3c7199e0bc02a77d398c5c64c730250c944",
-      "bytes": 144282
+      "sha256": "86acb140ae087ae13607dd60bfa735724ee1882188f46487835aca3b675547dc",
+      "bytes": 144433
     },
     {
       "file": "dxf-source.mjs",
