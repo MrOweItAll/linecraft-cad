@@ -320,8 +320,8 @@
     },
     {
       "file": "core.mjs",
-      "sha256": "bbfac56b8ab46b0214688585b4c096bdc399d479d5ad8dd3f0be9689c7e5cb65",
-      "bytes": 479503
+      "sha256": "8006e62b1cffe35ba6b11848a63e23d7c5b1861f69ecb898fe41a17e7802d449",
+      "bytes": 479315
     },
     {
       "file": "dead-load-label-editor.html",

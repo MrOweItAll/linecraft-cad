@@ -1314,6 +1314,20 @@ test('LIST reports type, layer, color, extents and length or area without drawin
   assert.equal(e.state.lastMeasurement.objects.find(object=>object.id==='box').area,50);
   assert.equal(e.state.lastMeasurement.objects.find(object=>object.id==='box').length,30);
   assert.ok(Math.abs(e.state.lastMeasurement.objects.find(object=>object.id==='circle').area-Math.PI*25)<1e-9);
+  const curved=core.createEditor({entities:[
+    {id:'closed',type:'PLINE',layer:'0',closed:true,points:[{x:0,y:0},{x:10,y:0},{x:0,y:10}],bulges:[1,0,0]},
+    {id:'open',type:'PLINE',layer:'0',closed:false,points:[{x:0,y:0},{x:10,y:0}],bulges:[1,0]}
+  ]});
+  const original=curved.serialize();
+  accepted(curved,['LIST','ALL','']);
+  const objects=curved.state.lastMeasurement.objects;
+  const closed=objects.find(object=>object.id==='closed'),open=objects.find(object=>object.id==='open');
+  // The first edge is a semicircle of radius 5, not its diameter.
+  assert.ok(Math.abs(closed.length-(5*Math.PI+10+10*Math.SQRT2))<1e-9);
+  assert.ok(Math.abs(closed.area-(50+12.5*Math.PI))<1e-9);
+  assert.ok(Math.abs(open.length-5*Math.PI)<1e-9);
+  assert.equal(open.area,undefined);
+  assert.equal(curved.serialize(),original);assert.equal(curved.canUndo,false);
   assert.equal(e.serialize(),before);assert.equal(e.canUndo,false);assert.equal(e.state.command,null);
 });
 test('annotation imports reject malformed text, dimensions, settings and styles atomically',()=>{

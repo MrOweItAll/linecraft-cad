@@ -56,3 +56,46 @@ test('overlap is rejected nonzero without modifying the existing lock or launchi
   const direct=spawnSync(process.execPath,['desktop/dev-tools.cjs','test','--manifest=qa/CANDIDATE-SOURCE.json'],{cwd:root,env,encoding:'utf8',windowsHide:true,timeout:15000});assert.equal(direct.status,1);assert.match(direct.stderr,/EEXIST/);assert.deepEqual(fs.readFileSync(lock),before);
  }finally{if(owned&&fs.readFileSync(lock).equals(before))fs.unlinkSync(lock);}
 });
+
+test('QA archives only the launched gate, including its partial results on failure',t=>{
+ fs.mkdirSync(work,{recursive:true});
+ const dir=fs.mkdtempSync(path.join(work,'qa-control-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ for(const name of ['tools','desktop','work'])fs.mkdirSync(path.join(dir,name));
+ for(const name of ['qa.cjs','source-manifest.cjs'])fs.copyFileSync(path.join(root,'tools',name),path.join(dir,'tools',name));
+ const version='1.0.0-test',file=path.join(dir,'work','public-test-results.json');
+ fs.writeFileSync(path.join(dir,'PUBLIC-SOURCE.json'),JSON.stringify({version,runtimeFiles:[],extraResources:[]}));
+ const stub=path.join(dir,'desktop','dev-tools.cjs');
+ const run=(args,exit,expected)=>{
+  const child=spawnSync(process.execPath,['tools/qa.cjs','fast',...args],{cwd:dir,encoding:'utf8',windowsHide:true,timeout:15000});
+  assert.equal(child.status,exit,child.stderr+child.stdout);
+  const directory=child.stdout.match(/^Evidence: (.+)$/m)[1].trim();
+  const result=JSON.parse(fs.readFileSync(path.join(directory,'results.json')));
+  assert.equal(result.status,exit?'failed':'passed');
+  assert.equal(result.stages.length,args.length?0:1);
+  assert.equal(fs.existsSync(path.join(dir,'work','quality-gate.lock.json')),false);
+  assert.ok(child.stdout.includes('Gate: '+(expected||'0/0')+' stages'),child.stdout);
+  for(const name of ['gate-results.json','gate/results.json']){
+   const copy=path.join(directory,name);
+   if(expected)assert.deepEqual(fs.readFileSync(copy),fs.readFileSync(file));
+   else assert.equal(fs.existsSync(copy),false);
+  }
+  if(expected){
+   assert.equal(result.gate.status,result.status);
+   assert.equal(result.gate.sha256,sha(fs.readFileSync(file)));
+  }else assert.equal(result.gate,undefined);
+ };
+ function gate(fields,exit){
+  const result={command:'test',version,status:exit?'failed':'passed',passed:exit?6:7,total:7,...fields};
+  fs.writeFileSync(stub,"const gate="+JSON.stringify(result)+";gate.startedAt??=new Date().toISOString();require('node:fs').writeFileSync('work/public-test-results.json',JSON.stringify(gate));process.exitCode="+exit+";\n");
+ }
+ gate({},0);run([],0,'7/7');
+ run(['--manifest=work/nonexistent.json'],1);
+ fs.writeFileSync(stub,'process.exitCode=1;\n');run([],1);
+ for(const exit of [0,1]){
+  for(const mismatch of [{command:'test-desktop'},{version:'other'},{startedAt:'2000-01-01T00:00:00.000Z'}]){
+   gate(mismatch,exit);run([],1);
+  }
+ }
+ gate({},1);run([],1,'6/7');
+});

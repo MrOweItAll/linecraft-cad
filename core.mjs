@@ -2808,12 +2808,11 @@ export function createEditor(initialState = {}, options) {
     if(entity.type==='CIRCLE')return 2*Math.PI*entity.radius;
     if(entity.type==='ARC')return Math.abs(entity.sweepAngle)*Math.PI/180*entity.radius;
     if(entity.type==='RECTANG')return entity.points.reduce((sum,point,index)=>{const next=entity.points[(index+1)%entity.points.length];return sum+Math.hypot(next.x-point.x,next.y-point.y);},0);
-    if(entity.type==='PLINE'){const points=entity.closed?[...entity.points,entity.points[0]]:entity.points;return points.slice(1).reduce((sum,point,index)=>sum+Math.hypot(point.x-points[index].x,point.y-points[index].y),0);}
     return undefined;
   };
   const listedArea=entity=>{
     if(entity.type==='CIRCLE')return Math.PI*entity.radius*entity.radius;
-    if(entity.type==='RECTANG'||entity.type==='PLINE'&&entity.closed){const points=entity.points;let area=0;points.forEach((point,index)=>{const next=points[(index+1)%points.length];area+=point.x*next.y-next.x*point.y;});return Math.abs(area)/2;}
+    if(entity.type==='RECTANG'){const points=entity.points;let area=0;points.forEach((point,index)=>{const next=points[(index+1)%points.length];area+=point.x*next.y-next.x*point.y;});return Math.abs(area)/2;}
     return undefined;
   };
   const listedCoordinates=entity=>{
@@ -2839,7 +2838,8 @@ export function createEditor(initialState = {}, options) {
     const selected=ids.map(id=>objectById(id)).filter(Boolean);
     if(!selected.length)return result(false,'No objects selected. Select objects and press Enter.');
     const objects=selected.map(entity=>{
-      const box=bounds([entity],state),length=listedLength(entity),area=listedArea(entity);
+      const box=bounds([entity],state);
+      const {length,area}=entity.type==='PLINE'?polylineMeasure(entity):{length:listedLength(entity),area:listedArea(entity)};
       return{id:entity.id,type:entity.type,layer:entity.layer,color:listedColor(entity),extents:box?{minX:box.minX,minY:box.minY,maxX:box.maxX,maxY:box.maxY}:null,...listedCoordinates(entity),...(length!==undefined&&finite(length)?{length}:{}),...(area!==undefined&&finite(area)?{area}:{})};
     });
     return finishMeasurement({kind:'list',objects});
