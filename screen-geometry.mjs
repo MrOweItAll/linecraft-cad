@@ -1,0 +1,18 @@
+/* Linecraft 2D screen clipping and box-intersection helpers. Original implementation; no external dependencies. */
+export const finiteScreenPoint=point=>Number.isFinite(point.x)&&Number.isFinite(point.y);
+export function insideScreenPolygon(point,polygon){if(!finiteScreenPoint(point)||polygon.length<3)return false;let inside=false;for(let i=0,j=polygon.length-1;i<polygon.length;j=i++){const a=polygon[j],b=polygon[i],dx=b.x-a.x,dy=b.y-a.y,cross=(point.x-a.x)*dy-(point.y-a.y)*dx;if(Math.abs(cross)<=1e-7*Math.max(1,Math.abs(dx),Math.abs(dy))&&point.x>=Math.min(a.x,b.x)-1e-7&&point.x<=Math.max(a.x,b.x)+1e-7&&point.y>=Math.min(a.y,b.y)-1e-7&&point.y<=Math.max(a.y,b.y)+1e-7)return true;if((a.y>point.y)!==(b.y>point.y)&&point.x<(b.x-a.x)*(point.y-a.y)/(b.y-a.y)+a.x)inside=!inside;}return inside;}
+export function clippedSegment(a,b,polygon){
+  if(!finiteScreenPoint(a)||!finiteScreenPoint(b))return[];const dx=b.x-a.x,dy=b.y-a.y;
+  if(dx===0&&dy===0)return insideScreenPolygon(a,polygon)?[{a,b,t0:0,t1:1}]:[];
+  const cuts=[0,1];
+  for(let i=0;i<polygon.length;i++){const c=polygon[i],d=polygon[(i+1)%polygon.length],sx=d.x-c.x,sy=d.y-c.y,den=dx*sy-dy*sx,cx=c.x-a.x,cy=c.y-a.y;if(!Number.isFinite(den))continue;if(Math.abs(den)>Number.EPSILON*32*Math.max(Number.MIN_VALUE,Math.abs(dx*sy),Math.abs(dy*sx))){const t=(cx*sy-cy*sx)/den,u=(cx*dy-cy*dx)/den;if(t>=-1e-10&&t<=1+1e-10&&u>=-1e-10&&u<=1+1e-10)cuts.push(Math.max(0,Math.min(1,t)));}else if(Math.abs(cx*dy-cy*dx)<=1e-7*Math.max(1,Math.abs(dx),Math.abs(dy))){const axis=Math.abs(dx)>=Math.abs(dy)?'x':'y',delta=axis==='x'?dx:dy;for(const point of[c,d]){const t=(point[axis]-a[axis])/delta;if(t>=0&&t<=1)cuts.push(t);}}}
+  cuts.sort((x,y)=>x-y);const unique=cuts.filter((t,i)=>!i||Math.abs(t-cuts[i-1])>1e-12),pointAt=t=>({x:a.x+dx*t,y:a.y+dy*t}),fragments=[];
+  for(let i=1;i<unique.length;i++){const t0=unique[i-1],t1=unique[i];if(insideScreenPolygon(pointAt(t0/2+t1/2),polygon))fragments.push({a:pointAt(t0),b:pointAt(t1),t0,t1});}
+  for(const t of unique)if(insideScreenPolygon(pointAt(t),polygon)&&!fragments.some(fragment=>t>=fragment.t0&&t<=fragment.t1))fragments.push({a:pointAt(t),b:pointAt(t),t0:t,t1:t});
+  return fragments;
+}
+export function segmentInScreenBox(a,b,box){let low=0,high=1;for(const axis of['x','y']){const delta=b[axis]-a[axis],min=box[axis+'0'],max=box[axis+'1'];if(delta===0){if(a[axis]<min||a[axis]>max)return false;continue;}const p=(min-a[axis])/delta,q=(max-a[axis])/delta;low=Math.max(low,Math.min(p,q));high=Math.min(high,Math.max(p,q));if(low>high)return false;}return true;}
+export function screenBox(start,end){return{x0:Math.min(start.x,end.x),x1:Math.max(start.x,end.x),y0:Math.min(start.y,end.y),y1:Math.max(start.y,end.y)};}
+export function screenBoxPoints(box){return[{x:box.x0,y:box.y0},{x:box.x1,y:box.y0},{x:box.x1,y:box.y1},{x:box.x0,y:box.y1}];}
+export function fillIntersectsMaskedBox(fill,mask,box){const inBox=point=>point.x>=box.x0&&point.x<=box.x1&&point.y>=box.y0&&point.y<=box.y1;if(fill.some(point=>inBox(point)&&insideScreenPolygon(point,mask))||mask.some(point=>inBox(point)&&insideScreenPolygon(point,fill))||screenBoxPoints(box).some(point=>insideScreenPolygon(point,fill)&&insideScreenPolygon(point,mask)))return true;for(const[polygon,other]of[[fill,mask],[mask,fill]])for(let i=0;i<polygon.length;i++)if(clippedSegment(polygon[i],polygon[(i+1)%polygon.length],other).some(fragment=>segmentInScreenBox(fragment.a,fragment.b,box)))return true;return false;}
+export function screenBoxPointsToBounds(points){return{x0:Math.min(...points.map(p=>p.x)),x1:Math.max(...points.map(p=>p.x)),y0:Math.min(...points.map(p=>p.y)),y1:Math.max(...points.map(p=>p.y))};}

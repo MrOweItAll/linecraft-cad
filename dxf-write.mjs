@@ -3,22 +3,10 @@ import {dxfUnitFormat} from './units.mjs';
 import {modelUnitMillimeters} from './paper-space.mjs';
 import {presetUCS,spatialCurveOCS,polylineInObjectPlane} from './drawing-plane.mjs';
 import {escapeDXFText,escapeDXFMText,assertExportableSingleLineText} from './dxf-text.mjs';
-import {formatDimension,annotationPrimitives,bounds3D,dxfImageFileName,horizontalPolylineElevation,textWidth,DEFAULT_TEXT_STYLE,DEFAULT_DIM_STYLE,DXF_LINEWEIGHTS_HUNDREDTHS,DXF_STOCK_LINETYPE_PATTERNS} from './core.mjs';
+import {finite,SPATIAL_CURVES,DXF_LINETYPE_SCALE_TYPES,positiveAngle,midpoint,angleBasis,dxfImageFileName,DEFAULT_TEXT_STYLE,DEFAULT_DIM_STYLE,DXF_LINEWEIGHTS_HUNDREDTHS,horizontalPolylineElevation} from './core-primitives.mjs';
+import {DXF_STOCK_LINETYPE_PATTERNS} from './layer-linetypes.mjs';
+import {formatDimension,annotationPrimitives,textWidth} from './annotation-layout.mjs';
 
-const finite = value => typeof value === 'number' && Number.isFinite(value);
-const SPATIAL_CURVES=new Set(['CIRCLE3D','ARC3D']);
-const DXF_LINETYPE_SCALE_TYPES=new Set(['LINE','PLINE','CIRCLE','ARC']);
-const positiveAngle = angle => {const value=angle%360;return value<0?value+360:value;};
-function midpoint(a, b) {
-  if (a === b) return a;
-  return Math.sign(a) === Math.sign(b) ? a + (b - a) / 2 : a / 2 + b / 2;
-}
-function angleBasis(degrees) {
-  if (!finite(degrees)) throw new Error('Angle must be finite.');
-  const normalized = degrees % 360;
-  const radians = normalized * Math.PI / 180;
-  return normalized === 0 ? [1, 0] : normalized === 90 || normalized === -270 ? [0, 1] : normalized === 180 || normalized === -180 ? [-1, 0] : normalized === 270 || normalized === -90 ? [0, -1] : [Math.cos(radians), Math.sin(radians)];
-}
 const sameScriptData=(a,b)=>{
   if(a===b)return true;
   if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
@@ -27,7 +15,8 @@ const sameScriptData=(a,b)=>{
 };
 
 /** Original DXF serializer using the published R2013 database record schema. */
-export function writeDXF(document) {
+export function writeDXF(document, {bounds3D} = {}) {
+  if (typeof bounds3D !== 'function') throw new Error('writeDXF requires a bounds3D function.');
   // The existing DXF path has no independent geometric tick-width representation.
   if(document.dimStyles.some(style=>style.tickWidth!==undefined))document={...document,dimStyles:document.dimStyles.map(({tickWidth,...style})=>style)};
   const unitFormat=dxfUnitFormat(document.settings);

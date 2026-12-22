@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const root=path.resolve(__dirname,'..'),manifest=JSON.parse(fs.readFileSync(path.join(root,'PUBLIC-SOURCE.json'),'utf8'));
 const sha=b=>createHash('sha256').update(b).digest('hex');
 assert.equal(manifest.version,require('../package.json').version);
-assert.equal(manifest.runtimeFiles.length,115);assert.equal(manifest.extraResources.length,12);
+assert.equal(manifest.runtimeFiles.length,122);assert.equal(manifest.extraResources.length,12);
 const names=[...manifest.runtimeFiles,...manifest.extraResources].map(item=>item.file);
 assert.equal(new Set(names).size,names.length,'Duplicate manifest path');
 const architecture=fs.readdirSync(path.join(root,'architecture')).filter(name=>name.endsWith('.mjs')).map(name=>'architecture/'+name);
@@ -22,8 +22,8 @@ if(process.argv.includes('--packaged')){
   assert.equal(sha(fs.readFileSync(path.join(base,target))),item.sha256,target);
  }
  const files=asar.listPackage(archive).filter(n=>!asar.statFile(archive,n.replace(/^[/\\]/,'')).files);
- assert.equal(files.length,116,'115 code/assets plus controlled package metadata');
+ assert.equal(files.length,123,'122 code/assets plus controlled package metadata');
  const packaged=JSON.parse(asar.extractFile(archive,'package.json'));
  assert.equal(packaged.version,manifest.version);assert.equal(packaged.main,'desktop/main.cjs');
 }
-console.log('Verified 115 runtime files and 12 bundled resources'+(process.argv.includes('--packaged')?' in source and actual ASAR/resources.':' in source.'));
+console.log('Verified 122 runtime files and 12 bundled resources'+(process.argv.includes('--packaged')?' in source and actual ASAR/resources.':' in source.'));
