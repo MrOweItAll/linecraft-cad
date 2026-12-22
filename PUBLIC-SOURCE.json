@@ -305,8 +305,8 @@
     },
     {
       "file": "core.mjs",
-      "sha256": "46fe64c599815c15849525a406b0888cca575f308ece54c65c16fe54a281ea78",
-      "bytes": 553241
+      "sha256": "11c10d5f602b0c1463bdbe04a0c1d2011b156d9629113a5497078759b60a908d",
+      "bytes": 513027
     },
     {
       "file": "dead-load-label-editor.html",
@@ -335,8 +335,8 @@
     },
     {
       "file": "desktop/main.cjs",
-      "sha256": "99ac56e0155b09b9f50965db19fe068d424474ba2675ff7b7995082797a7fc3e",
-      "bytes": 112428
+      "sha256": "2c7b365231de2dc1e3043919b19e94b5b14442cee488e933cf984bbec084ef68",
+      "bytes": 112521
     },
     {
       "file": "desktop/open-files.cjs",
@@ -432,6 +432,16 @@
       "file": "dxf-source.mjs",
       "sha256": "da7901e016b077f69dd68136030e20290fcf55ec3d75ec3ad2fe0b542b3d2dea",
       "bytes": 10997
+    },
+    {
+      "file": "dxf-text.mjs",
+      "sha256": "0cb872da67f6640486324acd15f3c232275f3a307a0afc4462a13240734db35b",
+      "bytes": 1354
+    },
+    {
+      "file": "dxf-write.mjs",
+      "sha256": "41a1cbc6b6d4e247740d63f0e47e81334edd579185e5668f4b4a5f09942acbe1",
+      "bytes": 40543
     },
     {
       "file": "favicon.svg",

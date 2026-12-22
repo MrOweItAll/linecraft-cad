@@ -50,6 +50,8 @@
       "LICENSE",
       "dwg-import.mjs",
       "dxf-source.mjs",
+      "dxf-text.mjs",
+      "dxf-write.mjs",
       "desktop/import-files.cjs",
       "3d-view.mjs",
       "advanced-geometry.mjs",
