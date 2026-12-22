@@ -1,8 +1,8 @@
 {
   "format": "LinecraftPublicCoreExclusions/1",
   "coreFile": "tests/core.test.mjs",
-  "totalCoreCases": 318,
-  "generatedCases": 306,
+  "totalCoreCases": 319,
+  "generatedCases": 307,
   "excludedPrivateCases": 12,
   "exactExcludedCases": [
     {
@@ -100,5 +100,5 @@
       ]
     }
   ],
-  "policy": "Only these exact historical native-recording cases are excluded from selection. Node24 omits excluded tests from its count; the public report explicitly accounts for all318 declared cases as306 executed and12 unavailable references. Excluded references are never counted as passed."
+  "policy": "Only these exact historical native-recording cases are excluded from selection. Node24 omits excluded tests from its count; the public report explicitly accounts for all319 declared cases as307 executed and12 unavailable references. Excluded references are never counted as passed."
 }

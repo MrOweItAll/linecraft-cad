@@ -61,10 +61,10 @@ npm run release
 ```
 
 - `npm test`: regenerate the independently authored numerical advanced sample;
-  run **306 generated core cases** and explicitly exclude **12 private recording
+  run **307 generated core cases** and explicitly exclude **12 private recording
   cases**, listed by full name in `public-core-exclusions.json`. Node24 omits
-  excluded selections from TAP totals:306 executed +12 declared exclusions
-  accounts for all318 original test declarations. References are never counted
+  excluded selections from TAP totals:307 executed +12 declared exclusions
+  accounts for all319 original test declarations. References are never counted
   as passing. Then eleven named generated suites run without skips: ordinary
   grip coordinate policy, Perpendicular, command completion, TRIM, units,
   advanced geometry, layouts, viewport objects, viewport scales, equal-eave

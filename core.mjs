@@ -51,7 +51,7 @@ export const COMMAND_ALIASES=Object.freeze({
   B:'BLOCK',I:'INSERT',AR:'ARRAYRECT',F:'FILLET',CHA:'CHAMFER',S:'STRETCH',PE:'PEDIT',
   CYL:'CYLINDER',EXT:'EXTRUDE',ORBIT:'3DORBIT',LO:'LAYOUT',LA:'LAYER',P:'PAN',MV:'MVIEW',MS:'MSPACE',PS:'PSPACE',
   DT:'TEXT',DTEXT:'TEXT',T:'MTEXT',MT:'MTEXT','-MTEXT':'MTEXT',LE:'LEADER',ED:'TEXTEDIT',DDEDIT:'TEXTEDIT',
-  ST:'STYLE',D:'DIMSTYLE',UN:'UNITS',DI:'DIST',AA:'AREA',
+  ST:'STYLE',D:'DIMSTYLE',UN:'UNITS',DI:'DIST',AA:'AREA',LI:'LIST',
   M:'MOVE',CO:'COPY',CP:'COPY',RO:'ROTATE',SC:'SCALE',MI:'MIRROR',O:'OFFSET',TR:'TRIM',EX:'EXTEND',BR:'BREAK',J:'JOIN',X:'EXPLODE',E:'ERASE',DELETE:'ERASE',
   DCO:'DIMCONTINUE',DIMCONT:'DIMCONTINUE',DBA:'DIMBASELINE',DIMBASE:'DIMBASELINE',MA:'MATCHPROP',PAINTER:'MATCHPROP',PR:'PROPERTIES',CH:'PROPERTIES',MO:'PROPERTIES',PROPS:'PROPERTIES',
   PRINT:'PLOT',U:'UNDO',MREDO:'REDO',Z:'ZOOM','?':'HELP'
@@ -3073,6 +3073,11 @@ export function createEditor(initialState = {}, options) {
     if(['DIST','ID','AREA'].includes(command)){
       state.selectionIds=[];state.commandPhase='measure-point';state.commandData.targetKind='point';state.prompt=`${command} Specify ${command==='ID'?'point':'first point'}:`;return result(true,`${command} started.`);
     }
+    if(command==='LIST'){
+      if(state.selectionIds.length)return finishList(state.selectionIds);
+      state.commandPhase='selection';state.commandData.targetKind='object';state.prompt='LIST Select objects, then press Enter:';
+      return result(true,'LIST started. Select objects.');
+    }
     if(command==='COPYBASE') {
       state.commandPhase='base';state.commandData.targetKind='point';state.prompt='COPYBASE Specify base point:';
       return result(true,'Specify the clipboard base point before selecting objects.');
@@ -3591,8 +3596,54 @@ export function createEditor(initialState = {}, options) {
   };
   const numeric=value=>formatLength(value,state.settings);
   const finishMeasurement=measurement=>{
-    state.lastMeasurement=measurement;const message=measurement.kind==='point'?`X=${numeric(measurement.point.x)}, Y=${numeric(measurement.point.y)}`:measurement.kind==='area'?`Area=${formatArea(measurement.area,state.settings)}, perimeter=${numeric(measurement.perimeter)}`:`Distance=${numeric(measurement.distance)}, delta X=${numeric(measurement.dx)}, delta Y=${numeric(measurement.dy)}`;
+    state.lastMeasurement=measurement;const message=measurement.kind==='point'?`X=${numeric(measurement.point.x)}, Y=${numeric(measurement.point.y)}`:measurement.kind==='area'?`Area=${formatArea(measurement.area,state.settings)}, perimeter=${numeric(measurement.perimeter)}`:measurement.kind==='list'?measurement.objects.map(describeListedObject).join(' | '):`Distance=${numeric(measurement.distance)}, delta X=${numeric(measurement.dx)}, delta Y=${numeric(measurement.dy)}`;
     return finish(message);
+  };
+  const listedColor=entity=>{
+    if(entity.color)return entity.color;
+    const layer=state.layers.find(row=>row.name===entity.layer);
+    return layer?.color?`ByLayer ${layer.color}`:'ByLayer';
+  };
+  const listedLength=entity=>{
+    if(entity.type==='LINE')return Math.hypot(entity.end.x-entity.start.x,entity.end.y-entity.start.y);
+    if(entity.type==='CIRCLE')return 2*Math.PI*entity.radius;
+    if(entity.type==='ARC')return Math.abs(entity.sweepAngle)*Math.PI/180*entity.radius;
+    if(entity.type==='RECTANG')return entity.points.reduce((sum,point,index)=>{const next=entity.points[(index+1)%entity.points.length];return sum+Math.hypot(next.x-point.x,next.y-point.y);},0);
+    if(entity.type==='PLINE'){const points=entity.closed?[...entity.points,entity.points[0]]:entity.points;return points.slice(1).reduce((sum,point,index)=>sum+Math.hypot(point.x-points[index].x,point.y-points[index].y),0);}
+    return undefined;
+  };
+  const listedArea=entity=>{
+    if(entity.type==='CIRCLE')return Math.PI*entity.radius*entity.radius;
+    if(entity.type==='RECTANG'||entity.type==='PLINE'&&entity.closed){const points=entity.points;let area=0;points.forEach((point,index)=>{const next=points[(index+1)%points.length];area+=point.x*next.y-next.x*point.y;});return Math.abs(area)/2;}
+    return undefined;
+  };
+  const listedCoordinates=entity=>{
+    if(entity.type==='LINE')return{start:clone(entity.start),end:clone(entity.end)};
+    if(entity.type==='CIRCLE'||entity.type==='ARC')return{center:clone(entity.center),radius:entity.radius};
+    if(entity.points)return{points:clone(entity.points)};
+    if(entity.position)return{position:clone(entity.position)};
+    if(entity.center)return{center:clone(entity.center)};
+    return{};
+  };
+  const describeListedObject=object=>{
+    const parts=[object.type,`layer ${object.layer}`,`color ${object.color}`];
+    if(object.extents)parts.push(`extents ${numeric(object.extents.minX)},${numeric(object.extents.minY)} to ${numeric(object.extents.maxX)},${numeric(object.extents.maxY)}`);
+    if(object.start)parts.push(`from ${numeric(object.start.x)},${numeric(object.start.y)} to ${numeric(object.end.x)},${numeric(object.end.y)}`);
+    else if(object.center)parts.push(`center ${numeric(object.center.x)},${numeric(object.center.y)}${object.radius!==undefined?` radius ${numeric(object.radius)}`:''}`);
+    else if(object.position)parts.push(`at ${numeric(object.position.x)},${numeric(object.position.y)}`);
+    if(object.length!==undefined)parts.push(`length ${numeric(object.length)}`);
+    if(object.area!==undefined)parts.push(`area ${formatArea(object.area,state.settings)}`);
+    return parts.join(', ');
+  };
+  const finishList=ids=>{
+    validateSelection();
+    const selected=ids.map(id=>objectById(id)).filter(Boolean);
+    if(!selected.length)return result(false,'No objects selected. Select objects and press Enter.');
+    const objects=selected.map(entity=>{
+      const box=bounds([entity],state),length=listedLength(entity),area=listedArea(entity);
+      return{id:entity.id,type:entity.type,layer:entity.layer,color:listedColor(entity),extents:box?{minX:box.minX,minY:box.minY,maxX:box.maxX,maxY:box.maxY}:null,...listedCoordinates(entity),...(length!==undefined&&finite(length)?{length}:{}),...(area!==undefined&&finite(area)?{area}:{})};
+    });
+    return finishMeasurement({kind:'list',objects});
   };
 
   const editor = {
@@ -3925,6 +3976,12 @@ export function createEditor(initialState = {}, options) {
             else if (['LAST', 'L'].includes(token)) { const last = allObjects().filter(editable).at(-1); response = last ? editor.select([last.id], { add: true }) : result(false, 'No objects available.'); }
             else if (typeof inputText === 'string' && objectById(inputText)) response = editor.select([inputText], { add: true });
             else response = editor.submitPoint(parseCoordinate(inputText, state.lastPoint));
+        } else if (state.command === 'LIST' && state.commandPhase === 'selection') {
+            if (inputText === '') response = finishList(state.selectionIds);
+            else if (['ALL', 'SELECT ALL'].includes(token)) response = editor.select(allObjects().map(entity => entity.id), { add: true });
+            else if (['LAST', 'L'].includes(token)) { const last = allObjects().filter(editable).at(-1); response = last ? editor.select([last.id], { add: true }) : result(false, 'No objects available.'); }
+            else if (typeof inputText === 'string' && objectById(inputText)) response = editor.select([inputText], { add: true });
+            else response = editor.submitPoint(parseCoordinate(inputText, state.lastPoint));
         } else if (state.command === 'CUTCLIP') response = result(false, 'CUTCLIP awaits clipboard acknowledgement; Escape cancels without erasing.');
         else if (state.command === 'COPYBASE') {
           if (inputText === '') response = result(false, 'Specify an explicit clipboard base point.');
@@ -4085,7 +4142,7 @@ export function createEditor(initialState = {}, options) {
         else if(token==='LEADER')response=startCommand('LEADER');
         else if(token==='TEXTEDIT')response=startCommand('TEXTEDIT');
         else if(DIM_COMMANDS.has(token)||DIM_CHAIN_COMMANDS.has(token))response=startCommand(token);
-        else if(['DIST','ID','AREA'].includes(token))response=startCommand(token);
+        else if(['DIST','ID','AREA','LIST'].includes(token))response=startCommand(token);
         else if(['STYLE','DIMSTYLE','UNITS'].includes(token))response=result(true,`Edit ${token.toLowerCase()} in the Settings dialog.`);
         else if(token==='ARC')response=startCommand('ARC');
         else if (token==='RECTANG') response = startCommand('RECTANG');
@@ -4217,7 +4274,7 @@ export function createEditor(initialState = {}, options) {
           if(state.command==='DIST'&&state.commandPoints.length){const first=state.commandPoints[0],dx=p.x-first.x,dy=p.y-first.y,distance=Math.hypot(dx,dy);if(!finite(distance))throw new Error('Distance exceeds the supported numeric range.');state.lastPoint={...p};return finishMeasurement({kind:'distance',distance,dx,dy,p1:first,p2:p});}
           if(state.commandPoints.length&&samePoint(state.commandPoints.at(-1),p))throw new Error('Consecutive measurement points must differ.');state.commandPoints.push(p);state.lastPoint={...p};state.prompt=state.command==='DIST'?'DIST Specify second point:':'AREA Specify next point or Enter to finish:';return result(true,'Measurement point accepted.');
         }
-        if (SELECT_COMMANDS.has(state.command) && state.commandPhase === 'selection') {
+        if ((SELECT_COMMANDS.has(state.command) || state.command === 'LIST') && state.commandPhase === 'selection') {
           const entityId = hitTest(allObjects().filter(editable), p, 8 / (state.activeSpace==='paper'?state.paperViewport.scale:state.viewport.scale),state);
           return entityId ? editor.select([entityId], { add: true }) : result(false, 'No selectable object at that point.');
         }
@@ -4432,7 +4489,7 @@ export function createEditor(initialState = {}, options) {
         if(state.command==='MVIEW'&&state.commandPhase==='viewport-object')return viewportFromObject(entityId);
         const source=state.entities.find(entity=>entity.id===entityId);if(!source||!visible(source))return result(false,'Object is unavailable or hidden.');
         if(state.command==='UCS'&&state.commandPhase==='ucs-face')return editor.execute(entityId);
-        if(SELECT_COMMANDS.has(state.command)&&state.commandPhase==='selection'||state.command==='PEDIT'&&state.commandPhase==='join-selection')return editor.select([entityId],{add:true});
+        if((SELECT_COMMANDS.has(state.command)||state.command==='LIST')&&state.commandPhase==='selection'||state.command==='PEDIT'&&state.commandPhase==='join-selection')return editor.select([entityId],{add:true});
         if(['HATCH','FILLET','CHAMFER'].includes(state.command)&&state.commandData.targetKind==='object')return chooseCornerOrHatch(entityId,rawPoint);
         if(REPEATED_EDITS.has(state.command)&&state.commandData.targetKind==='object')return pickEditingTarget(rawPoint,entityId);
         if(['DIMRADIUS','DIMDIAMETER'].includes(state.command)&&state.commandPhase==='object'){if(source.type!=='CIRCLE')return result(false,'Pick a visible CIRCLE circumference.');state.commandData.circle=clone(source);state.commandPhase='placement';state.commandData.targetKind='point';state.prompt=`${state.command} Specify dimension placement:`;return result(true,'Circle radius captured.');}

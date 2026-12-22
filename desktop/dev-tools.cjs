@@ -12,6 +12,7 @@ const suites=[
  'command-aliases.test.mjs',
  'dimcontinue-dimbaseline.test.mjs',
  'dwg-import.test.mjs',
+ 'dxf-roundtrip.test.mjs',
  'dxf-layer-color-index.test.mjs',
  'dxf-layer-name-matching.test.mjs',
  'dxf-mtext-block-ownership.test.mjs',
@@ -37,7 +38,7 @@ const supplementalSuites=['tests/desktop-unit.test.cjs','tests/import-files.test
 const auxiliaries=[
  'tests/hatch-circle-reference-fixture.mjs','tests/paper-circular-hatch-fixture.mjs','tests/viewport-only-fixture.mjs',
  'tests/mesh-reference.mjs','tests/reference-annotations.mjs','samples/roof-space-H-v19.linecraft','samples/ceiling-space-v110.linecraft','samples/tray-ceiling-v111.linecraft',
- 'tests/core.test.mjs','tests/public-core-exclusions.json','tests/export-advanced-sample.mjs','tests/historical-native-fixture.mjs','tests/historical-trim-defaults.cjs','tests/viewport-fixtures-v17.mjs','tests/viewport-scales-fixtures-v18.mjs','tests/ordinary-grip-desktop.cjs','tests/ordinary-grip-confirm.cjs','tests/electron-test-options.cjs','tests/audit-drafting-pdf.py','tests/requirements-dev.txt','desktop/dev-tools.cjs','package.json','package-lock.json','PUBLIC-SOURCE.json','tools/verify-public-source.cjs','tests/desktop-unit.test.cjs','tests/import-files.test.cjs'];
+ 'tests/core.test.mjs','tests/public-core-exclusions.json','tests/export-advanced-sample.mjs','tests/historical-native-fixture.mjs','tests/historical-trim-defaults.cjs','tests/viewport-fixtures-v17.mjs','tests/viewport-scales-fixtures-v18.mjs','tests/ordinary-grip-desktop.cjs','tests/ordinary-grip-confirm.cjs','tests/electron-test-options.cjs','tests/audit-drafting-pdf.py',''tests/dxf-roundtrip.test.mjs','tests/requirements-dev.txt','desktop/dev-tools.cjs','package.json','package-lock.json','PUBLIC-SOURCE.json','tools/verify-public-source.cjs','tests/desktop-unit.test.cjs','tests/import-files.test.cjs'];
 const manifest=JSON.parse(fs.readFileSync(path.join(root,'PUBLIC-SOURCE.json'),'utf8'));
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const hashFiles=names=>Object.fromEntries(names.map(n=>[n,sha(fs.readFileSync(path.join(root,n)))]));
@@ -82,7 +83,7 @@ async function pure(report){
  const exclusions=JSON.parse(fs.readFileSync(path.join(root,'tests/public-core-exclusions.json'),'utf8'));assert.equal(exclusions.exactExcludedCases.length,12);
  const core=fs.readFileSync(path.join(root,'tests/core.test.mjs'),'utf8');for(const item of exclusions.exactExcludedCases)assert.ok(core.includes(item.name),`Exclusion disappeared: ${item.name}`);
  const escape=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),pattern='^(?:'+exclusions.exactExcludedCases.map(item=>escape(item.name)).join('|')+')$';
- await stage(report,'generated core; twelve explicitly unavailable private reference cases',process.execPath,['--test','--test-reporter=tap','--test-skip-pattern',pattern,'tests/core.test.mjs'],text=>{const c=counts(text);assert.equal(c.tests,306);assert.equal(c.pass,306);assert.equal(c.skipped,0);return{...c,declaredOriginalCases:318,excludedCount:12,excluded:exclusions.exactExcludedCases.map(item=>item.name),accounting:'Node24 omits excluded selections from TAP totals.306 executed plus12 explicitly unavailable references accounts for318 original declarations.'};});
+ await stage(report,'generated core; twelve explicitly unavailable private reference cases',process.execPath,['--test','--test-reporter=tap','--test-skip-pattern',pattern,'tests/core.test.mjs'],text=>{const c=counts(text);assert.equal(c.tests,307);assert.equal(c.pass,307);assert.equal(c.skipped,0);return{...c,declaredOriginalCases:319,excludedCount:12,excluded:exclusions.exactExcludedCases.map(item=>item.name),accounting:'Node24 omits excluded selections from TAP totals.307 executed plus12 explicitly unavailable references accounts for319 original declarations.'};});
  for(const file of suites)await stage(report,file,process.execPath,['--test','--test-reporter=tap',file],text=>{const c=counts(text);assert.equal(c.skipped,0);assert.ok(c.tests>0);assert.equal(c.pass,c.tests);return c;});
  for(const file of supplementalSuites)await stage(report,file,process.execPath,[file],text=>{
   if(file.endsWith('desktop-unit.test.cjs')){const reportJSON=JSON.parse(fs.readFileSync(path.join(root,'tests/desktop-security-results.json'),'utf8'));assert.equal(reportJSON.failed,0);assert.ok(reportJSON.passed>0);return{tests:reportJSON.passed+reportJSON.failed,pass:reportJSON.passed,fail:reportJSON.failed};}
