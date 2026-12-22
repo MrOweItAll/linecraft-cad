@@ -100,12 +100,20 @@ async function main() {
     assert.equal(requests.permissionCheck(), false);
     let permitted = true; requests.permission({}, 'media', value => { permitted = value; }); assert.equal(permitted, false);
   });
-  await check('CSP denies network connections, injected object/frame content and eval', () => {
+  await check('CSP denies network connections, injected object/frame content and eval', async () => {
     let response;
     requests.headers({ responseHeaders: { 'Content-Security-Policy': ['bad'] } }, value => { response = value; });
     const policy = response.responseHeaders['Content-Security-Policy'][0];
     assert.ok(policy.includes("connect-src 'none'")); assert.ok(policy.includes("object-src 'none'"));
-    assert.ok(policy.includes("frame-src 'none'")); assert.ok(!policy.includes('unsafe-eval'));
+    assert.ok(policy.includes("frame-src 'self'")); assert.ok(!policy.includes("frame-src 'none'")); assert.ok(!policy.includes('unsafe-eval'));
+    assert.ok(policy.includes("script-src 'self' file:")); assert.ok(!policy.includes('unsafe-inline') || policy.includes("style-src 'self' file: 'unsafe-inline'"));
+    const indexPolicy = (await fs.readFile(path.join(root, 'index.html'), 'utf8')).match(/Content-Security-Policy" content="([^"]+)"/)[1];
+    assert.equal(indexPolicy, policy);
+    for (const file of ['command-field.mjs', 'layer-name-field.mjs']) {
+      const source = await fs.readFile(path.join(root, file), 'utf8');
+      assert.match(source, /setAttribute\('sandbox','allow-same-origin'\)/);
+      assert.doesNotMatch(source, /allow-scripts|allow-forms|allow-popups|allow-top-navigation/);
+    }
   });
   await check('native keyboard routes shortcuts once, consuming repeats and preserving ordinary keys', () => {
     const press = input => {

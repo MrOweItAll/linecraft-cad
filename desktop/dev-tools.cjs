@@ -12,6 +12,7 @@ const suites=[
  'command-aliases.test.mjs',
  'dimcontinue-dimbaseline.test.mjs',
  'dwg-import.test.mjs',
+ 'dxf-roundtrip.test.mjs',
  'dxf-layer-color-index.test.mjs',
  'dxf-layer-name-matching.test.mjs',
  'dxf-mtext-block-ownership.test.mjs',
@@ -33,10 +34,11 @@ const suites=[
  'rotate-scale-reference.test.mjs',
  'transform-displacement.test.mjs'
 ].map(n=>'tests/'+n);
+const supplementalSuites=['tests/desktop-unit.test.cjs','tests/import-files.test.cjs'];
 const auxiliaries=[
  'tests/hatch-circle-reference-fixture.mjs','tests/paper-circular-hatch-fixture.mjs','tests/viewport-only-fixture.mjs',
  'tests/mesh-reference.mjs','tests/reference-annotations.mjs','samples/roof-space-H-v19.linecraft','samples/ceiling-space-v110.linecraft','samples/tray-ceiling-v111.linecraft',
- 'tests/core.test.mjs','tests/public-core-exclusions.json','tests/export-advanced-sample.mjs','tests/historical-native-fixture.mjs','tests/historical-trim-defaults.cjs','tests/viewport-fixtures-v17.mjs','tests/viewport-scales-fixtures-v18.mjs','tests/ordinary-grip-desktop.cjs','tests/ordinary-grip-confirm.cjs','tests/electron-test-options.cjs','tests/audit-drafting-pdf.py','tests/requirements-dev.txt','desktop/dev-tools.cjs','package.json','package-lock.json','PUBLIC-SOURCE.json','tools/verify-public-source.cjs'];
+ 'tests/core.test.mjs','tests/public-core-exclusions.json','tests/export-advanced-sample.mjs','tests/historical-native-fixture.mjs','tests/historical-trim-defaults.cjs','tests/viewport-fixtures-v17.mjs','tests/viewport-scales-fixtures-v18.mjs','tests/ordinary-grip-desktop.cjs','tests/ordinary-grip-confirm.cjs','tests/electron-test-options.cjs','tests/audit-drafting-pdf.py','tests/audit-pdf-geometry.py','tests/pdf-geometry-audit.cjs','tests/dxf-roundtrip.test.mjs','tests/requirements-dev.txt','desktop/dev-tools.cjs','package.json','package-lock.json','PUBLIC-SOURCE.json','tools/verify-public-source.cjs','tests/desktop-unit.test.cjs','tests/import-files.test.cjs'];
 const manifest=JSON.parse(fs.readFileSync(path.join(root,'PUBLIC-SOURCE.json'),'utf8'));
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const hashFiles=names=>Object.fromEntries(names.map(n=>[n,sha(fs.readFileSync(path.join(root,n)))]));
@@ -47,7 +49,7 @@ function dependency(name,entry){
  assert.ok(!fs.lstatSync(path.join(root,'node_modules')).isSymbolicLink(),'node_modules must be an independent local install, not a junction.');
  const file=path.join(base,entry);assert.ok(fs.existsSync(file),`Local ${name} install is incomplete; enable npm install scripts.`);return file;
 }
-function runtime(){assert.equal(process.platform,'win32','Desktop and installer qualification require Windows; npm test is portable.');assert.equal(process.arch,'x64');const exe=dependency('electron','dist/electron.exe');assert.equal(fs.readFileSync(path.join(path.dirname(exe),'version'),'utf8').trim().replace(/^v/,''),pins.electron);return exe;}
+function runtime(){assert.equal(process.platform,'win32','Desktop, installer and production PDF qualification require Windows.');assert.equal(process.arch,'x64');const exe=dependency('electron','dist/electron.exe');assert.equal(fs.readFileSync(path.join(path.dirname(exe),'version'),'utf8').trim().replace(/^v/,''),pins.electron);return exe;}
 function childEnvironment(){const env={...process.env};for(const n of ['ELECTRON_RUN_AS_NODE','ELECTRON_OVERRIDE_DIST_PATH','CAD_ELECTRON_RUNTIME','CAD_PLAYWRIGHT_MODULE','NODE_PATH'])delete env[n];return env;}
 function run(executable,args,log){return new Promise((resolve,reject)=>{
  const output=fs.createWriteStream(log,{flags:'wx'}),child=spawn(executable,args,{cwd:root,env:childEnvironment(),windowsHide:true,stdio:['ignore','pipe','pipe']});
@@ -57,18 +59,18 @@ function run(executable,args,log){return new Promise((resolve,reject)=>{
  const stop=()=>child.kill();process.once('SIGINT',stop);process.once('SIGTERM',stop);child.once('close',()=>{process.removeListener('SIGINT',stop);process.removeListener('SIGTERM',stop);});
 });}
 function counts(tap){const result={};for(const key of ['tests','pass','fail','cancelled','skipped']){const matches=[...tap.matchAll(new RegExp('^# '+key+' (\\d+)\\s*$','gm'))];assert.ok(matches.length,`Missing TAP ${key} summary`);result[key]=Number(matches.at(-1)[1]);}assert.equal(result.fail,0);assert.equal(result.cancelled,0);return result;}
-function verifySource(){assert.equal(manifest.desktopRuntimePin,pins.electron);assert.equal(manifest.version,require('../package.json').version);assert.equal(manifest.runtimeFiles.length,113);assert.equal(manifest.extraResources.length,12);
+function verifySource(){assert.equal(manifest.desktopRuntimePin,pins.electron);assert.equal(manifest.version,require('../package.json').version);assert.equal(manifest.runtimeFiles.length,122);assert.equal(manifest.extraResources.length,12);
  const names=[...manifest.runtimeFiles,...manifest.extraResources].map(item=>item.file);
  assert.equal(new Set(names).size,names.length,'Duplicate manifest path');
  const architecture=fs.readdirSync(path.join(root,'architecture')).filter(name=>name.endsWith('.mjs')).map(name=>'architecture/'+name);
  const included=require('../package.json').build.files.flatMap(name=>name==='architecture/*.mjs'?architecture:[name]);
  assert.deepEqual(manifest.runtimeFiles.map(item=>item.file).sort(),included.sort(),'Package inputs must match the runtime manifest');
- for(const item of [...manifest.runtimeFiles,...manifest.extraResources]){assert.ok(!path.isAbsolute(item.file)&&!item.file.split(/[\\/]/).includes('..'));const bytes=fs.readFileSync(path.join(root,item.file));assert.equal(bytes.length,item.bytes,item.file);assert.equal(sha(bytes),item.sha256,item.file);}return{runtimeFiles:113,extraResources:12};}
+ for(const item of [...manifest.runtimeFiles,...manifest.extraResources]){assert.ok(!path.isAbsolute(item.file)&&!item.file.split(/[\\/]/).includes('..'));const bytes=fs.readFileSync(path.join(root,item.file));assert.equal(bytes.length,item.bytes,item.file);assert.equal(sha(bytes),item.sha256,item.file);}return{runtimeFiles:122,extraResources:12};}
 function verifyPackaged(executable){
  verifySource();const asar=require('@electron/asar'),resources=path.join(path.dirname(path.resolve(executable)),'resources'),archive=path.join(resources,'app.asar');
  for(const item of manifest.runtimeFiles)assert.equal(sha(asar.extractFile(archive,item.file)),item.sha256,item.file);
  for(const item of manifest.extraResources){const target=item.file.startsWith('third-party/')?item.file:'structural/linecraft-structural-adapter.py';assert.equal(sha(fs.readFileSync(path.join(resources,target))),item.sha256,target);}
- const metadata=JSON.parse(asar.extractFile(archive,'package.json'));assert.equal(metadata.version,manifest.version);assert.equal(metadata.main,'desktop/main.cjs');return{runtimeFiles:113,extraResources:12,archiveSHA256:sha(fs.readFileSync(archive))};
+ const metadata=JSON.parse(asar.extractFile(archive,'package.json'));assert.equal(metadata.version,manifest.version);assert.equal(metadata.main,'desktop/main.cjs');return{runtimeFiles:122,extraResources:12,archiveSHA256:sha(fs.readFileSync(archive))};
 }
 function stable(report){const after=hashFiles(fingerprintNames),changed=Object.keys(after).filter(n=>after[n]!==report.sourceSHA256[n]);report.changedSource=changed;assert.deepEqual(changed,[],'Bound public inputs changed during qualification.');}
 async function stage(report,name,executable,args,validate){
@@ -81,10 +83,24 @@ async function pure(report){
  const exclusions=JSON.parse(fs.readFileSync(path.join(root,'tests/public-core-exclusions.json'),'utf8'));assert.equal(exclusions.exactExcludedCases.length,12);
  const core=fs.readFileSync(path.join(root,'tests/core.test.mjs'),'utf8');for(const item of exclusions.exactExcludedCases)assert.ok(core.includes(item.name),`Exclusion disappeared: ${item.name}`);
  const escape=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),pattern='^(?:'+exclusions.exactExcludedCases.map(item=>escape(item.name)).join('|')+')$';
- await stage(report,'generated core; twelve explicitly unavailable private reference cases',process.execPath,['--test','--test-reporter=tap','--test-skip-pattern',pattern,'tests/core.test.mjs'],text=>{const c=counts(text);assert.equal(c.tests,306);assert.equal(c.pass,306);assert.equal(c.skipped,0);return{...c,declaredOriginalCases:318,excludedCount:12,excluded:exclusions.exactExcludedCases.map(item=>item.name),accounting:'Node24 omits excluded selections from TAP totals.306 executed plus12 explicitly unavailable references accounts for318 original declarations.'};});
+ await stage(report,'generated core; twelve explicitly unavailable private reference cases',process.execPath,['--test','--test-reporter=tap','--test-skip-pattern',pattern,'tests/core.test.mjs'],text=>{const c=counts(text);assert.equal(c.tests,307);assert.equal(c.pass,307);assert.equal(c.skipped,0);return{...c,declaredOriginalCases:319,excludedCount:12,excluded:exclusions.exactExcludedCases.map(item=>item.name),accounting:'Node24 omits excluded selections from TAP totals.307 executed plus12 explicitly unavailable references accounts for319 original declarations.'};});
  for(const file of suites)await stage(report,file,process.execPath,['--test','--test-reporter=tap',file],text=>{const c=counts(text);assert.equal(c.skipped,0);assert.ok(c.tests>0);assert.equal(c.pass,c.tests);return c;});
+ for(const file of supplementalSuites)await stage(report,file,process.execPath,[file],text=>{
+  if(file.endsWith('desktop-unit.test.cjs')){const reportJSON=JSON.parse(fs.readFileSync(path.join(root,'tests/desktop-security-results.json'),'utf8'));assert.equal(reportJSON.failed,0);assert.ok(reportJSON.passed>0);return{tests:reportJSON.passed+reportJSON.failed,pass:reportJSON.passed,fail:reportJSON.failed};}
+  const match=text.match(/(\d+)\/(\d+) passed/);assert.ok(match,`Missing import-files summary in ${file}`);assert.equal(match[1],match[2]);return{tests:Number(match[2]),pass:Number(match[1]),fail:0};
+ });
+  if(process.platform==='win32')await independentPdfAudit(report);
  const summary={format:'LinecraftPublicPureSummary/1',scope:'Generated public cases; private native-recording cases explicitly excluded, not passed.',version:report.version,node:report.node,status:'passed',core:report.stages.find(row=>row.name.startsWith('generated core;')).evidence,suites:report.stages.filter(row=>suites.includes(row.name)).map(row=>({file:row.name,...row.evidence})),sourceSHA256:report.sourceSHA256,completedAt:new Date().toISOString()};
  fs.writeFileSync(path.join(root,'work/public-pure-results.json'),JSON.stringify(summary,null,2)+'\n');
+}
+async function independentPdfAudit(report){
+ if(!fs.existsSync(path.join(root,'node_modules/electron/dist/electron.exe')))await stage(report,'bootstrap pinned local Electron runtime',process.execPath,[dependency('electron','install.js')]);
+ const exe=runtime();
+ await stage(report,'independent PDF geometry audit of production printToPDF output',exe,['tests/pdf-geometry-audit.cjs','--linecraft-test-hidden'],()=>{
+  const file=path.join(root,'tests/pdf-geometry-audit-results.json'),result=JSON.parse(fs.readFileSync(file,'utf8'));
+  assert.equal(result.status,'passed');assert.equal(result.passed,2);assert.equal(result.total,2);
+  return{passed:result.passed,total:result.total,pdfSHA256:result.pdfSHA256,scope:'Actual production PDF bytes measured by an independent PyMuPDF reader; plot-document HTML is not the audited artifact.'};
+ });
 }
 async function desktop(report,executable,entry,prefix){
  dependency('playwright','index.js');if(!entry)report.packagedBefore=verifyPackaged(executable);
@@ -93,8 +109,18 @@ async function desktop(report,executable,entry,prefix){
   return{application:result.application,report:path.relative(root,file),reportSHA256:sha(fs.readFileSync(file)),passed:32,total:32,pdf:result.outputs.pdf,pdfSHA256:result.outputs.pdfSHA256,pdfAudit:result.outputs.pdfAudit,scope:result.evidenceClass};
  });if(!entry)report.packagedAfter=verifyPackaged(executable);
 }
+function assertQaLock(){
+ const lock=path.join(root,'work','quality-gate.lock.json');
+ if(!fs.existsSync(lock))return;
+ const held=JSON.parse(fs.readFileSync(lock,'utf8'));
+ if(process.env.LINECRAFT_QA_LOCK_ID&&held.id===process.env.LINECRAFT_QA_LOCK_ID)return;
+ const error=Error('EEXIST: another quality-gate lock is held; refuse overlapping public qualification.');
+ error.code='EEXIST';
+ throw error;
+}
 async function main(){
  const[command='test',installed]=process.argv.slice(2);assert.ok(['test','test-desktop','unpacked','release','dev','test-installed'].includes(command),'Commands: dev | test | test-desktop | unpacked | release | test-installed <exe>');
+ if(command!=='dev')assertQaLock();
  if(command==='dev'){fs.mkdirSync(path.join(root,'work'),{recursive:true});if(!fs.existsSync(path.join(root,'node_modules/electron/dist/electron.exe')))await run(process.execPath,[dependency('electron','install.js')],path.join(root,'work/electron-bootstrap-'+Date.now()+'.log'));const exe=runtime();return run(exe,[path.join(root,'desktop/main.cjs'),`--user-data-dir=${path.join(root,'work/development-profile')}`],path.join(root,'work/dev-'+Date.now()+'.log'));}
  const work=path.join(root,'work');fs.mkdirSync(work,{recursive:true});const logDirectory=path.join(work,'public-gate-'+command+'-'+Date.now());fs.mkdirSync(logDirectory,{recursive:false});
  const report={format:'LinecraftPublicGate/1',scope:'Generated public qualification only. No private native recordings, client drawings, ordinary installed desktop input, OS choosers or real clipboard access. Installed command means hidden runner acceptance, not native human review.',command,version:require('../package.json').version,node:process.version,platform:process.platform,arch:process.arch,startedAt:new Date().toISOString(),logDirectory,sourceSHA256:hashFiles(fingerprintNames),stages:[]};
@@ -106,6 +132,7 @@ async function main(){
    if(command!=='test'){
     if(!fs.existsSync(path.join(root,'node_modules/electron/dist/electron.exe')))await stage(report,'bootstrap pinned local Electron runtime',process.execPath,[dependency('electron','install.js')]);
     const exe=runtime();report.dependencies=Object.fromEntries(Object.keys(pins).map(name=>{dependency(name,name==='electron'?'dist/electron.exe':name==='playwright'?'index.js':'cli.js');return[name,pins[name]];}));
+    if(command==='test-desktop')await independentPdfAudit(report);
     await desktop(report,exe,path.join(root,'desktop/main.cjs'),'ordinary-grip-public-source');
     if(['unpacked','release'].includes(command)){
      const builder=dependency('electron-builder','cli.js'),unpacked=path.join(root,'Windows-Release/win-unpacked'),builtExe=path.join(unpacked,'Linecraft CAD.exe');stable(report);

@@ -676,7 +676,7 @@ test('clamped cubic spline import retains exact control data and normalized knot
  const a=load(file(record('SPLINE',[70,8],[71,3],[72,8],[73,4],...[10,10,10,10,20,20,20,20].map(v=>[40,v]),[10,0],[20,0],[10,10],[20,30],[10,20],[20,30],[10,30],[20,0]))).document.entities[0];assert.equal(a.type,'SPLINE');assert.deepEqual(a.knots,[0,0,0,0,1,1,1,1]);assert.deepEqual(a.controlPoints,[{x:0,y:0},{x:10,y:30},{x:20,y:30},{x:30,y:0}]);
 });
 test('one solid polygonal hatch boundary imports as a fill, with explicit associativity warning',()=>{
- const a=load(file(record('HATCH',[10,0],[20,0],[30,0],[2,'SOLID'],[70,1],[71,0],[91,1],[92,2],[72,0],[73,1],[93,4],[10,0],[20,0],[10,10],[20,0],[10,10],[20,5],[10,0],[20,5],[97,0],[75,0],[76,1])));assert.equal(a.document.entities[0].type,'HATCH');assert.equal(a.document.entities[0].pattern,'solid');assert.equal(a.document.entities[0].boundary.points.length,4);assert.match(a.report.warnings[0].message,/nonassociative/);
+ const a=load(file(record('HATCH',[10,0],[20,0],[30,0],[2,'SOLID'],[70,1],[71,0],[91,1],[92,2],[72,0],[73,1],[93,4],[10,0],[20,0],[10,10],[20,0],[10,10],[20,5],[10,0],[20,5],[97,0],[75,0],[76,1])));assert.equal(a.document.entities[0].type,'HATCH');assert.equal(a.document.entities[0].pattern,'solid');assert.equal(a.document.entities[0].boundary.points.length,4);assert.match(a.report.warnings.find(row=>/nonassociative/.test(row.message)).message,/nonassociative/);
 });
 test('positive nondefault linetype scale round-trips for model lines and straight lightweight polylines',()=>{
  const scaledLine=(layer,scale)=>record('LINE',[8,layer],[6,'DASHED'],[48,scale],[10,1],[20,2],[11,11],[21,3]);
@@ -1321,7 +1321,7 @@ test('three-point angular dimensions import editable definitions with measured d
 test('DWG source flag metadata restores visible layers while ordinary DXF keeps negative color visibility',()=>{
  const converted=file(line([0,0],[10,0]),record('LAYER',[2,'0'],[62,-7],[70,0]));
  assert.equal(load(converted).document.layers[0].visible,false);
- const metadata=readDWGMetadata(JSON.stringify({created_by:'LibreDWG 0.13.4',FILEHEADER:{version:'AC1032'},OBJECTS:[{object:'LAYER',name:'0',flag0:1008}]}));const a=importDXF(converted,{dwgMetadata:metadata});assert.equal(JSON.parse(a.text).layers[0].visible,true);assert.equal(a.report.sourceLayerStatesFromDWG,true);assert.match(a.report.warnings[0].message,/restored from decoded DWG metadata/);
+ const metadata=readDWGMetadata(JSON.stringify({created_by:'LibreDWG 0.13.4',FILEHEADER:{version:'AC1032'},OBJECTS:[{object:'LAYER',name:'0',flag0:1008}]}));const a=importDXF(converted,{dwgMetadata:metadata});assert.equal(JSON.parse(a.text).layers[0].visible,true);assert.equal(a.report.sourceLayerStatesFromDWG,true);assert.match(a.report.warnings.find(row=>/restored from decoded DWG metadata/.test(row.message)).message,/restored from decoded DWG metadata/);
 });
 test('metadata preserves actual frozen/off/locked source states and rejects missing or malformed fields',()=>{
  const make=objects=>JSON.stringify({created_by:'LibreDWG 0.13.4',FILEHEADER:{version:'AC1032'},OBJECTS:objects});
@@ -1804,4 +1804,77 @@ test('2D Canvas resolves retained linetypes in direct views and both viewport mo
   assert.deepEqual(measure(explicit,2,{documentState:unsupported}).stroke,{pattern:[],cap:'butt'});
   assert.deepEqual(measure(explicit,2,{documentState:{...document,settings:{dxfGlobalLinetypeScale:Number.MAX_VALUE}}}).stroke,{pattern:[],cap:'butt'});
  });
+});
+
+const dwgLayerMetadata=(names=['0'])=>readDWGMetadata(JSON.stringify({created_by:'LibreDWG 0.13.4',FILEHEADER:{version:'AC1032'},OBJECTS:names.map(name=>({object:'LAYER',name,flag0:1008}))}));
+
+test('converted DWG imports keep standalone negative-Z MTEXT anchors',()=>{
+ const raw=file(record('MTEXT',[10,12],[20,7],[40,2],[41,28],[71,1],[1,'PLANAR MTEXT'],[50,0],[11,0.6],[21,0.8],[230,-1]));
+ const imported=importDXF(raw,{dwgMetadata:dwgLayerMetadata()});
+ const [text]=JSON.parse(imported.text).entities;
+ assert.deepEqual([text.type,text.text,text.position],['MTEXT','PLANAR MTEXT',{x:12,y:7}]);
+ assert.ok(Math.abs(text.rotation*Math.PI/180-Math.atan2(0.8,0.6))<1e-9);
+ assert.equal(imported.report.unsupportedEntities,0);
+ assert.equal(imported.report.warnings.find(row=>row.message.includes('text-up direction reversed'))?.count??0,1);
+});
+
+test('converted DWG imports honor paper placements, owned viewport clips and explicit TILEMODE',()=>{
+ const sheets=[{name:'First sheet',owner:'30'},{name:'Designated sheet',owner:'31'}];
+ const header=[9,'$TILEMODE',70,0];
+ const tables=sheets.flatMap(({owner},index)=>record('BLOCK_RECORD',[5,owner],[2,['*Paper_Space0','*Paper_Space'][index]]));
+ const entities=[...line([0,0],[20,10]),...sheets.flatMap(({name,owner})=>
+  record('LINE',[330,owner],[67,1],[410,name],[10,10],[20,20],[11,35],[21,20]))];
+ const layouts=sheets.flatMap(({name,owner},index)=>record('LAYOUT',[100,'AcDbPlotSettings'],
+  [44,297],[45,210],[72,1],[100,'AcDbLayout'],[1,name],[71,index+1],[330,owner]));
+ const drawing=[0,'SECTION',2,'HEADER',...header,0,'ENDSEC',0,'SECTION',2,'TABLES',...tables,0,'ENDSEC',
+  0,'SECTION',2,'ENTITIES',...entities,0,'ENDSEC',0,'SECTION',2,'OBJECTS',...layouts,
+  0,'ENDSEC',0,'EOF',''].join('\n');
+ const imported=importDXF(drawing,{dwgMetadata:dwgLayerMetadata()});
+ const document=JSON.parse(imported.text);
+ assert.equal(document.activeSpace,'paper');
+ assert.equal(document.layouts.find(layout=>layout.id===document.activeLayoutId)?.name,'Designated sheet');
+ assert.deepEqual(imported.report.paperLayouts.map(layout=>layout.entities),[1,1]);
+
+ const boundary=[{x:10,y:15},{x:90,y:15},{x:90,y:75},{x:65,y:75},{x:65,y:45},{x:40,y:45},{x:40,y:75},{x:10,y:75}];
+ const clipTables=[...record('LAYER',[2,'Clip helper'],[62,7],[290,0]),...record('LAYER',[2,'Clip outline'],[62,7],[290,1]),
+  ...record('BLOCK_RECORD',[5,'30'],[2,'*Paper_Space0']),...record('BLOCK_RECORD',[5,'31'],[2,'*Paper_Space'])];
+ const clipLayout=(name,owner,order,pointer)=>record('LAYOUT',[100,'AcDbPlotSettings'],
+  [44,297],[45,210],[72,1],[100,'AcDbLayout'],[1,name],[71,order],[330,owner],...(pointer?[[331,pointer]]:[]));
+ const clip=record('LWPOLYLINE',[5,'52'],[330,'31'],[67,1],[410,'Clipped sheet'],[8,'Clip helper'],[90,boundary.length],[70,1],
+  ...boundary.flatMap(({x,y})=>[[10,x],[20,y]]));
+ const view=record('VIEWPORT',[5,'51'],[330,'31'],[67,1],[410,'Clipped sheet'],[68,1],[69,2],[10,50],[20,45],[40,80],[41,60],
+  [16,0],[26,0],[36,1],[17,-220],[27,350],[45,600],[90,65536],[340,'52']);
+ const clipped=[0,'SECTION',2,'HEADER',9,'$TILEMODE',70,0,9,'$INSUNITS',70,4,0,'ENDSEC',
+  0,'SECTION',2,'TABLES',...clipTables,0,'ENDSEC',
+  0,'SECTION',2,'ENTITIES',...line([-15,20],[40,95]),...record('LINE',[330,'31'],[67,1],[410,'Clipped sheet'],[10,20],[20,30],[11,60],[21,30]),...clip,...view,0,'ENDSEC',
+  0,'SECTION',2,'OBJECTS',...clipLayout('Other sheet','30',1),...clipLayout('Clipped sheet','31',2,'51'),
+  0,'ENDSEC',0,'EOF',''].join('\n');
+ const clippedImport=importDXF(clipped,{dwgMetadata:dwgLayerMetadata(['0','Clip helper','Clip outline'])});
+ const clippedSheet=JSON.parse(clippedImport.text).layouts.find(item=>item.name==='Clipped sheet');
+ assert.equal(clippedSheet.viewports.length,1);
+ assert.ok(Array.isArray(clippedSheet.viewports[0].boundary)&&clippedSheet.viewports[0].boundary.length>=3);
+});
+
+test('converted DWG viewport-only paper content is accepted',()=>{
+ const imported=importDXF(paperDrawing([...paperViewport(1),...paperViewport(4)]),{dwgMetadata:dwgLayerMetadata()});
+ assert.equal(imported.report.importedEntities,0);
+ assert.equal(imported.report.paperLayouts[0].viewports,1);
+});
+
+test('missing and unmapped $INSUNITS warn and fall back to unitless',()=>{
+ const missing=importDXF([0,'SECTION',2,'HEADER',0,'ENDSEC',0,'SECTION',2,'ENTITIES',...line([0,0],[10,0]),0,'ENDSEC',0,'EOF',''].join('\n'));
+ assert.equal(JSON.parse(missing.text).settings.units,'unitless');
+ const missingWarning=missing.report.warnings.find(row=>row.message.includes('$INSUNITS'));
+ assert.match(missingWarning.message,/missing/);
+ assert.match(missingWarning.message,/unitless/);
+
+ const unmapped=importDXF([0,'SECTION',2,'HEADER',9,'$INSUNITS',70,7,0,'ENDSEC',0,'SECTION',2,'ENTITIES',...line([0,0],[10,0]),0,'ENDSEC',0,'EOF',''].join('\n'));
+ assert.equal(JSON.parse(unmapped.text).settings.units,'unitless');
+ const unmappedWarning=unmapped.report.warnings.find(row=>row.message.includes('$INSUNITS'));
+ assert.match(unmappedWarning.message,/7/);
+ assert.match(unmappedWarning.message,/unitless/);
+
+ const mapped=importDXF([0,'SECTION',2,'HEADER',9,'$INSUNITS',70,4,0,'ENDSEC',0,'SECTION',2,'ENTITIES',...line([0,0],[10,0]),0,'ENDSEC',0,'EOF',''].join('\n'));
+ assert.equal(JSON.parse(mapped.text).settings.units,'mm');
+ assert.equal(mapped.report.warnings.find(row=>row.message.includes('$INSUNITS')),undefined);
 });

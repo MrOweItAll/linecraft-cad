@@ -19,7 +19,10 @@
     "test:installed": "node desktop/dev-tools.cjs test-installed",
     "test:perpendicular": "node --test tests/perpendicular-independent.test.mjs",
     "test:completion": "node --test tests/command-completion.test.mjs",
-    "test:trim": "node --test tests/trim-comprehensive.test.mjs"
+    "test:trim": "node --test tests/trim-comprehensive.test.mjs",
+    "qa:fast": "node tools/qa.cjs fast",
+    "qa:application": "node tools/qa.cjs application",
+    "qa:candidate": "node tools/qa.cjs candidate"
   },
   "devDependencies": {
     "electron": "44.9.3",
@@ -38,7 +41,13 @@
     "files": [
       "index.html",
       "app.mjs",
+      "command-catalog.mjs",
       "core.mjs",
+      "core-primitives.mjs",
+      "layer-linetypes.mjs",
+      "document-custody.mjs",
+      "screen-geometry.mjs",
+      "isolated-field-menu.mjs",
       "styles.css",
       "favicon.svg",
       "desktop/main.cjs",
@@ -47,6 +56,9 @@
       "LICENSE",
       "dwg-import.mjs",
       "dxf-source.mjs",
+      "dxf-text.mjs",
+      "annotation-layout.mjs",
+      "dxf-write.mjs",
       "desktop/import-files.cjs",
       "3d-view.mjs",
       "advanced-geometry.mjs",

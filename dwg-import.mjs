@@ -1127,6 +1127,20 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
   const warn=(key,message)=>{const old=warnings.get(key);warnings.set(key,{message,count:(old?.count??0)+1});};
   const skip=(type,message)=>{unsupported.set(type,(unsupported.get(type)??0)+1);if(message)warn(type,message);};
   const hv=name=>header[name]?.[0]?.[1];
+  const insUnitsRaw=hv('$INSUNITS');
+  const insUnitsMap={0:'unitless',1:'in',2:'ft',4:'mm',5:'cm',6:'m'};
+  let units;
+  if(insUnitsRaw===undefined){
+    warn('insunits-missing','Drawing $INSUNITS is missing; falling back to unitless.');
+    units='unitless';
+  }else{
+    const mapped=insUnitsMap[Number(insUnitsRaw)];
+    if(mapped)units=mapped;
+    else{
+      warn('insunits-unmapped',`Drawing $INSUNITS value ${String(insUnitsRaw).trim()} is unmapped; falling back to unitless.`);
+      units='unitless';
+    }
+  }
   // Declaration validity is checked before header entries can overwrite each other.
   const inputDXFVersion=header.$ACADVER?.find(([code])=>code===1)?.[1]??null;
   // Match only declared DXF names. An inferred layer must never capture a later
@@ -1709,7 +1723,7 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
         if(record.type==='TEXT'||record.type==='MTEXT'){
           const {entity,byBlock}=decodeAnnotation(record,common,transform,{
             expandedBlock:depth>0&&dwgMetadata===null,
-            standaloneModelSpace:depth===0&&!currentPaperLayout&&dwgMetadata===null,
+            standaloneModelSpace:depth===0&&!currentPaperLayout,
           });
           if(depth>0&&byBlock){
             warn('rich-byblock-expanded','MTEXT ByBlock text uses adaptive ink after ordinary DXF block expansion removes the insertion context. The inline color code is retained.');
@@ -1772,20 +1786,18 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
   // Paper geometry is owned by its persisted block record, including inactive
   // layouts stored in BLOCKS. Do not relocate it to Model or invent geometry.
   const layoutRecords=records.filter(r=>r.type==='LAYOUT').map(record=>{const split=record.groups.findIndex(([c,v])=>c===100&&v==='AcDbLayout'),plot={...record,groups:record.groups.slice(0,split)},layout={...record,groups:record.groups.slice(split+1)};return{record,plot,layout,name:first(layout,1,''),owner:layout.groups.filter(([c])=>c===330).at(-1)?.[1],order:num(layout,71,0)};}).filter(r=>r.name&&r.name!=='Model').sort((a,b)=>a.order-b.order);
-  const {placements:paperPlacements,verifiedPaperMembers}=dwgMetadata===null
-    ?sourceRecordPlacements(records,layoutRecords,physicalBlocks,duplicateBlockNames,sectionStarts,skip)
-    :{placements:new Map(),verifiedPaperMembers:new WeakSet()};
+  const {placements:paperPlacements,verifiedPaperMembers}=sourceRecordPlacements(records,layoutRecords,physicalBlocks,duplicateBlockNames,sectionStarts,skip);
   const isModelRecord=record=>paperPlacements.has(record)?paperPlacements.get(record)==='model':inModelSpace(record);
   const modelRecords=records.filter(isModelRecord);
   decodeRecords(modelRecords);
   const legacySequences=layoutRecords.length?legacyPaperPolylineSequences(records,sectionStarts,layoutRecords,isModelRecord):new Map();
   const isModelViewportId=id=>Number.isSafeInteger(id)&&id>1;
-  const clipTargets=dwgMetadata===null&&layoutRecords.length?viewportClipTargets(records):new Map();
+  const clipTargets=layoutRecords.length?viewportClipTargets(records):new Map();
   const acceptedViewportIds=new Set();
   let viewportLayers=[],hasUsableLayout=false;
   let activePaperSource,activePaperId,activeModelViewportId;
   const tileMode=header.$TILEMODE?.filter(([code])=>code!==999);
-  const explicitTileMode=dwgMetadata===null&&!duplicateHeaderNames.has('$TILEMODE')&&
+  const explicitTileMode=!duplicateHeaderNames.has('$TILEMODE')&&
     tileMode?.length===1&&tileMode[0][0]===70?tileMode[0][1].trim():null;
   if(explicitTileMode==='0'){
     const blockRecords=records.filter(record=>record.section==='TABLES'&&record.type==='BLOCK_RECORD');
@@ -1843,7 +1855,7 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
         continue;
       }
       if(layout.viewports.length>=16)throw Error('Imported layout exceeds 16 model viewports.');
-      const canReplace=dwgMetadata===null&&isModelViewportId(sourceViewportId);
+      const canReplace=isModelViewportId(sourceViewportId);
       try{
         const readSize=(code,name)=>{
           const value=canReplace?Number(first(viewport,code)):num(viewport,code);
@@ -1861,7 +1873,6 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
         const viewCenter={x:num(viewport,12,0),y:num(viewport,22,0),z:0};
         const top=Math.abs(normal.x)<1e-12&&Math.abs(normal.y)<1e-12&&normal.z>0&&roll===0;
         const modelCenter=add(target,top?viewCenter:add(mul(right,viewCenter.x),mul(up,viewCenter.y)));
-        const units=({0:'unitless',1:'in',2:'ft',4:'mm',5:'cm',6:'m'})[Number(hv('$INSUNITS'))]??'unitless';
         const scaleDenominator=modelUnitMillimeters({units})*viewHeight/h;
         const frame={x:center.x*paperFactor-w/2,y:center.y*paperFactor-h/2,width:w,height:h},frozenLayers=viewport.groups.filter(([c])=>c===331).map(([,handle])=>records.find(r=>r.type==='LAYER'&&first(r,5)===handle)).filter(Boolean).map(r=>safeName(first(r,2),'0')),view={id:`viewport-${first(viewport,5,`${layout.id}-${layout.viewports.length+1}`)}`,frame,modelCenter,scaleDenominator,locked:!!(num(viewport,90,0)&16384),frozenLayers,layer:ensureLayer(safeName(first(viewport,8,'0'),'0')),workspace:top?'2d':'3d',camera3d:{yaw:top?-90:yaw,pitch:top?90:pitch,roll,mode:top?'top':'custom',projection:'orthographic'},plotBorder:false};
         let consumedClip;
@@ -1919,7 +1930,7 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
       code:'DXF_NO_EDITABLE_CONTENT',
     });
   }
-  const units=({0:'unitless',1:'in',2:'ft',4:'mm',5:'cm',6:'m'})[Number(hv('$INSUNITS'))]??'unitless',rawPrecision=Number(hv('$LUPREC')??4),currentLayer=ensureLayer(safeName(hv('$CLAYER'),'0'));
+  const rawPrecision=Number(hv('$LUPREC')??4),currentLayer=ensureLayer(safeName(hv('$CLAYER'),'0'));
   const linearCode=Number(hv('$LUNITS')??2),angularCode=Number(hv('$AUNITS')??0),rawAngularPrecision=Number(hv('$AUPREC')??([1,4].includes(angularCode)?0:4)),precision=Number.isInteger(rawPrecision)&&rawPrecision>=0&&rawPrecision<=8?rawPrecision:4;
   const linearFormat=({2:'decimal',3:'engineering',4:'architectural'})[linearCode]??'decimal',angularFormat=({0:'decimal-degrees',1:'dms',3:'radians',4:'dms'})[angularCode]??'decimal-degrees';
   if(![2,3,4].includes(linearCode))warn('linear-display','Unsupported source linear display format uses decimal output; coordinates and assigned units are retained.');

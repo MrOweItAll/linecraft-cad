@@ -21,15 +21,15 @@ jobs:
         run: |
           git config --global core.autocrlf false
           "GATE_START_UTC=$([DateTime]::UtcNow.ToString('o'))" | Add-Content -LiteralPath $env:GITHUB_ENV
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
           cache: npm
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.13'
       - name: Install pinned development and PDF test dependencies
@@ -65,7 +65,7 @@ jobs:
         run: node tools/prepare-beta-assets.cjs --preflight
       - name: Preserve approved beta evidence
         if: success() && (startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/codex/public-beta-1.36')
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: public-beta-evidence
           if-no-files-found: ignore
@@ -80,7 +80,7 @@ jobs:
             Windows-Release/release-notes.md
       - name: Preserve generated-test failure logs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: public-beta-failure-logs
           if-no-files-found: ignore
@@ -95,7 +95,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: public-beta-evidence
           path: approved-assets
@@ -109,7 +109,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           Set-Location approved-assets
           $verification = Get-Content -LiteralPath Public-Beta-Verification.json -Raw | ConvertFrom-Json
-          if ($verification.commit -ne $env:GITHUB_SHA -or $verification.tag -ne 'v1.36.0' -or $verification.releaseClass -ne 'prerelease') { throw 'Qualification does not bind this tag/commit.' }
+          if ($verification.commit -ne $env:GITHUB_SHA -or $verification.tag -ne 'v1.36.0' -or $verification.releaseClass -ne 'prerelease' -or $verification.format -isnot [string] -or (-not [string]::Equals($verification.format,'LinecraftPublicBetaVerification/1',[StringComparison]::Ordinal)) -or $verification.version -isnot [string] -or (-not [string]::Equals($verification.version,'1.36.0',[StringComparison]::Ordinal))) { throw 'Qualification does not bind this tag/commit.' }
           $expected = @('Linecraft-CAD-1.36.0-Setup.exe', 'Linecraft-CAD-1.36.0-Source.zip', 'Installed-Acceptance.linecraft', 'Installed-Acceptance.pdf', 'Public-Beta-Verification.json', 'libredwg-0.13.4-upstream.tar.gz')
           $seen = @()
           foreach ($line in Get-Content -LiteralPath SHA256SUMS.txt) {

@@ -5,7 +5,8 @@ The historical 1.36 qualification using Electron 44.7.0 left no measured reprodu
 ## Drawing and interoperability
 
 - `.linecraft` is the editable native format. Keep project originals and prior-version copies.
-- **DWG input is bounded and read-only.** Supported entities/resources are imported with warnings for unsupported content. Full DWG layout, font, appearance, proxy/xref and proprietary solid fidelity is not supplied. **DWG writing is unavailable.**
+- **DXF is the primary tested fidelity target.** Supported DXF import, editing, export and reopen are the interchange path used by the public checks.
+- **DWG input is bounded and read-only.** Supported entities/resources are imported with warnings for unsupported content. Full DWG layout, font, appearance, proxy/xref and proprietary solid fidelity is not supplied. **DWG writing is unavailable.** This repository does not yet track cleared public `.dwg` fixtures, so DWG claims remain bounded by converter behavior and synthetic DXF coverage rather than a public DWG corpus.
 - DXF exchange is bounded; supported image exports need their associated sidecar resources. PDF plotting is output, not a guarantee of an editable native interchange file.
 - System font availability and resource resolution can affect appearance. Check actual output before issuing project documents.
 - 3D tools create polygonal meshes/paths. General solid booleans, ACIS feature history and full AutoCAD 3D parity are unavailable.

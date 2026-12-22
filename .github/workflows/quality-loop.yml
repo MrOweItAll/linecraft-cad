@@ -1,0 +1,54 @@
+name: Quality loop
+on:
+  pull_request:
+  push:
+    branches: ['codex/quality-loop-*','codex/dec2026-cad-quality-integration']
+permissions:
+  contents: read
+concurrency:
+  group: quality-loop-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  fast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - run: npm test
+      - run: node tools/verify-public-source.cjs
+      - run: npm run qa:fast -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-dec2026-integration.json
+  application:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.13'
+      - shell: pwsh
+        run: |
+          npm ci --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned dependencies failed.' }
+          node node_modules/electron/install.js
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned runtime failed.' }
+          python -m venv .venv
+          .\.venv\Scripts\python.exe -m pip install -r tests/requirements-dev.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Independent PDF reader failed.' }
+          $env:CAD_PYTHON = (Resolve-Path .\.venv\Scripts\python.exe).Path
+          npm run test:desktop
+          if ($LASTEXITCODE -ne 0) { throw 'Application and independent PDF checks failed.' }
+          npm run qa:application -- --manifest=qa/CANDIDATE-SOURCE-1.36.1-dec2026-integration.json
+          if ($LASTEXITCODE -ne 0) { throw 'Application candidate checks failed.' }

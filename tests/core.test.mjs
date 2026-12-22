@@ -1294,6 +1294,42 @@ test('clipboard preserves named annotation styles and rejects destination confli
 test('DIST/ID/AREA produce accurate ephemeral measurements without drawing edits or history',()=>{
   const e=core.createEditor();accepted(e,['DIST','0,0','3,4']);assert.equal(e.state.lastMeasurement.distance,5);point(e.state.lastPoint,[3,4]);accepted(e,['ID','@1,2']);point(e.state.lastMeasurement.point,[4,6]);accepted(e,['AREA','0,0','10,0','10,20','0,20','']);assert.equal(e.state.lastMeasurement.area,200);assert.equal(e.state.lastMeasurement.perimeter,60);assert.equal(e.state.entities.length,0);assert.equal(e.canUndo,false);
 });
+test('LIST reports type, layer, color, extents and length or area without drawing edits or history',()=>{
+  const e=core.createEditor({entities:[
+    {id:'line',type:'LINE',layer:'0',start:{x:0,y:0},end:{x:3,y:4},color:'#112233'},
+    {id:'box',type:'RECTANG',layer:'0',points:[{x:0,y:0},{x:10,y:0},{x:10,y:5},{x:0,y:5}]},
+    {id:'circle',type:'CIRCLE',layer:'0',center:{x:20,y:10},radius:5}
+  ]});
+  const before=e.serialize();
+  e.select(['line']);
+  const listed=e.execute('LIST');
+  assert.equal(listed.ok,true,listed.message);
+  assert.equal(e.state.lastMeasurement.kind,'list');
+  assert.equal(e.state.lastMeasurement.objects.length,1);
+  assert.deepEqual(e.state.lastMeasurement.objects[0],{id:'line',type:'LINE',layer:'0',color:'#112233',extents:{minX:0,minY:0,maxX:3,maxY:4},start:{x:0,y:0},end:{x:3,y:4},length:5});
+  assert.match(e.state.message,/LINE/);assert.match(e.state.message,/layer 0/);assert.match(e.state.message,/color #112233/);assert.match(e.state.message,/length 5/);
+  e.clearSelection();
+  accepted(e,['LIST','ALL','']);
+  assert.equal(e.state.lastMeasurement.objects.length,3);
+  assert.equal(e.state.lastMeasurement.objects.find(object=>object.id==='box').area,50);
+  assert.equal(e.state.lastMeasurement.objects.find(object=>object.id==='box').length,30);
+  assert.ok(Math.abs(e.state.lastMeasurement.objects.find(object=>object.id==='circle').area-Math.PI*25)<1e-9);
+  const curved=core.createEditor({entities:[
+    {id:'closed',type:'PLINE',layer:'0',closed:true,points:[{x:0,y:0},{x:10,y:0},{x:0,y:10}],bulges:[1,0,0]},
+    {id:'open',type:'PLINE',layer:'0',closed:false,points:[{x:0,y:0},{x:10,y:0}],bulges:[1,0]}
+  ]});
+  const original=curved.serialize();
+  accepted(curved,['LIST','ALL','']);
+  const objects=curved.state.lastMeasurement.objects;
+  const closed=objects.find(object=>object.id==='closed'),open=objects.find(object=>object.id==='open');
+  // The first edge is a semicircle of radius 5, not its diameter.
+  assert.ok(Math.abs(closed.length-(5*Math.PI+10+10*Math.SQRT2))<1e-9);
+  assert.ok(Math.abs(closed.area-(50+12.5*Math.PI))<1e-9);
+  assert.ok(Math.abs(open.length-5*Math.PI)<1e-9);
+  assert.equal(open.area,undefined);
+  assert.equal(curved.serialize(),original);assert.equal(curved.canUndo,false);
+  assert.equal(e.serialize(),before);assert.equal(e.canUndo,false);assert.equal(e.state.command,null);
+});
 test('annotation imports reject malformed text, dimensions, settings and styles atomically',()=>{
   const e=core.createEditor({entities:fixtureEntities()}),before=e.serialize();
   for(const entities of [[{type:'TEXT',position:{x:0,y:0},height:-1,text:'Bad'}],[{type:'MTEXT',position:{x:0,y:0},height:1,width:0,text:'Bad'}],[{type:'DIMENSION',kind:'linear',p1:{x:0,y:0},p2:{x:0,y:10},placement:{x:10,y:10},axisAngle:0}]]){assert.equal(e.importJSON({entities}).ok,false);assert.equal(e.serialize(),before);}

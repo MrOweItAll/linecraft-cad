@@ -1,12 +1,14 @@
 # Linecraft CAD
 
+**A light, offline, MIT-licensed Windows CAD app with an AutoCAD-style command line that humans — and AI agents — can type.**
+
 **Source for review (1.36.1-beta.117)**
 
 This branch adds DXF layer matching and color preservation, editable block references, paper layout handling, arc snaps and drafting commands. See the [developer guide](DEVELOPER-GUIDE.md) to run the source checks. The installer linked below predates these changes.
 
 **Windows beta / prerelease — v1.36.0**
 
-Linecraft is an independent, open-source CAD application for residential, commercial and industrial design and drafting, tuned especially to residential workflows. It combines familiar command entry with editable native drawings, paper layouts, polygonal 3D modeling, architectural roof tools and structured scripting.
+Linecraft is an independent, open-source CAD application for residential, commercial and industrial design and drafting, tuned especially to residential workflows. It combines familiar command entry with editable native drawings, paper layouts, polygonal 3D modeling, architectural roof tools and structured scripting. No account, subscription or internet connection is needed for drawing and native saving.
 
 [Download the Windows beta](https://github.com/MrOweItAll/linecraft-cad/releases/download/v1.36.0/Linecraft-CAD-1.36.0-Setup.exe) · [Release notes](https://github.com/MrOweItAll/linecraft-cad/releases/tag/v1.36.0) · [Install / update / rollback](docs/INSTALL-UPDATE-ROLLBACK.md) · [Known limits](docs/KNOWN-LIMITATIONS.md)
 
@@ -29,6 +31,16 @@ Use the named prerelease assets. GitHub's **Latest** release and the default bra
 - Polygonal 3D primitives, camera/navigation/picking and bounded architectural walls, rooms, roofs and ceiling-space studies.
 - Opt-in local scripting that previews and applies structured edits to existing objects by ID through the normal engine. Ordinary launches leave scripting disabled.
 - Bounded DWG/DXF import. **DWG writing and complete AutoCAD compatibility are unavailable.** Save editable Linecraft files or use the supported DXF/PDF output paths.
+
+## Honest limits (read before you try it)
+
+- **Windows x64 only** today.
+- **3D is polygonal meshes, not solids.** BOX/CYLINDER/SPHERE/extrude produce meshes, not ACIS/NURBS solids; advanced booleans are not supported.
+- **DXF is the primary tested fidelity target.** DXF import/export and PDF output are the supported interchange paths for review.
+- **DWG import is bounded and read-only**, via a separate unmodified GNU LibreDWG process. There are no tracked public `.dwg` fixtures in this repository yet. Paper layouts and unsupported objects are not imported with full DWG fidelity. **DWG writing is not supported.**
+- Not the complete AutoCAD command catalogue: nested/dynamic blocks, attributes, associative hatches/dimensions and external references remain limited or unavailable.
+- Unsigned installer (see Install and draw).
+- Independent project; not affiliated with or endorsed by Autodesk. "AutoCAD-style" describes the command-line workflow only.
 
 Version 1.36 focuses on [provisional ordinary grips](docs/POINTER-1.36.md): release keeps the preview; a separate destination press confirms. Drawing-point timing and the separate semantic roof/subobject controls retain their own contracts. Read [feature and compatibility limits](docs/KNOWN-LIMITATIONS.md) before choosing a workflow.
 

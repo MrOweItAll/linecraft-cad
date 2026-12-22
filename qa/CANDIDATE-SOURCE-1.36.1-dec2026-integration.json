@@ -1,0 +1,683 @@
+{
+  "format": "LinecraftCandidateSource/1",
+  "version": "1.36.1-beta.117",
+  "baselineCommit": "e60c3551cc78ca2566b6ab7c8cdde599a1b9e9c3",
+  "baselineManifestSHA256": "31ff79bee3af6c3108647d77f8db4e40db034fb24038cda0539a88465bd46e80",
+  "scope": "Integrated Dec 2026 review candidate for DXF/DWG import parity, INSUNITS warnings, LIST, CSP, and default-gate coverage. Not a release or daily-use acceptance receipt.",
+  "desktopRuntimePin": "44.9.3",
+  "runtimeFiles": [
+    {
+      "file": "3d-view.mjs",
+      "sha256": "3699574e09be8496a0e6c5f0cc9cc519a5dbaadfa652dd685463dcb8c5ebbdce",
+      "bytes": 19729
+    },
+    {
+      "file": "LICENSE",
+      "sha256": "155eae99601ecc2325927203fa7e8450e688cf131772d0986a1a3daab0df09bb",
+      "bytes": 1083
+    },
+    {
+      "file": "advanced-geometry.mjs",
+      "sha256": "52405cedb2c2a1f3893783ec0fb136ea6a74b7b3035da96b5a8633774ed6d4c8",
+      "bytes": 13398
+    },
+    {
+      "file": "angular-precision-editor.html",
+      "sha256": "e3ff0d3cb33ceebefb52b0c76c83b219ddf3683a7557e6ee7825279b2f197adf",
+      "bytes": 247
+    },
+    {
+      "file": "annotation-content-editor.html",
+      "sha256": "0e3bddca7d7460fbe9cea96c73533e511e7d090c0abc3e59787c4a5128adc614",
+      "bytes": 228
+    },
+    {
+      "file": "annotation-layout.mjs",
+      "sha256": "a19416fd6c5250b9fc9f7d69e963854088ef666b7e3339dd10a121234b65df60",
+      "bytes": 20467
+    },
+    {
+      "file": "app.mjs",
+      "sha256": "31bd7413d59429fd5ad82546971bb754a1fa817fb280a31f5e8fdbdb591c878c",
+      "bytes": 1105634
+    },
+    {
+      "file": "arch-node-x-editor.html",
+      "sha256": "4dc5f47b26e0c8957aadb616aba72c8ba3be58b09b6e3a7d1b864debb7bdc379",
+      "bytes": 217
+    },
+    {
+      "file": "arch-node-y-editor.html",
+      "sha256": "1d8d4a1d75557923c94f924768a01ed39b0ff01f7ff498cf24ea3daa0ce80055",
+      "bytes": 217
+    },
+    {
+      "file": "arch-opening-head-editor.html",
+      "sha256": "c6517cafb08fe690fa9fae19f0283e008352fa8ccdb2ff9bada0741652d21494",
+      "bytes": 230
+    },
+    {
+      "file": "arch-opening-sill-editor.html",
+      "sha256": "f020acbe2332b8533cde77642510dd22b59d71b18295c947fc1a2c61369dea95",
+      "bytes": 230
+    },
+    {
+      "file": "arch-opening-station-editor.html",
+      "sha256": "b03ea7de8faae9d546c679ecc9781b6a25f240a0be223997d81189edc81190d5",
+      "bytes": 219
+    },
+    {
+      "file": "arch-opening-width-editor.html",
+      "sha256": "3419b0b031f78dfbeaee296ca7cff31d674cbfcd2d734fb9549858e2bcc6de94",
+      "bytes": 213
+    },
+    {
+      "file": "arch-roof-min-x-editor.html",
+      "sha256": "552bd558bae13a11a2916e22fbef3f2405eb4a2e50cce01e5f34451cb6043cee",
+      "bytes": 202
+    },
+    {
+      "file": "arch-room-ceiling-editor.html",
+      "sha256": "51f16139ae98b0bb6ed41b06eb212ac5297713f90e3032dfff805de2cbf5ef3f",
+      "bytes": 216
+    },
+    {
+      "file": "arch-room-label-editor.html",
+      "sha256": "bbd99d0fe71c828ba903a4eb0740a69d078529f832541f24ada12b08a230ff60",
+      "bytes": 220
+    },
+    {
+      "file": "arch-room-target-editor.html",
+      "sha256": "a0206c7f6ffdb96e0090e80c6a3b24796cd3e3ece5c78f9344b2565046b94b02",
+      "bytes": 213
+    },
+    {
+      "file": "arch-span-value-editor.html",
+      "sha256": "f0482935e04eca98acbb5deb372851c8bb991131b7c59b0f3ad764a7cd37b951",
+      "bytes": 206
+    },
+    {
+      "file": "arch-wall-base-editor.html",
+      "sha256": "e6f16c12663e151818b7c4d7595d8422131c73ae9cf423dcaf18197ff5963c3a",
+      "bytes": 224
+    },
+    {
+      "file": "arch-wall-bearing-editor.html",
+      "sha256": "5760a197b2f29d98c118f68893ac50e182970c7bf5e9a6faeccdfe8bd93e90cf",
+      "bytes": 245
+    },
+    {
+      "file": "arch-wall-thickness-editor.html",
+      "sha256": "01f4cf650bf6f4df7c8d6cbdfae7495e7cbb5338586924ead1b91d28a5be1b49",
+      "bytes": 219
+    },
+    {
+      "file": "arch-wall-x1-editor.html",
+      "sha256": "b923a121b9d8ed66b195055cf71acbbc404cee52b251503c756dbb0452c743bf",
+      "bytes": 208
+    },
+    {
+      "file": "arch-wall-x2-editor.html",
+      "sha256": "e8781da9b03fd423d044c6b578b76b631fa51b5bbe16290bf8473931bdf87c61",
+      "bytes": 204
+    },
+    {
+      "file": "arch-wall-y1-editor.html",
+      "sha256": "77daca0e2dd4fe5d5938de044f7b22482958899bf776dda7f2158261b35e300b",
+      "bytes": 208
+    },
+    {
+      "file": "arch-wall-y2-editor.html",
+      "sha256": "ba098c42678caba206341115b08923aeb9c9722fbf8f8bb5ea87cb96df367b10",
+      "bytes": 204
+    },
+    {
+      "file": "architecture/alternative-report.mjs",
+      "sha256": "a72f6d8e75b2973f0518447fae5f177143932df0de38d007fdafca9f4bfe70fc",
+      "bytes": 5233
+    },
+    {
+      "file": "architecture/alternatives.mjs",
+      "sha256": "6051f957703f1d5333b253c06671cdd6dbdcc9b52ed0f6db5bd92e6a65d70050",
+      "bytes": 25042
+    },
+    {
+      "file": "architecture/ceiling-candidates.mjs",
+      "sha256": "ebeed2e266b30a3d3f9223e1552532bfea78579a701b5807c72245b93b3f6bb3",
+      "bytes": 19821
+    },
+    {
+      "file": "architecture/clearance.mjs",
+      "sha256": "d1b5ee02902a13e0878b8d82450233022979d0d8934591d155206ff87606a851",
+      "bytes": 16935
+    },
+    {
+      "file": "architecture/editor-adapter.mjs",
+      "sha256": "569409028cc1cd6b69e5b82ba9bb2beee241493b7b82b683b244f45046f6b74f",
+      "bytes": 51143
+    },
+    {
+      "file": "architecture/model.mjs",
+      "sha256": "beb16a509e6c5cf2ed4405dab2cf94d1f2752d0e6cf8389fb7fbe834661e9043",
+      "bytes": 21424
+    },
+    {
+      "file": "architecture/plan-topology.mjs",
+      "sha256": "7de49e0a0d96631310d03d3e01cd1c64b59ee8783f6bffe727f328ed939eb4c1",
+      "bytes": 9839
+    },
+    {
+      "file": "architecture/quantities.mjs",
+      "sha256": "3d58e956d9cf55e1a55bb0bc69e13d5bc06ba0502123296d2852d8c35db42c24",
+      "bytes": 12372
+    },
+    {
+      "file": "architecture/roof-bearing.mjs",
+      "sha256": "c0451fd43daa287a69d6f7f452ba8391dc13d62fe2eea56719217753e28e3f56",
+      "bytes": 29740
+    },
+    {
+      "file": "architecture/roof-boundary.mjs",
+      "sha256": "90788cade13cb1e0d06f64450cb35298a0adc9064618b5b3567346e8f3e78bcf",
+      "bytes": 6766
+    },
+    {
+      "file": "architecture/roof-component-edit.mjs",
+      "sha256": "70488eeff0de548611db493779bb8cd9741a66939d95a8f43aad7bef98ff1d04",
+      "bytes": 4849
+    },
+    {
+      "file": "architecture/roof-drag-preview.mjs",
+      "sha256": "4d254ffb2644bda5a72ee1ebd0f858f7f5cd84ebea153fc7362a9f72a5ba2cfe",
+      "bytes": 3677
+    },
+    {
+      "file": "architecture/roof-gable.mjs",
+      "sha256": "01ab42cc63fab2de8f57f0abad51faa8177ebf367e625b99ab4de11ec1ed6415",
+      "bytes": 13922
+    },
+    {
+      "file": "architecture/roof-grip-input.mjs",
+      "sha256": "a80bd199eed0e359bce41946c4ec50c75e723f6950df90003375f9506bf58ec8",
+      "bytes": 1951
+    },
+    {
+      "file": "architecture/roof-hip.mjs",
+      "sha256": "a3df79213e4cd85aed14a42dd8dee51c1312eec123053f0dfc914bbfc9cf4a74",
+      "bytes": 17638
+    },
+    {
+      "file": "architecture/roof-interaction.mjs",
+      "sha256": "c69ea039421a5e36d96180504700782e3aeb8851e41bab250c95163dc7b4dad2",
+      "bytes": 4939
+    },
+    {
+      "file": "architecture/roof-joined.mjs",
+      "sha256": "9ebe2ef77e782cf721ee56d0421d4b24e6d4d30e7afceeb7084f9a0824c38cb4",
+      "bytes": 32691
+    },
+    {
+      "file": "architecture/roof-pitch.mjs",
+      "sha256": "bc2ad6c73f144df25eb96da8dda11ac240cdfe3a620ad8be2bc5ca1a4d5ff2ab",
+      "bytes": 14580
+    },
+    {
+      "file": "architecture/roof-preview-client.mjs",
+      "sha256": "73a0a4e7a172c0ae1736f0429bd6238ee2af312a976598c28a4d42b2299fc2d3",
+      "bytes": 14114
+    },
+    {
+      "file": "architecture/roof-preview-worker.mjs",
+      "sha256": "df7a05e3e677502f00f3dd3d0406889028a17d46c518b361ff2e7536ceef955a",
+      "bytes": 2289
+    },
+    {
+      "file": "architecture/roof-validate.mjs",
+      "sha256": "c0ace3fc24b6fd22c051f94e455b0db4fbea4d2cf81a62546648f44bb946da2a",
+      "bytes": 15846
+    },
+    {
+      "file": "architecture/sections.mjs",
+      "sha256": "58e50983f5b808ee841b40dc039d2174534ea7bb9287a5fb094a1ccf155cc2c3",
+      "bytes": 6768
+    },
+    {
+      "file": "architecture/structural-assignments.mjs",
+      "sha256": "778a9a387326b34f59ef66f638e9579f052338eb9a9e0255b0b4906dac07fb0f",
+      "bytes": 14493
+    },
+    {
+      "file": "architecture/structural-boundaries.mjs",
+      "sha256": "707f173cb35396a785699117bab3821c9f0a56590fab9908d72c6c6326d03d26",
+      "bytes": 20702
+    },
+    {
+      "file": "architecture/structural-bridge.mjs",
+      "sha256": "ceacba686877b3c4bd27c40883d746fb7a4086f02317d8d29291c75464dc943f",
+      "bytes": 20702
+    },
+    {
+      "file": "architecture/units-adapter.mjs",
+      "sha256": "47aa78e4cb3f8aa3b29beb213fa54db0472adf14fcfcaa40c87e8824d5bcc145",
+      "bytes": 1004
+    },
+    {
+      "file": "architecture/view-adapter.mjs",
+      "sha256": "46101bbba64e27cab909b1407d53ec33de5b333c7996e3be99cbb6bdf65cd356",
+      "bytes": 3643
+    },
+    {
+      "file": "architecture/wall-geometry.mjs",
+      "sha256": "3a911f52ee7810d1bd6d4663f841c4b1250bff59ba1bc7ab397335c819884190",
+      "bytes": 3627
+    },
+    {
+      "file": "assignment-area-editor.html",
+      "sha256": "87be0ce6d92986880e4ff4dbf2c309b9e890269840813832e7e10ae98a370ac6",
+      "bytes": 324
+    },
+    {
+      "file": "assignment-label-editor.html",
+      "sha256": "34703ba11e0f93ba6e1b78b2f5112bfa05a68619bc651fdd7ab537c55908eafe",
+      "bytes": 251
+    },
+    {
+      "file": "boundary-x-editor.html",
+      "sha256": "40fb2ec598510b0715af4e3aba517704a698379e9ceafd18ef24e911898c9a9d",
+      "bytes": 282
+    },
+    {
+      "file": "boundary-y-editor.html",
+      "sha256": "487d5a8f8b2a3ad8477e31fd61f7b487ddd5c14b599c5f81e38159639626ca07",
+      "bytes": 281
+    },
+    {
+      "file": "command-catalog.mjs",
+      "sha256": "f5d609cb54db37cd2d519435ce390f45fc81dfc8dc290570797f8ed1ecf2bff6",
+      "bytes": 46576
+    },
+    {
+      "file": "command-completion.mjs",
+      "sha256": "59f94cb10c0ebfeb0c6d603c18a9aa79e93896ae22da6ddbe1dab35f297f5fcd",
+      "bytes": 6836
+    },
+    {
+      "file": "command-editor.html",
+      "sha256": "e5a14fcbec4e18ba8c76aaf978ec36c833294933c98674a9b811ff2cd9d74061",
+      "bytes": 2168
+    },
+    {
+      "file": "command-field.mjs",
+      "sha256": "a200aec1b9803fcbd2ecf84f63c080862aaa1cfc8287d6ae64e5c23214a7a956",
+      "bytes": 7919
+    },
+    {
+      "file": "context-menu-policy.mjs",
+      "sha256": "664892645b9759af98fc14501d2080ae1c11ba4c88c4c91648ba2eaa65dff40d",
+      "bytes": 11053
+    },
+    {
+      "file": "core-primitives.mjs",
+      "sha256": "90cf0e0c244ac95df72d318504a9d834c2f440cb1a0a9b1207bc17d2a3eca412",
+      "bytes": 4060
+    },
+    {
+      "file": "core.mjs",
+      "sha256": "8006e62b1cffe35ba6b11848a63e23d7c5b1861f69ecb898fe41a17e7802d449",
+      "bytes": 479315
+    },
+    {
+      "file": "dead-load-label-editor.html",
+      "sha256": "c31a7902e03c9323dd79091ffe24015abfc5565d14c2ff54fe8b3bf2ce41ba72",
+      "bytes": 251
+    },
+    {
+      "file": "dead-load-psf-editor.html",
+      "sha256": "b333fa1a7b99612a85f064badd8c81a0196a0066f375f31fa842f0699c666425",
+      "bytes": 391
+    },
+    {
+      "file": "desktop/drawing-resources.cjs",
+      "sha256": "38f0412ca6f7325ad2d1b7398375d2daa9e8df3c6de05c08bb8991d8fe202a0d",
+      "bytes": 22565
+    },
+    {
+      "file": "desktop/icon.ico",
+      "sha256": "2c979f490efa29b4ecd9a2771fefffa0ad3a86f097c05b310d642488c179ddda",
+      "bytes": 19692
+    },
+    {
+      "file": "desktop/import-files.cjs",
+      "sha256": "079cdf32b1e155e763bc9d3894d13db378b49e792a7b9d79b3fa7789aac586b7",
+      "bytes": 11493
+    },
+    {
+      "file": "desktop/main.cjs",
+      "sha256": "bffcbb109945c6bba1f41c9ba3836baec7e8e3b9ffff5b298ed1a668e596a974",
+      "bytes": 112794
+    },
+    {
+      "file": "desktop/open-files.cjs",
+      "sha256": "b77cfc40a25e40cfec00b105f454e78a1e7f9f3350b024b73ca918ac7bb40680",
+      "bytes": 12497
+    },
+    {
+      "file": "desktop/plot-files.cjs",
+      "sha256": "07649312631688969fa1117d5981f684261a0fbd34af0ba1a1fa707a261ed258",
+      "bytes": 9862
+    },
+    {
+      "file": "desktop/preload.cjs",
+      "sha256": "5c09782a1fc617286aa475dd719a866a220a1a44b55692c07f67c52f83cfeb94",
+      "bytes": 5264
+    },
+    {
+      "file": "desktop/script-control.cjs",
+      "sha256": "4d98f467346c8fa34b2b81c167c0387ac0cb66e0834d593b5045fe02e9534dec",
+      "bytes": 3995
+    },
+    {
+      "file": "desktop/structural-files.cjs",
+      "sha256": "d34cf347b706bd00adaecb7858e7eecfb78075581e16d28bbb4bc9f0dec9e096",
+      "bytes": 11201
+    },
+    {
+      "file": "dim-arrow-size-editor.html",
+      "sha256": "e208fe5e6f720cfecfab1dc270fb5f24944a87182d7d7eec0cf6d30cbce36c1e",
+      "bytes": 264
+    },
+    {
+      "file": "dim-extension-offset-editor.html",
+      "sha256": "b3c04990c927538324db0d8a2f9fcd1227fda74cbc1b164d63ba04ffc124a023",
+      "bytes": 282
+    },
+    {
+      "file": "dim-extension-overshoot-editor.html",
+      "sha256": "6a5f679d5797bbe872936259d9259585643105f7d50e19c7943880a6f8456104",
+      "bytes": 288
+    },
+    {
+      "file": "dim-gap-editor.html",
+      "sha256": "70301e9abd6fab7c47fdc01382d11782c0a413cf9745375e58ae64d84348642f",
+      "bytes": 253
+    },
+    {
+      "file": "dim-precision-editor.html",
+      "sha256": "b195724dae9b1a757be77d95f97f648d5f897bc34654d172f63719f58191b8fb",
+      "bytes": 271
+    },
+    {
+      "file": "dim-prefix-editor.html",
+      "sha256": "35de4fff8d446e9b826aaeafeb1d7fed2edb7380f7cd7bf01ae138614088359e",
+      "bytes": 261
+    },
+    {
+      "file": "dim-scale-editor.html",
+      "sha256": "ea9042a2b53da2ba0cdab3c76cabb3a9c1bf454ccb782c8177cfa75d2b5a27c5",
+      "bytes": 241
+    },
+    {
+      "file": "dim-style-name-editor.html",
+      "sha256": "832abea18326942622348dc3a7fd9bec5c3036de69548161a3fc7a657c6812d2",
+      "bytes": 298
+    },
+    {
+      "file": "dim-suffix-editor.html",
+      "sha256": "22c79701abdb9adfadef05637002e934046aedffbb754b3587b44838af67fb22",
+      "bytes": 261
+    },
+    {
+      "file": "dim-text-height-editor.html",
+      "sha256": "fbf4b821563e3dadb5fb5d386a33395d91c4a4d94e48b5f0e9218f20e28e4166",
+      "bytes": 264
+    },
+    {
+      "file": "dim-tick-width-editor.html",
+      "sha256": "8d5366515bd2c5047249c58498d94f57b992284cfed85a506e3e93961a82d76b",
+      "bytes": 297
+    },
+    {
+      "file": "document-custody.mjs",
+      "sha256": "530e025689d2f1a6b579a4cd781834b0a5c73cf3cf5afb2e5356c6e562a04345",
+      "bytes": 7344
+    },
+    {
+      "file": "drawing-plane.mjs",
+      "sha256": "30b0519d1cd87e3ca6a4192e84180e6128891468f947590c06e37c4c58089577",
+      "bytes": 8141
+    },
+    {
+      "file": "dwg-import.mjs",
+      "sha256": "86acb140ae087ae13607dd60bfa735724ee1882188f46487835aca3b675547dc",
+      "bytes": 144433
+    },
+    {
+      "file": "dxf-source.mjs",
+      "sha256": "da7901e016b077f69dd68136030e20290fcf55ec3d75ec3ad2fe0b542b3d2dea",
+      "bytes": 10997
+    },
+    {
+      "file": "dxf-text.mjs",
+      "sha256": "0cb872da67f6640486324acd15f3c232275f3a307a0afc4462a13240734db35b",
+      "bytes": 1354
+    },
+    {
+      "file": "dxf-write.mjs",
+      "sha256": "314fa8ee9f2cf1623dde993caf067f45031eb16c1b6defc90a9b36669d36a006",
+      "bytes": 39986
+    },
+    {
+      "file": "favicon.svg",
+      "sha256": "174509e4f53db6334b62f292e9d5f0d28373df5e22f987d9bddf18412ad02bd5",
+      "bytes": 255
+    },
+    {
+      "file": "font-metrics.mjs",
+      "sha256": "2bd1f367197030aa3dc8ac0f46cf5f4ef8108eee62f49702f1eff6ab23d23ba3",
+      "bytes": 10235
+    },
+    {
+      "file": "grid-spacing-editor.html",
+      "sha256": "49c775681215685169b8e76c155c9929f087042b92803c9cce882941da8a07ab",
+      "bytes": 238
+    },
+    {
+      "file": "index.html",
+      "sha256": "8644b788f92c24c54d05c9f809a1cb56096acdf8200933eee52a4feeabe1555c",
+      "bytes": 114773
+    },
+    {
+      "file": "isolated-field-menu.mjs",
+      "sha256": "2a83ad2b925011aaf09607bd7cb62e799cabb29c7df04904dd63191fff4892d6",
+      "bytes": 1490
+    },
+    {
+      "file": "layer-linetypes.mjs",
+      "sha256": "0adce82c73fed4f4e5b331ad8cf9161c9d463292e562ab66d47c91d3637eb326",
+      "bytes": 4238
+    },
+    {
+      "file": "layer-name-editor.html",
+      "sha256": "cc53f99bd34d83a735ed2070e33e588dfcbe71a913fcb1451fa5e28c5b67b13c",
+      "bytes": 224
+    },
+    {
+      "file": "layer-name-field.mjs",
+      "sha256": "b02df1cac2f97bbb1136c209ccc2b16771cfaee36143b6df82f3cce9e93906cb",
+      "bytes": 23014
+    },
+    {
+      "file": "layout-name-editor.html",
+      "sha256": "5750c849f691b059b64892c64c5712064573fdf1964d64b0c475299f029c13d2",
+      "bytes": 230
+    },
+    {
+      "file": "linear-precision-editor.html",
+      "sha256": "b19c635f5b2c257923cf8fc62eb52e15ee00e78d3c6129279ed579bee7aaba2a",
+      "bytes": 260
+    },
+    {
+      "file": "linecraft-scripting.mjs",
+      "sha256": "8a23fd9b4125df8c0aab98a5f1d84419b0e06f1cb0cb8f6c05c0921e064a73f6",
+      "bytes": 9205
+    },
+    {
+      "file": "object-snaps.mjs",
+      "sha256": "c99af9b664fbe320c88446400d0473f631d8344251ee9c2b10c3aba0d92b1f1f",
+      "bytes": 13911
+    },
+    {
+      "file": "ordinary-grip-input.mjs",
+      "sha256": "9b7519787d5508cb650a4bb5efb5baf88427f28d3809e301facfb4aa4b50fcd3",
+      "bytes": 2753
+    },
+    {
+      "file": "paper-space.mjs",
+      "sha256": "49a03bf987e83a75aae5a2b1e29d3a428b129b0c74aec9a7555c48d649b3b250",
+      "bytes": 17131
+    },
+    {
+      "file": "parent-text-dispatch.mjs",
+      "sha256": "488a3fe9a4923bd280bddddb5403efac0fd6076287787db3d41c468e361a2527",
+      "bytes": 2674
+    },
+    {
+      "file": "plot-document.mjs",
+      "sha256": "6c7ff4783e6a60b815f52a3b7532c870a22c661b64c1a807b3074fde9d14781e",
+      "bytes": 33574
+    },
+    {
+      "file": "reference-search-editor.html",
+      "sha256": "ee4424c873c6b892f9cf90eeb4f3515406fbd9a9dbd81adac01df3a3bacf52c0",
+      "bytes": 258
+    },
+    {
+      "file": "rich-text.mjs",
+      "sha256": "897b2da2e8a53a01e0c473df6884db793a1af783b5a9dda1dd5739d6ba89793c",
+      "bytes": 21204
+    },
+    {
+      "file": "screen-geometry.mjs",
+      "sha256": "287d5bd284f8134d1f7d064d9483da1cd3440454b536f7f01c65f8179d6ecf70",
+      "bytes": 3675
+    },
+    {
+      "file": "structural-area-editor.html",
+      "sha256": "5b0b6837023bae041566dbdc57d54b2be3f7f55b4f0575e990cb85f4f79fb0fc",
+      "bytes": 315
+    },
+    {
+      "file": "structural-label-editor.html",
+      "sha256": "f0955b4ca401446001d32a3ea0ee9b82fcd66ab0062b3fb9ae5d828965049caf",
+      "bytes": 282
+    },
+    {
+      "file": "styles.css",
+      "sha256": "027a2168e896f923f2d08e15dda79a520ed153cf7101293359e25ba22e572ea4",
+      "bytes": 60723
+    },
+    {
+      "file": "text-style-height-editor.html",
+      "sha256": "11de0d22510d7d776f0b2fd7ad1a20ce2dd4591d1a5546f2d9048e56c2d0c973",
+      "bytes": 274
+    },
+    {
+      "file": "text-style-name-editor.html",
+      "sha256": "9288b14c8c999001bff49efea11aa0bbe119814740e31505d17c04678b3915dd",
+      "bytes": 289
+    },
+    {
+      "file": "text-style-rotation-editor.html",
+      "sha256": "5b7e4377bb35365cb0a3628bd67b1d2954ab66ceed6b24c3d770d394d8814c09",
+      "bytes": 272
+    },
+    {
+      "file": "text-style-width-editor.html",
+      "sha256": "dbadeee93ec50a7e352cf371ee0f837ddbbfe2f0a1193a452bc7ccfea11d74cc",
+      "bytes": 252
+    },
+    {
+      "file": "trim-geometry.mjs",
+      "sha256": "1c6dcb9c1d98cd177e63f43492397e7f672bae9528faa395fb92683cce441242",
+      "bytes": 17543
+    },
+    {
+      "file": "units.mjs",
+      "sha256": "8185ed2bc0e549a2e981361615fb2a77917941988445c60e55a630a640192d1c",
+      "bytes": 10227
+    },
+    {
+      "file": "viewport-scale-editor.html",
+      "sha256": "8cdc93c46354dba7b3af00993a7d6442e3429ec97738d14671581f6a8a1604ef",
+      "bytes": 549
+    },
+    {
+      "file": "viewport-scales.mjs",
+      "sha256": "b78f658a01343fd21224442b5cb2c69d1e057f8d31bb102157e17f76df4ab592",
+      "bytes": 5396
+    }
+  ],
+  "extraResources": [
+    {
+      "file": "third-party/libredwg/COPYING",
+      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+      "bytes": 35147
+    },
+    {
+      "file": "third-party/libredwg/NOTICE.md",
+      "sha256": "16ea391cd40bf9d053994bf664d966e78a22167102345dd121391d59ed094ce8",
+      "bytes": 1269
+    },
+    {
+      "file": "third-party/libredwg/dist.sha256",
+      "sha256": "5793a78a7fb58a4440cc8ea11f32e24a04b8b8838d2d4d8754307bc0c87c6fec",
+      "bytes": 362
+    },
+    {
+      "file": "third-party/libredwg/libiconv-1.18.tar.gz",
+      "sha256": "3b08f5f4f9b4eb82f151a7040bfd6fe6c6fb922efe4b1659c66ea933276965e8",
+      "bytes": 5822590
+    },
+    {
+      "file": "third-party/libredwg/libiconv-COPYING",
+      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+      "bytes": 35147
+    },
+    {
+      "file": "third-party/libredwg/libiconv-COPYING.LIB",
+      "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
+      "bytes": 26419
+    },
+    {
+      "file": "third-party/libredwg/libredwg-0.13.4.tar.xz",
+      "sha256": "7e153ea4dac4cbf3dc9c50b9ef7a5604e09cdd4c5520bcf8017877bbe1422cd5",
+      "bytes": 10997280
+    },
+    {
+      "file": "third-party/libredwg/manifest.json",
+      "sha256": "e5e1b83191fb56be8004f596109442d5b206b35e3a51b862796ebf0cb2f177ad",
+      "bytes": 2184
+    },
+    {
+      "file": "third-party/libredwg/runtime/dwgread.exe",
+      "sha256": "88f3c398bc1ff5a83c365fe8180018ef26947a63fff21fad8a032dd056a47c94",
+      "bytes": 311139
+    },
+    {
+      "file": "third-party/libredwg/runtime/libiconv-2.dll",
+      "sha256": "ff31fa811f9c07cc7fdaa68c9e8bca3a7b4fdf6e0a079a58175ea58ba139c7ae",
+      "bytes": 1136529
+    },
+    {
+      "file": "third-party/libredwg/runtime/libredwg-0.dll",
+      "sha256": "20cf92d51abc8c27f1af623f68aa4f4d90cf4993737ceac4bc482b237f1f781b",
+      "bytes": 35993761
+    },
+    {
+      "file": "tools/linecraft-structural-adapter.py",
+      "sha256": "09c5e2261ca0557c57b511fd078d9bca05d95c45a66fc29e215a56850f88368c",
+      "bytes": 45044
+    }
+  ],
+  "reviewedChanges": []
+}

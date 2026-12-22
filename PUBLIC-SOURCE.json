@@ -29,9 +29,14 @@
       "bytes": 228
     },
     {
+      "file": "annotation-layout.mjs",
+      "sha256": "a19416fd6c5250b9fc9f7d69e963854088ef666b7e3339dd10a121234b65df60",
+      "bytes": 20467
+    },
+    {
       "file": "app.mjs",
-      "sha256": "5327a43a4e15c4d8bac3d7812808709094954c460b881dee960d2e36517d7504",
-      "bytes": 1204543
+      "sha256": "31bd7413d59429fd5ad82546971bb754a1fa817fb280a31f5e8fdbdb591c878c",
+      "bytes": 1105634
     },
     {
       "file": "arch-node-x-editor.html",
@@ -284,6 +289,11 @@
       "bytes": 281
     },
     {
+      "file": "command-catalog.mjs",
+      "sha256": "f5d609cb54db37cd2d519435ce390f45fc81dfc8dc290570797f8ed1ecf2bff6",
+      "bytes": 46576
+    },
+    {
       "file": "command-completion.mjs",
       "sha256": "59f94cb10c0ebfeb0c6d603c18a9aa79e93896ae22da6ddbe1dab35f297f5fcd",
       "bytes": 6836
@@ -304,9 +314,14 @@
       "bytes": 11053
     },
     {
+      "file": "core-primitives.mjs",
+      "sha256": "90cf0e0c244ac95df72d318504a9d834c2f440cb1a0a9b1207bc17d2a3eca412",
+      "bytes": 4060
+    },
+    {
       "file": "core.mjs",
-      "sha256": "59e146d8b3619c672537972712a4199d97eda41c1838674d221cdfde8a869839",
-      "bytes": 548626
+      "sha256": "8006e62b1cffe35ba6b11848a63e23d7c5b1861f69ecb898fe41a17e7802d449",
+      "bytes": 479315
     },
     {
       "file": "dead-load-label-editor.html",
@@ -330,13 +345,13 @@
     },
     {
       "file": "desktop/import-files.cjs",
-      "sha256": "0ada17f9718f136ed3beb57284633acf3002f0aaeaaac453b57f3456455ed411",
-      "bytes": 11513
+      "sha256": "079cdf32b1e155e763bc9d3894d13db378b49e792a7b9d79b3fa7789aac586b7",
+      "bytes": 11493
     },
     {
       "file": "desktop/main.cjs",
-      "sha256": "99ac56e0155b09b9f50965db19fe068d424474ba2675ff7b7995082797a7fc3e",
-      "bytes": 112428
+      "sha256": "bffcbb109945c6bba1f41c9ba3836baec7e8e3b9ffff5b298ed1a668e596a974",
+      "bytes": 112794
     },
     {
       "file": "desktop/open-files.cjs",
@@ -419,19 +434,34 @@
       "bytes": 297
     },
     {
+      "file": "document-custody.mjs",
+      "sha256": "530e025689d2f1a6b579a4cd781834b0a5c73cf3cf5afb2e5356c6e562a04345",
+      "bytes": 7344
+    },
+    {
       "file": "drawing-plane.mjs",
       "sha256": "30b0519d1cd87e3ca6a4192e84180e6128891468f947590c06e37c4c58089577",
       "bytes": 8141
     },
     {
       "file": "dwg-import.mjs",
-      "sha256": "cd64d1c6a80afc4e800ffe3fed16b3c7199e0bc02a77d398c5c64c730250c944",
-      "bytes": 144282
+      "sha256": "86acb140ae087ae13607dd60bfa735724ee1882188f46487835aca3b675547dc",
+      "bytes": 144433
     },
     {
       "file": "dxf-source.mjs",
       "sha256": "da7901e016b077f69dd68136030e20290fcf55ec3d75ec3ad2fe0b542b3d2dea",
       "bytes": 10997
+    },
+    {
+      "file": "dxf-text.mjs",
+      "sha256": "0cb872da67f6640486324acd15f3c232275f3a307a0afc4462a13240734db35b",
+      "bytes": 1354
+    },
+    {
+      "file": "dxf-write.mjs",
+      "sha256": "314fa8ee9f2cf1623dde993caf067f45031eb16c1b6defc90a9b36669d36a006",
+      "bytes": 39986
     },
     {
       "file": "favicon.svg",
@@ -452,6 +482,16 @@
       "file": "index.html",
       "sha256": "8644b788f92c24c54d05c9f809a1cb56096acdf8200933eee52a4feeabe1555c",
       "bytes": 114773
+    },
+    {
+      "file": "isolated-field-menu.mjs",
+      "sha256": "2a83ad2b925011aaf09607bd7cb62e799cabb29c7df04904dd63191fff4892d6",
+      "bytes": 1490
+    },
+    {
+      "file": "layer-linetypes.mjs",
+      "sha256": "0adce82c73fed4f4e5b331ad8cf9161c9d463292e562ab66d47c91d3637eb326",
+      "bytes": 4238
     },
     {
       "file": "layer-name-editor.html",
@@ -512,6 +552,11 @@
       "file": "rich-text.mjs",
       "sha256": "897b2da2e8a53a01e0c473df6884db793a1af783b5a9dda1dd5739d6ba89793c",
       "bytes": 21204
+    },
+    {
+      "file": "screen-geometry.mjs",
+      "sha256": "287d5bd284f8134d1f7d064d9483da1cd3440454b536f7f01c65f8179d6ecf70",
+      "bytes": 3675
     },
     {
       "file": "structural-area-editor.html",
