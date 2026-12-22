@@ -1709,7 +1709,7 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
         if(record.type==='TEXT'||record.type==='MTEXT'){
           const {entity,byBlock}=decodeAnnotation(record,common,transform,{
             expandedBlock:depth>0&&dwgMetadata===null,
-            standaloneModelSpace:depth===0&&!currentPaperLayout&&dwgMetadata===null,
+            standaloneModelSpace:depth===0&&!currentPaperLayout,
           });
           if(depth>0&&byBlock){
             warn('rich-byblock-expanded','MTEXT ByBlock text uses adaptive ink after ordinary DXF block expansion removes the insertion context. The inline color code is retained.');
@@ -1772,20 +1772,18 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
   // Paper geometry is owned by its persisted block record, including inactive
   // layouts stored in BLOCKS. Do not relocate it to Model or invent geometry.
   const layoutRecords=records.filter(r=>r.type==='LAYOUT').map(record=>{const split=record.groups.findIndex(([c,v])=>c===100&&v==='AcDbLayout'),plot={...record,groups:record.groups.slice(0,split)},layout={...record,groups:record.groups.slice(split+1)};return{record,plot,layout,name:first(layout,1,''),owner:layout.groups.filter(([c])=>c===330).at(-1)?.[1],order:num(layout,71,0)};}).filter(r=>r.name&&r.name!=='Model').sort((a,b)=>a.order-b.order);
-  const {placements:paperPlacements,verifiedPaperMembers}=dwgMetadata===null
-    ?sourceRecordPlacements(records,layoutRecords,physicalBlocks,duplicateBlockNames,sectionStarts,skip)
-    :{placements:new Map(),verifiedPaperMembers:new WeakSet()};
+  const {placements:paperPlacements,verifiedPaperMembers}=sourceRecordPlacements(records,layoutRecords,physicalBlocks,duplicateBlockNames,sectionStarts,skip);
   const isModelRecord=record=>paperPlacements.has(record)?paperPlacements.get(record)==='model':inModelSpace(record);
   const modelRecords=records.filter(isModelRecord);
   decodeRecords(modelRecords);
   const legacySequences=layoutRecords.length?legacyPaperPolylineSequences(records,sectionStarts,layoutRecords,isModelRecord):new Map();
   const isModelViewportId=id=>Number.isSafeInteger(id)&&id>1;
-  const clipTargets=dwgMetadata===null&&layoutRecords.length?viewportClipTargets(records):new Map();
+  const clipTargets=layoutRecords.length?viewportClipTargets(records):new Map();
   const acceptedViewportIds=new Set();
   let viewportLayers=[],hasUsableLayout=false;
   let activePaperSource,activePaperId,activeModelViewportId;
   const tileMode=header.$TILEMODE?.filter(([code])=>code!==999);
-  const explicitTileMode=dwgMetadata===null&&!duplicateHeaderNames.has('$TILEMODE')&&
+  const explicitTileMode=!duplicateHeaderNames.has('$TILEMODE')&&
     tileMode?.length===1&&tileMode[0][0]===70?tileMode[0][1].trim():null;
   if(explicitTileMode==='0'){
     const blockRecords=records.filter(record=>record.section==='TABLES'&&record.type==='BLOCK_RECORD');
@@ -1843,7 +1841,7 @@ export function importDXF(source,{sourceName='Imported DXF',createEditor=default
         continue;
       }
       if(layout.viewports.length>=16)throw Error('Imported layout exceeds 16 model viewports.');
-      const canReplace=dwgMetadata===null&&isModelViewportId(sourceViewportId);
+      const canReplace=isModelViewportId(sourceViewportId);
       try{
         const readSize=(code,name)=>{
           const value=canReplace?Number(first(viewport,code)):num(viewport,code);
