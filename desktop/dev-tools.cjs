@@ -38,7 +38,7 @@ const supplementalSuites=['tests/desktop-unit.test.cjs','tests/import-files.test
 const auxiliaries=[
  'tests/hatch-circle-reference-fixture.mjs','tests/paper-circular-hatch-fixture.mjs','tests/viewport-only-fixture.mjs',
  'tests/mesh-reference.mjs','tests/reference-annotations.mjs','samples/roof-space-H-v19.linecraft','samples/ceiling-space-v110.linecraft','samples/tray-ceiling-v111.linecraft',
- 'tests/core.test.mjs','tests/public-core-exclusions.json','tests/export-advanced-sample.mjs','tests/historical-native-fixture.mjs','tests/historical-trim-defaults.cjs','tests/viewport-fixtures-v17.mjs','tests/viewport-scales-fixtures-v18.mjs','tests/ordinary-grip-desktop.cjs','tests/ordinary-grip-confirm.cjs','tests/electron-test-options.cjs','tests/audit-drafting-pdf.py',''tests/dxf-roundtrip.test.mjs','tests/requirements-dev.txt','desktop/dev-tools.cjs','package.json','package-lock.json','PUBLIC-SOURCE.json','tools/verify-public-source.cjs','tests/desktop-unit.test.cjs','tests/import-files.test.cjs'];
+ 'tests/core.test.mjs','tests/public-core-exclusions.json','tests/export-advanced-sample.mjs','tests/historical-native-fixture.mjs','tests/historical-trim-defaults.cjs','tests/viewport-fixtures-v17.mjs','tests/viewport-scales-fixtures-v18.mjs','tests/ordinary-grip-desktop.cjs','tests/ordinary-grip-confirm.cjs','tests/electron-test-options.cjs','tests/audit-drafting-pdf.py','tests/audit-pdf-geometry.py','tests/pdf-geometry-audit.cjs','tests/dxf-roundtrip.test.mjs','tests/requirements-dev.txt','desktop/dev-tools.cjs','package.json','package-lock.json','PUBLIC-SOURCE.json','tools/verify-public-source.cjs','tests/desktop-unit.test.cjs','tests/import-files.test.cjs'];
 const manifest=JSON.parse(fs.readFileSync(path.join(root,'PUBLIC-SOURCE.json'),'utf8'));
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const hashFiles=names=>Object.fromEntries(names.map(n=>[n,sha(fs.readFileSync(path.join(root,n)))]));
@@ -49,7 +49,7 @@ function dependency(name,entry){
  assert.ok(!fs.lstatSync(path.join(root,'node_modules')).isSymbolicLink(),'node_modules must be an independent local install, not a junction.');
  const file=path.join(base,entry);assert.ok(fs.existsSync(file),`Local ${name} install is incomplete; enable npm install scripts.`);return file;
 }
-function runtime(){assert.equal(process.platform,'win32','Desktop and installer qualification require Windows; npm test is portable.');assert.equal(process.arch,'x64');const exe=dependency('electron','dist/electron.exe');assert.equal(fs.readFileSync(path.join(path.dirname(exe),'version'),'utf8').trim().replace(/^v/,''),pins.electron);return exe;}
+function runtime(){assert.equal(process.platform,'win32','Desktop, installer and production PDF qualification require Windows.');assert.equal(process.arch,'x64');const exe=dependency('electron','dist/electron.exe');assert.equal(fs.readFileSync(path.join(path.dirname(exe),'version'),'utf8').trim().replace(/^v/,''),pins.electron);return exe;}
 function childEnvironment(){const env={...process.env};for(const n of ['ELECTRON_RUN_AS_NODE','ELECTRON_OVERRIDE_DIST_PATH','CAD_ELECTRON_RUNTIME','CAD_PLAYWRIGHT_MODULE','NODE_PATH'])delete env[n];return env;}
 function run(executable,args,log){return new Promise((resolve,reject)=>{
  const output=fs.createWriteStream(log,{flags:'wx'}),child=spawn(executable,args,{cwd:root,env:childEnvironment(),windowsHide:true,stdio:['ignore','pipe','pipe']});
@@ -89,8 +89,18 @@ async function pure(report){
   if(file.endsWith('desktop-unit.test.cjs')){const reportJSON=JSON.parse(fs.readFileSync(path.join(root,'tests/desktop-security-results.json'),'utf8'));assert.equal(reportJSON.failed,0);assert.ok(reportJSON.passed>0);return{tests:reportJSON.passed+reportJSON.failed,pass:reportJSON.passed,fail:reportJSON.failed};}
   const match=text.match(/(\d+)\/(\d+) passed/);assert.ok(match,`Missing import-files summary in ${file}`);assert.equal(match[1],match[2]);return{tests:Number(match[2]),pass:Number(match[1]),fail:0};
  });
+  if(process.platform==='win32')await independentPdfAudit(report);
  const summary={format:'LinecraftPublicPureSummary/1',scope:'Generated public cases; private native-recording cases explicitly excluded, not passed.',version:report.version,node:report.node,status:'passed',core:report.stages.find(row=>row.name.startsWith('generated core;')).evidence,suites:report.stages.filter(row=>suites.includes(row.name)).map(row=>({file:row.name,...row.evidence})),sourceSHA256:report.sourceSHA256,completedAt:new Date().toISOString()};
  fs.writeFileSync(path.join(root,'work/public-pure-results.json'),JSON.stringify(summary,null,2)+'\n');
+}
+async function independentPdfAudit(report){
+ if(!fs.existsSync(path.join(root,'node_modules/electron/dist/electron.exe')))await stage(report,'bootstrap pinned local Electron runtime',process.execPath,[dependency('electron','install.js')]);
+ const exe=runtime();
+ await stage(report,'independent PDF geometry audit of production printToPDF output',exe,['tests/pdf-geometry-audit.cjs','--linecraft-test-hidden'],()=>{
+  const file=path.join(root,'tests/pdf-geometry-audit-results.json'),result=JSON.parse(fs.readFileSync(file,'utf8'));
+  assert.equal(result.status,'passed');assert.equal(result.passed,2);assert.equal(result.total,2);
+  return{passed:result.passed,total:result.total,pdfSHA256:result.pdfSHA256,scope:'Actual production PDF bytes measured by an independent PyMuPDF reader; plot-document HTML is not the audited artifact.'};
+ });
 }
 async function desktop(report,executable,entry,prefix){
  dependency('playwright','index.js');if(!entry)report.packagedBefore=verifyPackaged(executable);
@@ -122,6 +132,7 @@ async function main(){
    if(command!=='test'){
     if(!fs.existsSync(path.join(root,'node_modules/electron/dist/electron.exe')))await stage(report,'bootstrap pinned local Electron runtime',process.execPath,[dependency('electron','install.js')]);
     const exe=runtime();report.dependencies=Object.fromEntries(Object.keys(pins).map(name=>{dependency(name,name==='electron'?'dist/electron.exe':name==='playwright'?'index.js':'cli.js');return[name,pins[name]];}));
+    if(command==='test-desktop')await independentPdfAudit(report);
     await desktop(report,exe,path.join(root,'desktop/main.cjs'),'ordinary-grip-public-source');
     if(['unpacked','release'].includes(command)){
      const builder=dependency('electron-builder','cli.js'),unpacked=path.join(root,'Windows-Release/win-unpacked'),builtExe=path.join(unpacked,'Linecraft CAD.exe');stable(report);

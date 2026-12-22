@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const {spawn,spawnSync,execFileSync}=require('node:child_process'),{randomUUID}=require('node:crypto');
 const {loadManifest,sha}=require('./source-manifest.cjs');
 const root=path.resolve(__dirname,'..'),work=path.join(root,'work');
-const modes={fast:{command:'test',timeout:300000,result:'public-test-results.json'},application:{command:'test-desktop',timeout:600000,result:'public-test-desktop-results.json'},candidate:{command:'release',timeout:1800000,result:'public-release-results.json'}};
+const modes={fast:{command:'test',timeout:600000,result:'public-test-results.json'},application:{command:'test-desktop',timeout:900000,result:'public-test-desktop-results.json'},candidate:{command:'release',timeout:1800000,result:'public-release-results.json'}};
 function verifyManifestBytes(identity){
  for(const item of [...identity.manifest.runtimeFiles,...identity.manifest.extraResources]){
   const bytes=fs.readFileSync(path.join(root,item.file));
