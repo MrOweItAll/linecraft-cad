@@ -1,0 +1,876 @@
+{
+  "format": "LinecraftReleaseReceiptIdentityReference/1",
+  "scope": "Synthetic prefix admission only; actual prepare tool and manifest loader run in a VM before a fake asset-mutation boundary",
+  "version": "1.36.0",
+  "manifestFile": "PUBLIC-SOURCE.json",
+  "manifestSHA256": "c7cb2c46702e7e88b7ddd84aa83b038bf52aa0a5901d3154bf3fb60bba41b5c7",
+  "candidate": false,
+  "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "gateStart": "2026-10-01T00:00:00.000Z",
+  "startedAt": "2026-10-01T00:01:00.000Z",
+  "completedAt": "2026-10-01T00:02:00.000Z",
+  "now": "2026-10-01T00:10:00.000Z",
+  "identityError": "ERR_LINECRAFT_RELEASE_IDENTITY",
+  "cases": [
+    {
+      "id": "release-manifest-file",
+      "receipt": "release",
+      "field": "manifestFile",
+      "value": "OTHER-SOURCE.json"
+    },
+    {
+      "id": "installed-manifest-file",
+      "receipt": "installed",
+      "field": "manifestFile",
+      "value": "OTHER-SOURCE.json"
+    },
+    {
+      "id": "release-manifest-hash",
+      "receipt": "release",
+      "field": "manifestSHA256",
+      "value": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "id": "installed-manifest-hash",
+      "receipt": "installed",
+      "field": "manifestSHA256",
+      "value": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "id": "release-candidate-flag",
+      "receipt": "release",
+      "field": "candidate",
+      "value": true
+    },
+    {
+      "id": "installed-candidate-flag",
+      "receipt": "installed",
+      "field": "candidate",
+      "value": true
+    },
+    {
+      "id": "candidate-string-is-not-boolean",
+      "receipt": "release",
+      "field": "candidate",
+      "value": "false"
+    },
+    {
+      "id": "release-missing-bound-manifest",
+      "receipt": "release",
+      "operation": "delete-bound-manifest"
+    },
+    {
+      "id": "installed-missing-bound-manifest",
+      "receipt": "installed",
+      "operation": "delete-bound-manifest"
+    },
+    {
+      "id": "pure-version",
+      "receipt": "pure",
+      "field": "version",
+      "value": "1.35.0"
+    },
+    {
+      "id": "pure-failure-before-mutation",
+      "receipt": "pure",
+      "field": "status",
+      "value": "failed",
+      "error": "ERR_ASSERTION"
+    },
+    {
+      "id": "package-and-receipts-differ-from-selected-baseline",
+      "operation": "coherent-other-version",
+      "version": "1.36.1-beta.7"
+    },
+    {
+      "id": "pure-completed-stale",
+      "receipt": "pure",
+      "field": "completedAt",
+      "value": "2026-09-30T23:59:59.999Z"
+    },
+    {
+      "id": "pure-completed-future",
+      "receipt": "pure",
+      "field": "completedAt",
+      "value": "2026-10-01T00:10:00.001Z"
+    },
+    {
+      "id": "pure-completed-invalid",
+      "receipt": "pure",
+      "field": "completedAt",
+      "value": "not-a-time"
+    },
+    {
+      "id": "pure-completed-missing",
+      "receipt": "pure",
+      "operation": "delete-field",
+      "field": "completedAt"
+    },
+    {
+      "id": "pure-completed-number",
+      "receipt": "pure",
+      "field": "completedAt",
+      "value": 1790812920000
+    },
+    {
+      "id": "pure-input-map-missing",
+      "receipt": "pure",
+      "operation": "delete-field",
+      "field": "sourceSHA256"
+    },
+    {
+      "id": "pure-input-map-null",
+      "receipt": "pure",
+      "field": "sourceSHA256",
+      "value": null
+    },
+    {
+      "id": "pure-input-map-array",
+      "receipt": "pure",
+      "field": "sourceSHA256",
+      "value": []
+    },
+    {
+      "id": "pure-input-map-empty",
+      "receipt": "pure",
+      "field": "sourceSHA256",
+      "value": {}
+    },
+    {
+      "id": "pure-bound-manifest-missing",
+      "receipt": "pure",
+      "operation": "delete-bound-manifest"
+    },
+    {
+      "id": "pure-bound-manifest-conflicts",
+      "receipt": "pure",
+      "operation": "set-input",
+      "input": "PUBLIC-SOURCE.json",
+      "value": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "id": "pure-nonmanifest-input-conflicts",
+      "receipt": "pure",
+      "operation": "set-input",
+      "input": "synthetic-qualified-input.txt",
+      "value": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "id": "pure-input-name-missing",
+      "receipt": "pure",
+      "operation": "delete-input",
+      "input": "synthetic-qualified-input.txt"
+    },
+    {
+      "id": "pure-input-name-extra",
+      "receipt": "pure",
+      "operation": "set-input",
+      "input": "synthetic-extra-input.txt",
+      "value": "41b6b4b9a03dc01c6d9bb23b34dc68b45650b83da05cdd1f111adfc07ff64010"
+    },
+    {
+      "id": "pure-input-digest-uppercase",
+      "receipt": "pure",
+      "operation": "set-input",
+      "input": "synthetic-qualified-input.txt",
+      "value": "015A6B7BB24B918211E11432B53F11E60BB1D40247C94AB526AD1473415C4142"
+    },
+    {
+      "id": "pure-input-digest-nonstring",
+      "receipt": "pure",
+      "operation": "set-input",
+      "input": "synthetic-qualified-input.txt",
+      "value": 123
+    },
+    {
+      "id": "release-reversed",
+      "receipt": "release",
+      "field": "completedAt",
+      "value": "2026-10-01T00:00:30.000Z"
+    },
+    {
+      "id": "release-completion-stale",
+      "receipt": "release",
+      "field": "completedAt",
+      "value": "2026-09-30T23:59:59.999Z"
+    },
+    {
+      "id": "release-start-future",
+      "receipt": "release",
+      "field": "startedAt",
+      "value": "2026-10-01T00:10:00.001Z"
+    },
+    {
+      "id": "release-start-array",
+      "receipt": "release",
+      "field": "startedAt",
+      "value": [
+        "2026-10-01T00:01:00.000Z"
+      ]
+    },
+    {
+      "id": "release-completion-array",
+      "receipt": "release",
+      "field": "completedAt",
+      "value": [
+        "2026-10-01T00:02:00.000Z"
+      ]
+    },
+    {
+      "id": "release-format-wrong",
+      "receipt": "release",
+      "field": "format",
+      "value": "LinecraftPublicPureSummary/1"
+    },
+    {
+      "id": "release-format-missing",
+      "receipt": "release",
+      "field": "format",
+      "operation": "delete-field"
+    },
+    {
+      "id": "installed-reversed",
+      "receipt": "installed",
+      "field": "completedAt",
+      "value": "2026-10-01T00:00:30.000Z"
+    },
+    {
+      "id": "installed-completion-stale",
+      "receipt": "installed",
+      "field": "completedAt",
+      "value": "2026-09-30T23:59:59.999Z"
+    },
+    {
+      "id": "installed-start-future",
+      "receipt": "installed",
+      "field": "startedAt",
+      "value": "2026-10-01T00:10:00.001Z"
+    },
+    {
+      "id": "installed-start-array",
+      "receipt": "installed",
+      "field": "startedAt",
+      "value": [
+        "2026-10-01T00:01:00.000Z"
+      ]
+    },
+    {
+      "id": "installed-completion-array",
+      "receipt": "installed",
+      "field": "completedAt",
+      "value": [
+        "2026-10-01T00:02:00.000Z"
+      ]
+    },
+    {
+      "id": "installed-format-wrong",
+      "receipt": "installed",
+      "field": "format",
+      "value": "LinecraftPublicPureSummary/1"
+    },
+    {
+      "id": "installed-format-missing",
+      "receipt": "installed",
+      "field": "format",
+      "operation": "delete-field"
+    },
+    {
+      "id": "clean-start-future",
+      "receipt": "clean",
+      "field": "startedAt",
+      "value": "2026-10-01T00:10:00.001Z"
+    },
+    {
+      "id": "clean-start-array",
+      "receipt": "clean",
+      "field": "startedAt",
+      "value": [
+        "2026-10-01T00:01:00.000Z"
+      ]
+    },
+    {
+      "id": "clean-finish-invalid",
+      "receipt": "clean",
+      "field": "finishedAt",
+      "value": "not-a-time"
+    },
+    {
+      "id": "clean-finish-stale",
+      "receipt": "clean",
+      "field": "finishedAt",
+      "value": "2026-09-30T23:59:59.999Z"
+    },
+    {
+      "id": "clean-finish-future",
+      "receipt": "clean",
+      "field": "finishedAt",
+      "value": "2026-10-01T00:10:00.001Z"
+    },
+    {
+      "id": "clean-finish-reversed",
+      "receipt": "clean",
+      "field": "finishedAt",
+      "value": "2026-10-01T00:00:30.000Z"
+    },
+    {
+      "id": "clean-finish-array",
+      "receipt": "clean",
+      "field": "finishedAt",
+      "value": [
+        "2026-10-01T00:02:00.000Z"
+      ]
+    },
+    {
+      "id": "clean-finish-missing",
+      "receipt": "clean",
+      "operation": "delete-field",
+      "field": "finishedAt"
+    },
+    {
+      "id": "clean-format-wrong",
+      "receipt": "clean",
+      "field": "format",
+      "value": "LinecraftPublicGate/1"
+    },
+    {
+      "id": "clean-format-missing",
+      "receipt": "clean",
+      "operation": "delete-field",
+      "field": "format"
+    },
+    {
+      "id": "pure-format-wrong",
+      "receipt": "pure",
+      "field": "format",
+      "value": "LinecraftPublicGate/1"
+    },
+    {
+      "id": "pure-format-missing",
+      "receipt": "pure",
+      "operation": "delete-field",
+      "field": "format"
+    },
+    {
+      "id": "clean-wrong-end-alias",
+      "receipt": "clean",
+      "operation": "rename-field",
+      "from": "finishedAt",
+      "to": "completedAt"
+    }
+  ],
+  "qualifiedInput": {
+    "file": "synthetic-qualified-input.txt",
+    "text": "Literal qualified source input.\n",
+    "sha256": "015a6b7bb24b918211e11432b53f11e60bb1d40247c94ab526ad1473415c4142"
+  },
+  "extraInput": {
+    "file": "synthetic-extra-input.txt",
+    "text": "Literal unselected source input.\n",
+    "sha256": "41b6b4b9a03dc01c6d9bb23b34dc68b45650b83da05cdd1f111adfc07ff64010"
+  },
+  "applicationReference": {
+    "modes": [
+      "source",
+      "unpacked",
+      "installed"
+    ],
+    "passed": 32,
+    "failed": 0,
+    "pdfPassed": 9,
+    "electron": "44.9.3",
+    "cases": [
+      {
+        "id": "incomplete application checks",
+        "field": [
+          "passed"
+        ],
+        "value": 31
+      },
+      {
+        "id": "failed application check",
+        "field": [
+          "failed"
+        ],
+        "value": 1
+      },
+      {
+        "id": "incomplete embedded PDF checks",
+        "field": [
+          "outputs",
+          "pdfAudit",
+          "passed"
+        ],
+        "value": 8
+      },
+      {
+        "id": "wrong Electron runtime",
+        "field": [
+          "application",
+          "electron"
+        ],
+        "value": "44.9.2"
+      },
+      {
+        "id": "stale application start",
+        "field": [
+          "startedAt"
+        ],
+        "value": "2026-09-30T23:59:59.999Z"
+      }
+    ]
+  },
+  "outputReference": {
+    "native": {
+      "file": "work/acceptance/grip-accepted.linecraft",
+      "text": "Synthetic installed native bytes.\n",
+      "sha256": "fc01124ade763096628dea685662829707983a3b6653d3b05147ebb3e5eab262"
+    },
+    "pdf": {
+      "file": "work/acceptance/grip-accepted.pdf",
+      "text": "Synthetic installed PDF bytes.\n",
+      "sha256": "d65375941c254c0abd8eb27fd675d1a1df70f1f8007ed6ab347e3f397a901163"
+    },
+    "auditFile": "work/acceptance/pdf-audit.json",
+    "audit": {
+      "framework": "Synthetic PDF audit JSON projection only; no PDF execution",
+      "status": "passed",
+      "total": 9,
+      "passed": 9,
+      "failed": 0,
+      "tests": [
+        {
+          "name": "Synthetic audit row 1",
+          "status": "passed",
+          "details": {
+            "syntheticOnly": true
+          }
+        },
+        {
+          "name": "Synthetic audit row 2",
+          "status": "passed",
+          "details": {
+            "syntheticOnly": true
+          }
+        },
+        {
+          "name": "Synthetic audit row 3",
+          "status": "passed",
+          "details": {
+            "syntheticOnly": true
+          }
+        },
+        {
+          "name": "Synthetic audit row 4",
+          "status": "passed",
+          "details": {
+            "syntheticOnly": true
+          }
+        },
+        {
+          "name": "Synthetic audit row 5",
+          "status": "passed",
+          "details": {
+            "syntheticOnly": true
+          }
+        },
+        {
+          "name": "Synthetic audit row 6",
+          "status": "passed",
+          "details": {
+            "syntheticOnly": true
+          }
+        },
+        {
+          "name": "Synthetic audit row 7",
+          "status": "passed",
+          "details": {
+            "syntheticOnly": true
+          }
+        },
+        {
+          "name": "Synthetic audit row 8",
+          "status": "passed",
+          "details": {
+            "syntheticOnly": true
+          }
+        },
+        {
+          "name": "Synthetic audit row 9",
+          "status": "passed",
+          "details": {
+            "syntheticOnly": true
+          }
+        }
+      ]
+    },
+    "cases": [
+      {
+        "id": "outside work root",
+        "operation": "path",
+        "path": "outside/accepted"
+      },
+      {
+        "id": "work prefix lookalike",
+        "operation": "path",
+        "path": "work-other/accepted"
+      },
+      {
+        "id": "traversal outside work",
+        "operation": "path",
+        "path": "work/../outside/accepted"
+      },
+      {
+        "id": "wrong declared hash",
+        "operation": "hash"
+      },
+      {
+        "id": "changed known bytes",
+        "operation": "tamper"
+      },
+      {
+        "id": "missing known file",
+        "operation": "missing",
+        "error": "ENOENT"
+      }
+    ],
+    "auditCases": [
+      {
+        "id": "missing known audit",
+        "operation": "missing",
+        "error": "ENOENT"
+      },
+      {
+        "id": "malformed audit JSON",
+        "operation": "text",
+        "value": "{invalid JSON",
+        "errorName": "SyntaxError"
+      },
+      {
+        "id": "missing audit tests",
+        "operation": "json",
+        "value": {
+          "status": "passed"
+        },
+        "errorName": "TypeError"
+      },
+      {
+        "id": "nonarray audit tests",
+        "operation": "json",
+        "value": {
+          "tests": {}
+        },
+        "errorName": "TypeError"
+      },
+      {
+        "id": "null audit row",
+        "operation": "json",
+        "value": {
+          "tests": [
+            null
+          ]
+        },
+        "errorName": "TypeError"
+      }
+    ]
+  },
+  "auditIdentityReference": {
+    "framework": "Independent actual drafting PDF vector and physical scale audit",
+    "total": 9,
+    "passed": 9,
+    "failed": 0,
+    "cases": [
+      {
+        "id": "wrong embedded audit hash",
+        "operation": "embedded",
+        "field": [
+          "sha256"
+        ],
+        "value": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "id": "missing embedded audit hash",
+        "operation": "delete-embedded",
+        "field": [
+          "sha256"
+        ]
+      },
+      {
+        "id": "array embedded audit hash",
+        "operation": "embedded",
+        "field": [
+          "sha256"
+        ],
+        "value": [
+          "0000000000000000000000000000000000000000000000000000000000000000"
+        ]
+      },
+      {
+        "id": "wrong embedded audit total",
+        "operation": "embedded",
+        "field": [
+          "total"
+        ],
+        "value": 8
+      },
+      {
+        "id": "changed raw audit bytes",
+        "operation": "raw-tamper"
+      },
+      {
+        "id": "wrong audit framework",
+        "operation": "audit",
+        "field": [
+          "framework"
+        ],
+        "value": "Unrelated audit"
+      },
+      {
+        "id": "failed audit status",
+        "operation": "audit",
+        "field": [
+          "status"
+        ],
+        "value": "failed"
+      },
+      {
+        "id": "wrong audit total",
+        "operation": "audit",
+        "field": [
+          "total"
+        ],
+        "value": 8
+      },
+      {
+        "id": "wrong audit passed count",
+        "operation": "audit",
+        "field": [
+          "passed"
+        ],
+        "value": 8
+      },
+      {
+        "id": "nonzero audit failures",
+        "operation": "audit",
+        "field": [
+          "failed"
+        ],
+        "value": 1
+      },
+      {
+        "id": "string audit count",
+        "operation": "audit",
+        "field": [
+          "total"
+        ],
+        "value": "9"
+      },
+      {
+        "id": "missing audit row",
+        "operation": "drop-row"
+      },
+      {
+        "id": "failed audit row",
+        "operation": "audit",
+        "field": [
+          "tests",
+          "0",
+          "status"
+        ],
+        "value": "failed"
+      },
+      {
+        "id": "native binding uses another same-byte path",
+        "operation": "binding-path",
+        "binding": "native"
+      },
+      {
+        "id": "native binding hash differs",
+        "operation": "audit",
+        "field": [
+          "bindings",
+          "native",
+          "sha256"
+        ],
+        "value": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "id": "native binding missing",
+        "operation": "delete-audit",
+        "field": [
+          "bindings",
+          "native"
+        ]
+      },
+      {
+        "id": "native binding path is array",
+        "operation": "audit",
+        "field": [
+          "bindings",
+          "native",
+          "path"
+        ],
+        "value": [
+          "work/acceptance/not-a-string"
+        ]
+      },
+      {
+        "id": "pdf binding uses another same-byte path",
+        "operation": "binding-path",
+        "binding": "pdf"
+      },
+      {
+        "id": "pdf binding hash differs",
+        "operation": "audit",
+        "field": [
+          "bindings",
+          "pdf",
+          "sha256"
+        ],
+        "value": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "id": "pdf binding missing",
+        "operation": "delete-audit",
+        "field": [
+          "bindings",
+          "pdf"
+        ]
+      },
+      {
+        "id": "pdf binding path is array",
+        "operation": "audit",
+        "field": [
+          "bindings",
+          "pdf",
+          "path"
+        ],
+        "value": [
+          "work/acceptance/not-a-string"
+        ]
+      }
+    ]
+  },
+  "dependencyReference": {
+    "report": {
+      "metadata": {
+        "vulnerabilities": {
+          "total": 0
+        },
+        "dependencies": {
+          "prod": 1,
+          "dev": 0,
+          "total": 1
+        }
+      }
+    },
+    "cases": [
+      {
+        "id": "nonzero total",
+        "operation": "set",
+        "field": [
+          "metadata",
+          "vulnerabilities",
+          "total"
+        ],
+        "value": 1
+      },
+      {
+        "id": "string zero",
+        "operation": "set",
+        "field": [
+          "metadata",
+          "vulnerabilities",
+          "total"
+        ],
+        "value": "0"
+      },
+      {
+        "id": "null total",
+        "operation": "set",
+        "field": [
+          "metadata",
+          "vulnerabilities",
+          "total"
+        ],
+        "value": null
+      },
+      {
+        "id": "missing total",
+        "operation": "delete",
+        "field": [
+          "metadata",
+          "vulnerabilities",
+          "total"
+        ]
+      },
+      {
+        "id": "missing vulnerabilities",
+        "operation": "delete",
+        "field": [
+          "metadata",
+          "vulnerabilities"
+        ],
+        "errorName": "TypeError"
+      },
+      {
+        "id": "missing metadata",
+        "operation": "delete",
+        "field": [
+          "metadata"
+        ],
+        "errorName": "TypeError"
+      },
+      {
+        "id": "missing known report",
+        "operation": "missing",
+        "error": "ENOENT"
+      },
+      {
+        "id": "malformed report JSON",
+        "operation": "text",
+        "value": "{invalid JSON",
+        "errorName": "SyntaxError"
+      }
+    ]
+  },
+  "applicationProjectionReference": {
+    "cases": [
+      {
+        "id": "missing tests",
+        "operation": "delete"
+      },
+      {
+        "id": "null tests",
+        "value": null
+      },
+      {
+        "id": "object tests",
+        "value": {}
+      },
+      {
+        "id": "null row",
+        "value": [
+          null
+        ]
+      }
+    ],
+    "controls": [
+      {
+        "id": "empty rows",
+        "value": []
+      },
+      {
+        "id": "partial row fields",
+        "value": [
+          {},
+          {
+            "name": "Synthetic name only"
+          },
+          {
+            "status": "passed"
+          }
+        ]
+      }
+    ]
+  }
+}

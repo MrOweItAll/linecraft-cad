@@ -93,8 +93,18 @@ async function desktop(report,executable,entry,prefix){
   return{application:result.application,report:path.relative(root,file),reportSHA256:sha(fs.readFileSync(file)),passed:32,total:32,pdf:result.outputs.pdf,pdfSHA256:result.outputs.pdfSHA256,pdfAudit:result.outputs.pdfAudit,scope:result.evidenceClass};
  });if(!entry)report.packagedAfter=verifyPackaged(executable);
 }
+function assertQaLock(){
+ const lock=path.join(root,'work','quality-gate.lock.json');
+ if(!fs.existsSync(lock))return;
+ const held=JSON.parse(fs.readFileSync(lock,'utf8'));
+ if(process.env.LINECRAFT_QA_LOCK_ID&&held.id===process.env.LINECRAFT_QA_LOCK_ID)return;
+ const error=Error('EEXIST: another quality-gate lock is held; refuse overlapping public qualification.');
+ error.code='EEXIST';
+ throw error;
+}
 async function main(){
  const[command='test',installed]=process.argv.slice(2);assert.ok(['test','test-desktop','unpacked','release','dev','test-installed'].includes(command),'Commands: dev | test | test-desktop | unpacked | release | test-installed <exe>');
+ if(command!=='dev')assertQaLock();
  if(command==='dev'){fs.mkdirSync(path.join(root,'work'),{recursive:true});if(!fs.existsSync(path.join(root,'node_modules/electron/dist/electron.exe')))await run(process.execPath,[dependency('electron','install.js')],path.join(root,'work/electron-bootstrap-'+Date.now()+'.log'));const exe=runtime();return run(exe,[path.join(root,'desktop/main.cjs'),`--user-data-dir=${path.join(root,'work/development-profile')}`],path.join(root,'work/dev-'+Date.now()+'.log'));}
  const work=path.join(root,'work');fs.mkdirSync(work,{recursive:true});const logDirectory=path.join(work,'public-gate-'+command+'-'+Date.now());fs.mkdirSync(logDirectory,{recursive:false});
  const report={format:'LinecraftPublicGate/1',scope:'Generated public qualification only. No private native recordings, client drawings, ordinary installed desktop input, OS choosers or real clipboard access. Installed command means hidden runner acceptance, not native human review.',command,version:require('../package.json').version,node:process.version,platform:process.platform,arch:process.arch,startedAt:new Date().toISOString(),logDirectory,sourceSHA256:hashFiles(fingerprintNames),stages:[]};
